@@ -868,3 +868,64 @@ As built (2026-11-28):
 - The refusal of a follow shows only while the refused follow is still the one the page shows: the loop. A follow refused because its leader just left shows nothing. The update notice reads `version` from each `welcome`, and an empty or missing one shows nothing.
 - `web/src/bar/SeglBar.test.ts` is the project's first test that renders a React component, with `react-dom/server` and a `MemoryRouter`.
 - Three more browser tests came from the fault list of `js/PostConfig.js`: an empty page keeps its view across a load, a shape drawn just as a load comes still takes its label, and a press that ends in a cancel, a lost focus, or a move with no button lets a load come.
+
+## T20 — Components up to date, the whiteboards' selections, and a pen that frees itself
+
+- Status: next
+- Requires: T19
+- Requirements: D-004 (the pen frees itself), D-002 and D-004 across drawio's move (the frame asks no other host, and a read-only frame inserts nothing), S-002, and a new row, S-023, for the others' selections on the whiteboards
+- Read: `docs/RELEASING.md` (`check` and `upgrade`), `docs/DECISIONS.md` D2-027, D2-038, D2-039, D2-040, and D2-041, `docs/API.md` (`presence`, `selection`, `pen`, and Diagram mode), `src/segl/room.py` (`parse_cursor` and the `presence` handler), `src/segl/diagram.py` (`parse_selection`, `_selection`, and `_pen`), `web/src/canvas/` (`collaborators` in `editor.ts`, and the change handler in `Canvas.tsx`), `web/src/collab/`, `web/src/bar/pen.ts` and `PenControl.tsx`, `web/src/diagram/session.ts`, drawio's `ChangeLog` from 32.7.7 to the version the move takes, and the STATUS entry of T19
+
+Added on 2026-12-02 at the user's request, for the next release. It brings every component to its newest release, drawio among them, and adds two small features from the roadmap. T19's gaps wait for the release after.
+
+What a person can do after it:
+
+- Use drawio's newest release on slot 9.
+- See which elements each other person has selected on a whiteboard, outlined in that person's cursor color, as on slot 9.
+- Find the pen free again when its holder has left it alone for 10 minutes, and edit together again without anyone taking it.
+
+The components (`docs/RELEASING.md`):
+
+- On 2026-12-02 `scripts/release.py check` named ten behind: Node 26.13.1 (26.14.0), uvicorn 0.54.0 (0.55.0), httpx2 2.16.2 (2.17.0), ty 0.0.112 (1.0.0), `@playwright/test` 1.65.1 (1.65.2), `@vitejs/plugin-react` 6.3.0 (6.3.1), vite 8.4.0 (8.4.1), drawio 32.7.7 (32.8.0), `astral-sh/setup-uv` v10.4.0 (v10.4.1), and the uv image 0.13.10 (0.13.12). Run `check` again first: drawio releases about once a week.
+- Before the move, on drawio 32.7.7, measure what drawio's toolbar does in a read-only frame. drawio's `ChangeLog` for 32.8.0: "Disables Shapes and Table of the toolbar in read-only windows and locked files, where they inserted shapes" (`jgraph/drawio#5865`). A watcher, while another holds the pen, and a viewer have that read-only view (`EditorUi.setReadOnly`, through `readOnly` in `frame.ts`). As each, press every toolbar control that inserts, and record what the frame, the socket, the server, and the other browsers do.
+- Then `python3 scripts/release.py upgrade`, with the new Node first on `PATH`.
+- ty 1.0.0 is a major release and may find new faults. It moves first, with its own check. Fix what it finds in segl's code in this task. Hold it only for a finding that is ty's own fault, with the reason in `[held.ty]`.
+- drawio moves with the whole suite. When the suite fails on it, find the cause. A fault in segl's `js/PreConfig.js` or `js/PostConfig.js` is fixed here. A fault in drawio holds it, with the failing test as the reason.
+- After the move, check by drawio's code and by eye:
+  - Generate. drawio 32.8.0 shows its Generate panel "in every theme" (`ChangeLog`). By its code, Generate is offered only on drawio's own hosts, in its desktop app, or with an AI key in the configuration (`Editor.enableAi` in `js/diagramly/Editor.js`, and the `generate` action in `js/diagramly/Menus.js`). segl sets none, so slot 9 shows no Generate.
+  - The update check. About draw.io now checks for a new release when it opens, through drawio's service worker (`js/diagramly/App.js`), which `pwa=0` keeps off. The browser test that Diagram mode asks for nothing off its origin still passes (D-002).
+  - Fusion, drawio's new look, is offered on app.diagrams.net, in its desktop app, and in its previews (`ChangeLog`). Slot 9 looks as before.
+  - The read-only toolbar, measured again as before the move.
+- The move is a commit of its own, pushed with CI watched, before the features.
+
+The others' selections on the whiteboards (S-023):
+
+- Today slot 9 shows them (T19, D-006). On slots 1–8 a `selection` is `unknown_type`, and a whiteboard shows the others' cursors but not what they have selected.
+- The pinned editor draws them itself. Each collaborator's `selectedElementIds` becomes a dashed outline in that collaborator's color, the cursor's (`@excalidraw/excalidraw` 0.18.1: its interactive canvas collects `remoteSelectedElementIds` from `appState.collaborators`). segl's `collaborators` in `web/src/canvas/editor.ts` sets none today.
+- The page sends `selection` on every slot. On slots 1–8 it names no page, as a cursor names none there. It holds the ids of the selected elements, 1 to 50, each text of 1 to 128 characters, or null for nothing selected or more than 50, as on slot 9. The name of the ids' field is this task's call, written in `docs/API.md`. The canvas adapter sends one at most every 200 ms, from the editor's change (`draft2/AGENTS.md`, rule 5).
+- The server checks it as on slot 9, keeps each connection's newest, and sends it to the others, and to a page that joins, right after its scene. A selection with a page on slots 1–8 is `bad_message`, as a cursor's is. The code moves from `DiagramRoom` to `Room`, with the `pages` flag the cursor has.
+- `collaborators` sets each peer's `selectedElementIds` from its selection. The outline and its color are the editor's: segl sets no color, and the protocol carries none (D2-027, D2-038). A selection is presence, not drawing, and changes no scene.
+- The As built list says whether a viewer can select on a whiteboard, and what the others then see.
+
+The pen frees itself (D-004):
+
+- Today the pen is free again only when its holder gives it back or leaves, and no timer frees it (`docs/API.md`). A holder who walks away leaves every other browser read-only until someone takes the pen.
+- The server frees the pen when its holder has sent nothing a person does for 10 minutes: no `patch`, cursor, `view`, or `selection`. A take starts the 10 minutes, and each of those from the holder starts them again. The server keeps the time, not the page. The time is a constant in the server, not a setting.
+- Freeing is a give-back. The server sends `pen` with no holder to every connection, the others' frames turn editable, and the follows the take started end (D2-041). The message says why, so the holder's page can say it. The field is this task's call, written in `docs/API.md`.
+- The holder's bar says why in place of `Pen free`, in a short phrase such as `Pen freed: you were idle`, until the pen next changes. The holder may have been away, so the phrase does not time out. The others' bars say `Pen free`, as after a give-back.
+
+Tests:
+
+- pytest: on a whiteboard, a selection reaches the others, a page that joins gets the selections already made, and a selection goes when its connection leaves. A selection with a page, with more than 50 ids, or with an id that is not text of 1 to 128 characters is `bad_message` there. On a clock the test sets, the pen is still held 10 minutes less a second after the take, and free at 10 minutes, with the reason. A `patch`, cursor, `view`, or `selection` from the holder starts the time again, and one from another connection does not. A give-back or a leave first sends one `pen` and no second. A take by another starts the time for the new holder. After the pen frees itself, a patch from anyone who may edit is taken.
+- Vitest: the canvas adapter sends a selection at most every 200 ms, and null for none and for more than 50. `collaborators` carries each peer's `selectedElementIds`. The holder's bar says why after the pen frees itself, and says `Pen free` again at the next pen change. A follow the take started ends, as at a give-back.
+- Browser: two browsers on a whiteboard. One selects two shapes, and the other's editor holds them as that person's `selectedElementIds` (`window.SEGL_CANVAS`) and shows the outline. It goes when the first selects nothing, and when it leaves. A browser that comes later sees it. On slot 9, a `pen` freed as idle (Playwright's `routeWebSocket` can send it) puts the phrase in the holder's bar, and the frames are editable. On the new drawio, a watcher's and a viewer's toolbar inserts nothing.
+- Two new rows in `docs/TEST-PLAN.md`, each with its row in `tests/testplan.toml`: T-031 for the others' selections on the whiteboards, and T-032 for the pen that frees itself. T-024 gains the read-only toolbar.
+
+Documents: `docs/REQUIREMENTS.md` (D-004 amended, and S-023), `docs/TEST-PLAN.md` (T-024, T-031, and T-032), `tests/testplan.toml`, `docs/API.md` (`selection` on every slot, and the pen's timer and its message), `docs/ARCHITECTURE.md` (the whiteboards' selections and the pen's timer), D2-040 and D2-041 as built, the status in `README.md`, and `CHANGELOG.md`, which names each component that moved.
+
+Acceptance: T-031 and T-032 pass, and T-001 through T-030 still pass by `scripts/e2e.py`. ruff, ty, and the web checks pass. `scripts/release.py check --gate` passes after the move, or each component it names is held with its reason.
+
+Out of scope, for T21 or later:
+
+- T19's gaps, at the user's word of 2026-12-02: "gaps left by t19 can be in the next release". A page open across a real `segl update` shows the notice, which any update from 0.9.0 on can show. The autosave with no patch, a `copy`, that a follow's quiet turn to a page sends after a patch. A browser test for the editing report's fault. Selections with three or more people.
+- From the user's list of 2026-11-27: segl's device and link kinds in drawio's library, Import of `.drawio` files on slot 9, a second diagram slot, and a smaller package.
