@@ -4,7 +4,11 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-Test and release tooling only: nothing a visitor sees changes. A stop reaches a command when the suite is a shell background job. Two tests no longer take ports that another pytest worker uses.
+Test and release tooling only: nothing a visitor sees changes. On a host where other containers start and stop, the browser tests can run in the dev container, and a stop reaches a command when the suite is a shell background job. Two tests no longer take ports that another pytest worker uses.
+
+### Changed
+
+- `SEGL_E2E_CONTAINER=1` runs the browser tests in the dev container: `scripts/e2e.py` builds the image of `deploy/Containerfile` from the tree and runs itself in a container of it, which publishes no port, and copies the traces of a failure to `web/test-results/`. It is for a host where other work starts and stops containers. Each one changes the host's network, Chromium then ends its requests in flight with `net::ERR_NETWORK_CHANGED`, and tests fail at random. `scripts/suite.py`, and so `upgrade` and `cut`, run the browser tests that way with the setting, and fetch no browser for the host. The Playwright config still has no `retries` (`docs/DEVELOPMENT.md`, the browser tests in the dev container).
 
 ### Fixed
 

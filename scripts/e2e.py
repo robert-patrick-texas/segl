@@ -37,6 +37,14 @@ shards N*G-G+1 to N*G of M*G.
 
 The exit status is 0 when every group passed. `--report` writes one
 Playwright JSON report for all the groups, which scripts/testplan.py reads.
+
+`SEGL_E2E_CONTAINER=1` runs all of this in the dev container instead: it
+builds the image of deploy/Containerfile from this tree, and runs this script
+in a container of it, with the same arguments. That is for a host where other
+containers start and stop meanwhile. Each one changes the host's network, and
+Chromium then ends the requests it has in flight (`net::ERR_NETWORK_CHANGED`),
+so tests fail at random. A container has a network of its own, which stays as
+it is (docs/DEVELOPMENT.md, the browser tests in the dev container).
 """
 
 from __future__ import annotations
@@ -45,6 +53,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -65,6 +74,11 @@ FIRST_PORT = 18950
 # A group's servers take seven ports from its base (web/e2e/sites.ts).
 PORTS_A_GROUP = 7
 PORT_STEP = 10
+CONTAINER_SETTING = "SEGL_E2E_CONTAINER"
+# The dev image, and where it keeps the tree (deploy/Containerfile).
+CONTAINERFILE = "deploy/Containerfile"
+IMAGE = "segl-dev"
+IMAGE_TREE = "/work"
 
 
 def port_bases(groups: int, first: int) -> list[int]:
@@ -187,6 +201,53 @@ def run_groups(
             log.close()
 
 
+def wants_container() -> bool:
+    """Report whether `SEGL_E2E_CONTAINER` asks for the run in the dev container."""
+    return os.environ.get(CONTAINER_SETTING, "").strip() not in ("", "0")
+
+
+def _docker(*arguments: str, quiet: bool = False) -> int:
+    """Run one docker command from the repository root. Return its exit status."""
+    done = subprocess.run(["docker", *arguments], cwd=ROOT, check=False, capture_output=quiet)
+    return done.returncode
+
+
+def run_in_container(arguments: Sequence[str]) -> int:
+    """Run this script in the dev container, with ``arguments``. Return its exit status.
+
+    The image is built from the tree as it is, less what .dockerignore names,
+    and the container is one of that build, whatever the tag names by then.
+    It publishes no port: the tests' servers and the browser are all inside.
+    After a failure the traces are copied out to web/test-results, where a run
+    on the host leaves them. The container is removed, after Ctrl+C too.
+    """
+    print(f"e2e: in the dev container ({CONTAINER_SETTING}), built from this tree", flush=True)
+    with tempfile.TemporaryDirectory(prefix="segl-e2e-image-") as folder:
+        built = Path(folder) / "id"
+        if _docker("build", "--file", CONTAINERFILE, "--tag", IMAGE, "--iidfile", str(built), "."):
+            print(f"e2e: the dev image did not build ({CONTAINERFILE})")
+            return 1
+        image = built.read_text(encoding="utf-8").strip()
+    name = f"segl-e2e-{os.getpid()}"
+    # The settings the run inside reads. The ports are the container's own.
+    settings = [
+        f"--env={setting}"
+        for setting in (capacity.GROUPS_SETTING, capacity.WAIT_SETTING)
+        if os.environ.get(setting, "").strip()
+    ]
+    inside = ["uv", "run", "python", "scripts/e2e.py", *arguments]
+    try:
+        status = _docker("run", "--init", f"--name={name}", *settings, image, *inside)
+        if status != 0:
+            results = WEB / "test-results"
+            shutil.rmtree(results, ignore_errors=True)
+            _docker("cp", f"{name}:{IMAGE_TREE}/web/test-results", str(WEB), quiet=True)
+            print(f"e2e: the container's traces of a failure are in {results}")
+        return status
+    finally:
+        _docker("rm", "--force", name, quiet=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command and return its exit status."""
     parser = argparse.ArgumentParser(
@@ -203,6 +264,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("playwright", nargs="*", help="arguments for `playwright test`, after --")
     args = parser.parse_args(argv)
 
+    if wants_container():
+        if args.report is not None:
+            parser.error(f"--report does not go with {CONTAINER_SETTING}: it would stay inside")
+        return run_in_container(sys.argv[1:] if argv is None else argv)
     if args.part != (1, 1) and not os.environ.get(capacity.GROUPS_SETTING, "").strip():
         # A part that measured the machine could split the tests otherwise
         # than the others did, and leave some out.

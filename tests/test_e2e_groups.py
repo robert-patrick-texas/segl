@@ -29,6 +29,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import e2e
 import harness
@@ -245,6 +246,119 @@ def test_a_group_that_leaves_no_report_leaves_none_for_the_reader(
 
     assert e2e.main(["--report", str(report)]) == 1
     assert not report.exists()
+
+
+# --- In the dev container ----------------------------------------------------
+
+
+@pytest.fixture
+def docker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
+    """Put a stand-in where docker goes. Its `calls` are the commands, in order.
+
+    `build` and `run` are the exit statuses of those two commands, and `run`
+    may be an exception to raise, as Ctrl+C does.
+    """
+    said: dict[str, Any] = {"calls": [], "build": 0, "run": 0}
+
+    def stand_in(*arguments: str, quiet: bool = False) -> int:
+        said["calls"].append(arguments)
+        if arguments[0] == "build":
+            built = Path(arguments[arguments.index("--iidfile") + 1])
+            built.write_text("sha256:0123abcd\n")
+            return said["build"]
+        if arguments[0] == "run":
+            if isinstance(said["run"], BaseException):
+                raise said["run"]
+            return said["run"]
+        return 0
+
+    monkeypatch.setattr(e2e, "_docker", stand_in)
+    monkeypatch.setattr(e2e, "WEB", tmp_path)
+    monkeypatch.setenv("SEGL_E2E_CONTAINER", "1")
+    monkeypatch.delenv("SEGL_TEST_GROUPS", raising=False)
+    monkeypatch.delenv("SEGL_TEST_WAIT", raising=False)
+    return said
+
+
+@pytest.mark.parametrize(("value", "wanted"), [("1", True), ("0", False), ("", False)])
+def test_the_container_is_asked_for_by_a_setting(
+    monkeypatch: pytest.MonkeyPatch, value: str, wanted: bool
+) -> None:
+    assert not e2e.wants_container()  # tests/conftest.py takes a developer's setting away
+
+    monkeypatch.setenv("SEGL_E2E_CONTAINER", value)
+
+    assert e2e.wants_container() is wanted
+
+
+def test_in_the_container_the_tree_is_built_and_the_run_is_this_script_there(
+    docker: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("SEGL_TEST_GROUPS", "2")
+
+    assert e2e.main(["--", "slot.spec.ts", "--project", "board"]) == 0
+
+    build, run, remove = docker["calls"]
+    assert build[:5] == ("build", "--file", "deploy/Containerfile", "--tag", "segl-dev")
+    assert build[-1] == "."
+    name = f"segl-e2e-{os.getpid()}"
+    # The image of this build, by its id: another tree may move the tag meanwhile.
+    # No port is published, and the setting for the groups goes in with the run.
+    assert run == (
+        *("run", "--init", f"--name={name}", "--env=SEGL_TEST_GROUPS", "sha256:0123abcd"),
+        *("uv", "run", "python", "scripts/e2e.py", "--", "slot.spec.ts", "--project", "board"),
+    )
+    assert remove == ("rm", "--force", name)
+    assert "e2e: in the dev container (SEGL_E2E_CONTAINER)" in capfd.readouterr().out
+
+
+def test_a_failure_in_the_container_fails_the_run_and_its_traces_come_out(
+    docker: dict[str, Any], tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    docker["run"] = 1
+    stale = tmp_path / "test-results" / "group-1" / "a-run-on-the-host"
+    stale.mkdir(parents=True)
+
+    assert e2e.main([]) == 1
+
+    name = f"segl-e2e-{os.getpid()}"
+    assert docker["calls"][2:] == [
+        ("cp", f"{name}:/work/web/test-results", str(tmp_path)),
+        ("rm", "--force", name),
+    ]
+    # Only this run's traces are there afterwards.
+    assert not stale.exists()
+    assert f"traces of a failure are in {tmp_path / 'test-results'}" in capfd.readouterr().out
+
+
+def test_an_image_that_does_not_build_fails_the_run_and_starts_no_container(
+    docker: dict[str, Any], capfd: pytest.CaptureFixture[str]
+) -> None:
+    docker["build"] = 1
+
+    assert e2e.main([]) == 1
+
+    assert [call[0] for call in docker["calls"]] == ["build"]
+    assert "the dev image did not build (deploy/Containerfile)" in capfd.readouterr().out
+
+
+def test_a_stopped_run_in_the_container_leaves_no_container(docker: dict[str, Any]) -> None:
+    docker["run"] = KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        e2e.main([])
+
+    assert docker["calls"][-1] == ("rm", "--force", f"segl-e2e-{os.getpid()}")
+
+
+def test_a_report_does_not_go_with_the_container(
+    docker: dict[str, Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        e2e.main(["--report", str(tmp_path / "all.json")])
+
+    assert "--report does not go with SEGL_E2E_CONTAINER" in capsys.readouterr().err
+    assert docker["calls"] == []
 
 
 # What stands in for `npx playwright test` when the script itself is run: a

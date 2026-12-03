@@ -26,6 +26,7 @@ uses the network.
 """
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -41,6 +42,13 @@ from release_proc import Result, Runner
 from release_progress import Progress
 
 from segl.repository import Repository
+
+# No test takes a developer's `SEGL_E2E_CONTAINER` for its own. On a host that
+# sets it, scripts/e2e.py would build the dev image and start a container, and
+# scripts/suite.py would plan without the browser's fetch. It goes here, for the
+# whole run, and not in a fixture every test would share: that would change
+# the order in which each test's other fixtures end.
+os.environ.pop("SEGL_E2E_CONTAINER", None)
 
 # What `cloc --vcs=git --by-file --json` prints, for a tree of 1,234 lines of
 # code in three files, 40 lines of documentation, and a lock file.

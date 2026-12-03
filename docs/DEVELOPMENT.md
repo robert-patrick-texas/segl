@@ -85,12 +85,36 @@ So the development host, with 4 cores and 10 GB, runs three groups when it is id
 | `SEGL_TEST_GROUPS=3` | Run this many groups. Nothing is measured, and nothing waits. |
 | `SEGL_TEST_WAIT=60` | Wait at most this many seconds for room. `0` does not wait. pytest, the package build, and the install test read it too. |
 | `SEGL_E2E_PORT=19950` | The first group's port base. |
+| `SEGL_E2E_CONTAINER=1` | Run the browser tests in the dev container (below). |
 
 Each group's lines are printed with its number in front, `[2]`. Its traces of a failure are in `web/test-results/group-2/`. The last line counts all groups together. `--report FILE` writes one Playwright JSON report for all of them, which `scripts/testplan.py` reads. Arguments after `--` go to every group's `playwright test`.
 
 On the development host, idle, three groups ran the 240 tests in 4.2 minutes on 2026-11-13, where one process takes about ten. The three groups had 82, 79, and 79 tests and took 4.2, 3.9, and 4.0 minutes. The groups share four cores, so each runs slower than it would alone: the load average reached 11.8. No test failed and none was retried. `scripts/testplan.py`, which is pytest and then these groups, took 5.5 minutes there, where it took 11.3 before.
 
 The dev container (`scripts/testplan.py`) and `scripts/release.py` run the browser tests this way. CI runs them in two parts of three groups each.
+
+### The browser tests in the dev container
+
+```bash
+SEGL_E2E_CONTAINER=1 python3 scripts/e2e.py     # every browser test, in the dev container
+SEGL_E2E_CONTAINER=1 python3 scripts/suite.py   # the suite, with its browser tests there
+```
+
+Set `SEGL_E2E_CONTAINER=1` on a host where other work starts and stops containers while the tests run. There the browser tests fail at random on the host. Each container that starts or stops adds or takes away a network interface of the host, and Chromium then ends every request it has in flight with `net::ERR_NETWORK_CHANGED`. A page loses a script or a chunk, and its test times out waiting for the canvas or for drawio, or `page.goto` fails. The trace of such a failure holds that error. On 2026-12-03, on a development host that other projects' test containers shared, three runs on the host lost 7 of 393 tests, 5 of 393, and 10 of 210, different tests each time. The same tree passed 393 of 393 in the dev container in the same minutes.
+
+With the setting, `scripts/e2e.py` builds the dev image from the tree as it is (`deploy/Containerfile`, tagged `segl-dev`) and runs itself in a container of that build, with the same arguments. A container has a network of its own, which the host's other containers do not change.
+
+- The container publishes no port. The tests' servers and the browser are all inside it, so `SEGL_E2E_PORT` does not matter there, and two trees can run at once.
+- `SEGL_TEST_GROUPS` and `SEGL_TEST_WAIT` go in with the run.
+- After a failure, the container's traces are copied to `web/test-results/`, in place of what was there.
+- The container is removed when the run ends, and after a stop.
+- `--report` does not go with the setting: the report would stay inside.
+
+The cost is the image's build, which runs the web checks, the web build, and pytest again (the dev container, below). After a source change that took about two minutes on a 32-core host on 2026-12-03, with the image's earlier layers kept. After a pin moves it takes longer, since the build then fetches the packages and Chromium again. Each build leaves the image before it without a tag: `docker image prune` removes those.
+
+`scripts/suite.py` runs the browser tests through `scripts/e2e.py`, so the setting reaches the whole suite, `--changed`, and `scripts/release.py upgrade` and `cut`. With it the suite fetches no browser for the host. CI does not set it, and neither does the dev container.
+
+`web/playwright.config.ts` sets no `retries`, here or in CI: a test that fails once has failed. A second try would pass over these failures, and over a test that really fails now and then.
 
 `web/e2e/fonts.spec.ts` is about the one font file that is not the editor's own, Liberation Sans (`web/licenses/README.md`). A page fetches that file only when some text uses the face, so the test asks the page to load it, and checks that the browser took it as a font and that its bytes are the file in `web/fonts/`.
 
@@ -195,7 +219,7 @@ python3 scripts/suite.py --changed --base origin/main   # start from this, taken
 `scripts/suite.py` runs CI's checks in three stages. A stage starts when the one before it has ended.
 
 1. `uv sync` and `npm install`, side by side.
-2. The quick checks, side by side: `ruff check`, `ruff format --check`, ty, tsc, Vitest, Prettier, and the web build. Together they take about ten seconds here. Before any browser test, the browser of the pinned Playwright joins them (`playwright install chromium`, under a second when the build is there), unless `PW_WS_ENDPOINT` names a browser running elsewhere.
+2. The quick checks, side by side: `ruff check`, `ruff format --check`, ty, tsc, Vitest, Prettier, and the web build. Together they take about ten seconds here. Before any browser test, the browser of the pinned Playwright joins them (`playwright install chromium`, under a second when the build is there), unless `PW_WS_ENDPOINT` names a browser running elsewhere or `SEGL_E2E_CONTAINER` runs the browser tests in the dev container.
 3. The long ones: the browser tests, the install test when a change reaches it, and pytest. The longest starts first. The next starts beside it when `scripts/capacity.py` finds room for one more on two looks in a row, five seconds apart, or else when it ends. On the development host, with four cores, the browser tests fill the machine, so pytest waits for them. A larger machine runs both at once.
 
 Each command is named as it starts. Each line it prints starts with its short name, such as `pytest:`. A failure stops the commands beside it, and no later stage starts. Ctrl+C stops every command, and what each started. The install test and the package build stop at once and clean up: their containers and their folders under `/tmp` go. A stop is an interrupt (SIGINT), and a kill 30 seconds later for a command that is still there. A shell script starts a background job (`python3 scripts/suite.py &`) with interrupts ignored, and so every command the suite starts there ignores them too. There the suite follows the interrupt with one SIGTERM after two seconds, which bash and Python both act on, and `scripts/e2e.py` stops its groups on SIGTERM as it does on Ctrl+C. In the foreground no SIGTERM follows: a second signal would cut short the clean-up the first one started. Of two that fail side by side, the one first in the list above is reported.
