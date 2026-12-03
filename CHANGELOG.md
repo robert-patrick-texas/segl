@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-02
+
 Everyone on a whiteboard sees what the others have selected, as on slot 9. Slot 9's pen frees itself when its holder has left it alone for 10 minutes. drawio 32.8.0 keeps a watcher's or a viewer's toolbar from inserting shapes.
 
 ### New
