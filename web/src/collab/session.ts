@@ -41,13 +41,15 @@ import { knownFrom, note, pendingElements, type Known, type WireElement } from '
 import { FileSync, type FileEditor, type FileRef, type FileTransport } from './files.ts';
 import { Leading, Refusal } from './follow.ts';
 import {
-	parseServerMessage,
+	parseWhiteboardMessage,
+	selectionOf,
 	type ClientMessage,
 	type Cursor,
+	type ElementSelection,
 	type Participant,
 	type SceneMessage,
-	type ServerMessage,
-	type View
+	type View,
+	type WhiteboardMessage
 } from './protocol.ts';
 import { Throttle } from './throttle.ts';
 
@@ -67,6 +69,15 @@ export interface Peer extends Participant {
 	cursor: Cursor | null;
 }
 
+/**
+ * Another connection on a whiteboard, with what it has selected (T20). Slot
+ * 9 keeps its selections apart from its peers.
+ */
+export interface CanvasPeer extends Peer {
+	/** The ids of the elements it has selected, or null for none. */
+	selection: readonly string[] | null;
+}
+
 /** What the session needs of the canvas. `web/src/canvas/editor.ts` implements it. */
 export interface SceneEditor extends FileEditor {
 	/** Every element the canvas holds that is worth sending, deleted ones included. */
@@ -75,8 +86,8 @@ export interface SceneEditor extends FileEditor {
 	reconcile(remote: readonly WireElement[]): void;
 	/** Put this scene in place of the canvas's own: a restore or an import. */
 	replace(elements: readonly WireElement[]): void;
-	/** Draw the other connections' cursors. */
-	showPeers(peers: readonly Peer[]): void;
+	/** Draw the other connections' cursors, and outline what each has selected. */
+	showPeers(peers: readonly CanvasPeer[]): void;
 	/** Show the editor's own sign that this browser follows someone, or take it away. */
 	showFollow(person: Participant | null): void;
 	/** Show the area of the scene that the followed browser shows (T18). */
@@ -163,6 +174,9 @@ export const SEND_INTERVAL_MS = 30;
 /** At most one cursor message in this time. */
 export const CURSOR_INTERVAL_MS = 50;
 
+/** At most one `selection` in this time (T20), as on slot 9. */
+export const SELECTION_INTERVAL_MS = 200;
+
 /**
  * How long before its pass ends this browser stops taking edits. What it
  * sends in its last moment then still reaches the server in time, and nothing
@@ -219,13 +233,19 @@ export class CollabSession {
 	private unsent = false;
 	/** The server has called something saved on this connection. */
 	private savedHere = false;
-	private readonly peers = new Map<string, Peer>();
+	private readonly peers = new Map<string, CanvasPeer>();
 	private retryTimer: Timer | undefined;
 	private sendTimer: Timer | undefined;
 	/** Runs out when this connection's pass is about to end. */
 	private lockTimer: Timer | undefined;
 	private readonly cursors = new Throttle<Cursor | null>(CURSOR_INTERVAL_MS, (cursor) =>
 		this.send({ type: 'presence', cursor })
+	);
+	/** This browser's selection, as the canvas last said. */
+	private selected: ElementSelection | null = null;
+	private readonly selections = new Throttle<ElementSelection | null>(
+		SELECTION_INTERVAL_MS,
+		(selection) => this.send({ type: 'selection', selection })
 	);
 	/** This browser as the one followed: its view goes out while someone follows it. */
 	private readonly leading = new Leading((view) => this.send({ type: 'view', view }));
@@ -297,6 +317,16 @@ export class CollabSession {
 	cursor(cursor: Cursor | null): void {
 		if (!this.live) return;
 		this.cursors.push(cursor);
+	}
+
+	/**
+	 * The person's selection on the canvas changed: the ids of the selected
+	 * elements. None, or more than 50, goes as null. A viewer's goes too: it
+	 * changes no scene.
+	 */
+	selection(ids: readonly string[]): void {
+		this.selected = selectionOf(ids);
+		if (this.live) this.selections.push(this.selected);
 	}
 
 	/**
@@ -411,7 +441,7 @@ export class CollabSession {
 		};
 		socket.onmessage = (event) => {
 			if (socket !== this.socket) return;
-			const message = parseServerMessage(event.data);
+			const message = parseWhiteboardMessage(event.data);
 			if (message !== null) this.receive(message);
 		};
 		socket.onclose = () => {
@@ -443,6 +473,7 @@ export class CollabSession {
 		clearTimeout(this.sendTimer);
 		this.sendTimer = undefined;
 		this.cursors.cancel();
+		this.selections.cancel();
 	}
 
 	private send(message: ClientMessage): void {
@@ -492,7 +523,7 @@ export class CollabSession {
 		return this.savedHere ? 'saved' : 'live';
 	}
 
-	private receive(message: ServerMessage): void {
+	private receive(message: WhiteboardMessage): void {
 		switch (message.type) {
 			case 'welcome':
 				this.live = true;
@@ -501,7 +532,7 @@ export class CollabSession {
 				this.failures = 0;
 				this.peers.clear();
 				for (const person of message.participants) {
-					this.peers.set(person.connectionId, { ...person, cursor: null });
+					this.peers.set(person.connectionId, { ...person, cursor: null, selection: null });
 				}
 				this.setState({
 					connectionId: message.connectionId,
@@ -516,6 +547,8 @@ export class CollabSession {
 					this.renameWaiting = null;
 				}
 				this.lockIn(message.editEndsIn);
+				// A new connection has no selection at the server: this browser's goes again.
+				if (this.selected !== null) this.selections.push(this.selected);
 				break;
 			case 'scene':
 				if (this.live) this.takeScene(message);
@@ -545,7 +578,7 @@ export class CollabSession {
 				if (!this.live) break;
 				const { type: _type, ...peer } = message;
 				const before = this.peers.get(peer.connectionId);
-				this.peers.set(peer.connectionId, peer);
+				this.peers.set(peer.connectionId, { ...peer, selection: before?.selection ?? null });
 				// A cursor alone changes nothing the bar shows.
 				if (before?.displayName !== peer.displayName) {
 					this.setState({ participants: this.participants() });
@@ -553,7 +586,17 @@ export class CollabSession {
 				this.showPeers();
 				break;
 			}
+			case 'selection': {
+				const peer = this.peers.get(message.connectionId);
+				// The server sends a connection's presence before its selection.
+				if (peer === undefined) break;
+				const selection = message.selection?.elementIds ?? null;
+				this.peers.set(message.connectionId, { ...peer, selection });
+				this.showPeers();
+				break;
+			}
 			case 'presence-end':
+				// Its selection goes with it.
 				if (this.peers.delete(message.connectionId)) {
 					this.setState({ participants: this.participants() });
 					this.showPeers();

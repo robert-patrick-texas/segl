@@ -88,6 +88,25 @@ export type ServerMessage =
 	| { type: 'view'; connectionId: string; view: View }
 	| { type: 'error'; error: string; message: string };
 
+/** What a browser has selected on a whiteboard: the ids of 1 to 50 elements (T20). */
+export interface ElementSelection {
+	elementIds: string[];
+}
+
+/** What another connection has selected on a whiteboard now, or null for nothing (T20). */
+export interface SelectionMessage {
+	type: 'selection';
+	connectionId: string;
+	selection: ElementSelection | null;
+}
+
+/**
+ * What the server sends on slots 1–8. Slot 9 reads its own `selection`, of
+ * drawio's cells (`../diagram/protocol.ts`), so this one is not in
+ * `ServerMessage`, which both kinds of slot read.
+ */
+export type WhiteboardMessage = ServerMessage | SelectionMessage;
+
 /**
  * The room's scene. A whole one holds every element and the files they name.
  * One that is not whole holds only what changed since the mark the page sent
@@ -133,7 +152,15 @@ export type ClientMessage =
 	/** Follow this connection's view, or stop: null. */
 	| { type: 'follow'; connectionId: string | null }
 	/** What this browser shows, for the connections that follow it. */
-	| { type: 'view'; view: View };
+	| { type: 'view'; view: View }
+	/** What this browser has selected, or null: nothing, or more than 50 elements (T20). */
+	| { type: 'selection'; selection: ElementSelection | null };
+
+/** The most elements a selection names: more than this is sent as none. */
+export const MAX_SELECTED = 50;
+
+/** The longest element id a selection names. */
+export const MAX_SELECTED_ID_LENGTH = 128;
 
 type Fields = Record<string, unknown>;
 
@@ -188,18 +215,68 @@ function elements(value: unknown): WireElement[] | null {
 	return Array.isArray(value) && value.every(isWireElement) ? value : null;
 }
 
+function isSelectedId(value: unknown): value is string {
+	return typeof value === 'string' && value.length >= 1 && value.length <= MAX_SELECTED_ID_LENGTH;
+}
+
 /**
- * Return a message the server sent, or null for text that is not one this
- * page knows: not JSON, another shape, or a type from a later segl.
+ * The selection to send for these element ids: null for none, or for more
+ * than 50. An id the server would refuse is left out, so the page never
+ * sends a selection the server refuses.
  */
-export function parseServerMessage(text: unknown): ServerMessage | null {
+export function selectionOf(ids: Iterable<string>): ElementSelection | null {
+	const kept = [...new Set(ids)].filter(isSelectedId);
+	return kept.length === 0 || kept.length > MAX_SELECTED ? null : { elementIds: kept };
+}
+
+/** Return a selection a message carries, null for none, or undefined when it is not one. */
+function selectionIn(value: unknown): ElementSelection | null | undefined {
+	if (value === null) return null;
+	if (!isFields(value)) return undefined;
+	const { elementIds } = value;
+	if (!Array.isArray(elementIds) || elementIds.length < 1 || elementIds.length > MAX_SELECTED) {
+		return undefined;
+	}
+	return elementIds.every(isSelectedId) ? { elementIds } : undefined;
+}
+
+/** The JSON object a message's text holds, or null. */
+function fieldsOf(text: unknown): Fields | null {
 	let message: unknown;
 	try {
 		message = typeof text === 'string' ? JSON.parse(text) : null;
 	} catch {
 		return null;
 	}
-	if (!isFields(message)) return null;
+	return isFields(message) ? message : null;
+}
+
+/**
+ * Return a message the server sent on slots 1–8, or null for text that is
+ * not one this page knows.
+ */
+export function parseWhiteboardMessage(text: unknown): WhiteboardMessage | null {
+	const message = fieldsOf(text);
+	if (message === null) return null;
+	if (message['type'] !== 'selection') return serverMessage(message);
+	const { connectionId } = message;
+	const selection = selectionIn(message['selection']);
+	if (typeof connectionId !== 'string' || connectionId === '' || selection === undefined) {
+		return null;
+	}
+	return { type: 'selection', connectionId, selection };
+}
+
+/**
+ * Return a message the server sent, or null for text that is not one this
+ * page knows: not JSON, another shape, or a type from a later segl.
+ */
+export function parseServerMessage(text: unknown): ServerMessage | null {
+	const message = fieldsOf(text);
+	return message === null ? null : serverMessage(message);
+}
+
+function serverMessage(message: Fields): ServerMessage | null {
 	switch (message['type']) {
 		case 'welcome': {
 			const { slot, title, epoch, viewOnly, editEndsIn, connectionId, participants } = message;

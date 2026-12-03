@@ -15,7 +15,9 @@
 /**
  * T-024, Diagram mode on slot 9: drawio's editor, co-editing, and the pen.
  * T-027 to T-029 (T19): a whole-diagram load that keeps the page and waits
- * for a press, History and restore, and the others' selections.
+ * for a press, History and restore, and the others' selections. T-032 (T20):
+ * the pen the server frees from an idle holder. And T-024 again since T20:
+ * a read-only frame's toolbar inserts nothing.
  *
  * Every test draws its own rectangles and counts them, or finds them by id,
  * since the three projects share one server and the room keeps what was
@@ -27,7 +29,13 @@
  * drift takes, and its `selection()` is this browser's selection as the frame
  * last reported it.
  */
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import {
+	expect,
+	type APIRequestContext,
+	type Locator,
+	type Page,
+	type WebSocketRoute
+} from '@playwright/test';
 import {
 	area,
 	atLeastPages,
@@ -42,14 +50,17 @@ import {
 	drawio,
 	drawShape,
 	expectLoads,
+	expectReadOnly,
 	expectVertices,
 	headXml,
 	openDiagram,
+	opened,
 	outlineOff,
 	outlines,
 	overDiagram,
 	penStatus,
 	placeOf,
+	pressInserts,
 	repair,
 	scaleOf,
 	selectionOf,
@@ -72,7 +83,8 @@ import {
 	SLOTS,
 	tapSockets,
 	test,
-	watchConnectionId
+	watchConnectionId,
+	type SocketMessage
 } from './pages.ts';
 
 async function headVertices(page: Page): Promise<number> {
@@ -671,4 +683,138 @@ test('the outline follows a moved shape, and goes when the other selects nothing
 
 	await expect.poll(() => selectionOf(page)).toBeNull();
 	await expect(outlines(other, await mine())).toHaveCount(0);
+});
+
+/** What the holder's bar says once the server freed the pen from them for being idle (T20). */
+const PEN_FREED = 'Pen freed: you were idle';
+
+/** The bar's sign of a follow. */
+function following(page: Page): Locator {
+	return page.locator('header.segl-bar .segl-bar__following');
+}
+
+/**
+ * Stand between a page and slot 9's socket, and speak as the server's idle
+ * timer does. The server frees the pen from a holder who has sent nothing a
+ * person does for 10 minutes, a constant that no test waits for. So the
+ * test gives the pen back for the holder, on the holder's socket, and the
+ * `pen` that frees it reaches each armed page with the reason the timer
+ * adds, `"reason": "idle"`. The holder's page itself does nothing, as a
+ * person who walked away.
+ */
+async function idleTimer(page: Page): Promise<{ arm(): void; fire(): void }> {
+	let armed = false;
+	const servers: WebSocketRoute[] = [];
+	await page.routeWebSocket(/\/collab\?slot=\d$/, (route) => {
+		const server = route.connectToServer();
+		servers.push(server);
+		route.onMessage((message) => server.send(message));
+		server.onMessage((message) => {
+			const parsed = JSON.parse(String(message)) as SocketMessage;
+			if (armed && parsed.type === 'pen' && parsed['holder'] === null) {
+				armed = false;
+				route.send(JSON.stringify({ ...parsed, reason: 'idle' }));
+				return;
+			}
+			route.send(message);
+		});
+	});
+	return {
+		arm() {
+			armed = true;
+		},
+		fire() {
+			servers.at(-1)!.send(JSON.stringify({ type: 'pen', take: false }));
+		}
+	};
+}
+
+test('a pen freed from an idle holder: that bar says why, the others say Pen free, and every frame is editable', async ({
+	page,
+	person
+}) => {
+	// T-032.
+	const timer = await idleTimer(page);
+	const other = await person('Bea');
+	const otherTimer = await idleTimer(other);
+	await openDiagram(page);
+	await openDiagram(other);
+	await page.getByRole('button', { name: 'Take pen' }).click();
+	await expect(penStatus(page)).toContainText('You have the pen');
+	await expect(penStatus(other)).toContainText('Pen: Tester');
+	await expect(following(other)).toHaveText(/Following Tester/);
+	const before = await vertices(page);
+
+	timer.arm();
+	otherTimer.arm();
+	timer.fire();
+
+	await expect(penStatus(page)).toContainText(PEN_FREED);
+	await expect(penStatus(page)).toHaveAttribute('data-pen', 'free');
+	await expect(penStatus(page).getByRole('button', { name: 'Take pen' })).toBeVisible();
+	await expect(penStatus(other)).toContainText('Pen free');
+	await expect(penStatus(other)).not.toContainText(PEN_FREED);
+	// The follow the take started ends, as at a give-back.
+	await expect(following(other)).toBeHidden();
+
+	// Each frame is editable, and the server takes what each draws.
+	await drawShape(other);
+	await expectVertices(page, before + 1);
+	await drawShape(page);
+	await expectVertices(other, before + 2);
+	await expectSaved(page);
+	await expectSaved(other);
+	await expect.poll(() => headVertices(page)).toBe(before + 2);
+	// A drawing moves no pen, and the phrase stays.
+	await expect(penStatus(page)).toContainText(PEN_FREED);
+
+	// It goes at the next change of the pen.
+	await other.getByRole('button', { name: 'Take pen' }).click();
+	await expect(penStatus(page)).toContainText('Pen: Bea');
+	await other.getByRole('button', { name: 'Give pen back' }).click();
+	await expect(penStatus(page)).toContainText('Pen free');
+	await expect(penStatus(page)).not.toContainText(PEN_FREED);
+	// A pen given back is not a pen freed: the one who gave it sees Pen free.
+	await expect(penStatus(other)).toContainText('Pen free');
+	await expect(penStatus(other)).not.toContainText(PEN_FREED);
+});
+
+/** The ids of the cells of a page's diagram, or of this XML, in order. */
+async function cellIds(page: Page, xml?: string): Promise<string[]> {
+	return (await contentOf(page, xml)).cells.map((cell) => cell.id).sort();
+}
+
+test('while another holds the pen, the toolbar adds nothing to the diagram', async ({
+	page,
+	person
+}) => {
+	// T-024. Shapes, Table, Insert, and Freehand. drawio 32.8.0 turns Shapes
+	// and Table off in a read-only frame, where they inserted shapes before
+	// (jgraph/drawio#5865): the page sent the patch, and the server refused it.
+	const tap = await tapSockets(page);
+	const holder = await person('Bea');
+	await openDiagram(page);
+	await openDiagram(holder);
+	await holder.getByRole('button', { name: 'Take pen' }).click();
+	await expect(penStatus(page)).toContainText('Pen: Bea');
+	await expectReadOnly(page);
+	const mine = await cellIds(page);
+	const theirs = await cellIds(holder);
+	const head = await cellIds(page, await headXml(page));
+	const counts = await diagramCounts(page);
+	const said = tap.sent.length;
+	const before = `${await vertices(page)} vertices before`;
+
+	const shown = await pressInserts(page);
+	await page.waitForTimeout(1_000);
+
+	// The frame, the socket, the server, and the holder's frame: all as before.
+	expect(await cellIds(page), [before, ...shown].join('; ')).toEqual(mine);
+	const patches = tap.sent.slice(said).filter((message) => message.type === 'patch');
+	expect(patches.length, `patches sent; ${[before, ...shown].join('; ')}`).toBe(0);
+	expect(await diagramCounts(page)).toEqual(counts);
+	expect(await cellIds(page, await headXml(page))).toEqual(head);
+	expect(await cellIds(holder)).toEqual(theirs);
+	// drawio 32.8.0 opens neither a picker nor a grid in a read-only frame.
+	expect(opened(shown)).toEqual([]);
 });

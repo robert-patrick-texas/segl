@@ -24,7 +24,7 @@ On 2026-11-26 the user put collaboration first and queued three tasks before nam
 
 On 2026-11-27 the user queued T19, Diagram mode's polish, from T17's decision (D2-040) and what T18 left. A load that puts a drifted browser right keeps the person's page, where today it returns to the first page of a diagram with several pages. It also waits for a drag under way, which T17 did not measure. Slot 9 gets History and restore, and each person sees what the others have selected. The gaps T18 left get their tests, and a refused follow says why. A page left open across an update says to reload.
 
-On 2026-12-02 the user queued T20 for the next release: every component at its newest release, drawio among them; the others' selections on the whiteboards, as on slot 9; and a pen that frees itself after its holder is idle for 10 minutes. T19's gaps wait for the release after.
+On 2026-12-02 the user queued T20 for the next release: every component at its newest release, drawio among them; the others' selections on the whiteboards, as on slot 9; and a pen that frees itself after its holder is idle for 10 minutes. T19's gaps wait for the release after. Built on 2026-12-02: drawio 32.8.0 and nine more components, the whiteboards' selections drawn by the pinned editor, and the pen that frees itself (D2-040, D2-041).
 
 For T21 or later: T19's gaps (a page open across a real update, the autosave a follow's turn to a page sends after a patch, a test for the editing report's fault, and selections with three or more people), and, at the user's word of 2026-11-27, segl's device and link kinds in drawio's library, with no color set by segl; Import of `.drawio` files on slot 9; a second diagram slot; and a smaller package. Then named interfaces, and then P2.
 

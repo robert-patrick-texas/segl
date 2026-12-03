@@ -42,10 +42,11 @@ export interface CollabOptions {
 
 export interface Collab {
 	state: SessionState;
-	/** Give these five to the canvas. */
+	/** Give these six to the canvas. */
 	onEditor: (editor: SceneEditor | null) => void;
 	onChange: () => void;
 	onCursor: (cursor: Cursor) => void;
+	onSelection: (ids: readonly string[]) => void;
 	onView: (view: View) => void;
 	onUnfollow: (connectionId: string) => void;
 	/** Follow this connection's view, or stop: null (T18). For the bar. */
@@ -140,6 +141,7 @@ export function useCollab({
 
 	const onChange = useCallback(() => session.current?.localChange(), []);
 	const onCursor = useCallback((cursor: Cursor) => session.current?.cursor(cursor), []);
+	const onSelection = useCallback((ids: readonly string[]) => session.current?.selection(ids), []);
 	const onView = useCallback((view: View) => session.current?.viewChanged(view), []);
 	const onUnfollow = useCallback((id: string) => session.current?.unfollowed(id), []);
 	const onFollow = useCallback((id: string | null) => session.current?.follow(id), []);
@@ -149,6 +151,7 @@ export function useCollab({
 		onEditor: setEditor,
 		onChange,
 		onCursor,
+		onSelection,
 		onView,
 		onUnfollow,
 		onFollow

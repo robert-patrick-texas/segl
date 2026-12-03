@@ -87,6 +87,11 @@ export interface DiagramState {
 	participants: readonly Participant[];
 	/** Who holds the pen: a connection id, or null when it is free. */
 	pen: string | null;
+	/**
+	 * The server freed the pen because this connection, its holder, was idle
+	 * (T20). It stays until the pen next moves, across a new connection too.
+	 */
+	penFreed: boolean;
 	/** The connection whose view this browser follows, or null (T18). */
 	following: string | null;
 	/** The server refused a follow in the last few seconds: it would close a loop (T19). */
@@ -103,6 +108,7 @@ export const INITIAL_DIAGRAM_STATE: DiagramState = {
 	epoch: null,
 	participants: [],
 	pen: null,
+	penFreed: false,
 	following: null,
 	followRefused: false,
 	version: null
@@ -406,7 +412,8 @@ export class DiagramSession {
 		const message = parseDiagramMessage(text);
 		if (message === null) return;
 		switch (message.type) {
-			case 'welcome':
+			case 'welcome': {
+				const pen = penOfWelcome(text);
 				this.live = true;
 				this.link = 'live';
 				this.synced = false;
@@ -425,7 +432,9 @@ export class DiagramSession {
 					viewOnly: message.viewOnly,
 					title: message.title,
 					participants: message.participants,
-					pen: penOfWelcome(text),
+					pen,
+					// A holder back on a new socket, after a laptop slept, still learns why the pen went.
+					penFreed: this.state.penFreed && pen === null,
 					following: null,
 					version: message.version
 				});
@@ -441,6 +450,7 @@ export class DiagramSession {
 				// Someone held the pen before this browser came.
 				this.penMoved(this.state.pen);
 				break;
+			}
 			case 'diagram': {
 				const joining = this.joining;
 				this.joining = false;
@@ -450,11 +460,19 @@ export class DiagramSession {
 			case 'patch':
 				this.enqueue(() => this.takePatch(message));
 				break;
-			case 'pen':
-				this.setState({ pen: message.holder });
+			case 'pen': {
+				const { pen, connectionId } = this.state;
+				const held = pen !== null && pen === connectionId;
+				this.setState({
+					pen: message.holder,
+					// The holder's bar says why the pen went, in case they were away.
+					penFreed: held && message.holder === null && message.reason === 'idle'
+				});
 				this.keepReadOnly();
+				// Freed or given back, the follows the take started end alike.
 				this.penMoved(message.holder);
 				break;
+			}
 			case 'saved':
 				if (!this.live) break;
 				this.savedSeq = Math.max(this.savedSeq, message.seq);

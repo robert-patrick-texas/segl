@@ -49,8 +49,11 @@ export type DiagramMessage =
 			patches: NumberedPatch[];
 	  }
 	| ({ type: 'patch'; epoch: number; mark: string | null } & NumberedPatch)
-	/** Who holds the pen now: a connection id, or null when it is free. */
-	| { type: 'pen'; holder: string | null }
+	/**
+	 * Who holds the pen now: a connection id, or null when it is free. The
+	 * reason is `idle` when the server freed it from an idle holder (T20).
+	 */
+	| { type: 'pen'; holder: string | null; reason: 'idle' | null }
 	/** What another connection has selected now, or null for nothing (T19). */
 	| { type: 'selection'; connectionId: string; selection: Selection | null };
 
@@ -160,7 +163,9 @@ export function parseDiagramMessage(text: unknown): SlotNineMessage | null {
 		}
 		case 'pen': {
 			const holder = holderOf(message['holder']);
-			return holder === undefined ? null : { type: 'pen', holder };
+			if (holder === undefined) return null;
+			// A reason this page does not know is none: the pen still moved.
+			return { type: 'pen', holder, reason: message['reason'] === 'idle' ? 'idle' : null };
 		}
 		case 'selection': {
 			const { connectionId } = message;

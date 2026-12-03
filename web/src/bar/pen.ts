@@ -14,10 +14,17 @@
 
 /** The words of the pen in Diagram mode's bar. */
 
-/** Return what the bar says of the pen. `holder` is a display name, or null when it is free. */
-export function penLabel(holder: string | null, mine: boolean): string {
+/** What the holder's bar says after the server freed the pen because they were idle (T20). */
+export const PEN_FREED = 'Pen freed: you were idle';
+
+/**
+ * Return what the bar says of the pen. `holder` is a display name, or null
+ * when it is free. `freed` is true when this browser held it until the
+ * server freed it for being idle.
+ */
+export function penLabel(holder: string | null, mine: boolean, freed: boolean): string {
 	if (mine) return 'You have the pen';
-	if (holder === null) return 'Pen free';
+	if (holder === null) return freed ? PEN_FREED : 'Pen free';
 	return `Pen: ${holder}`;
 }
 

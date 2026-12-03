@@ -15,10 +15,11 @@
 """The collaboration WebSocket, ``/collab?slot=N`` (docs/API.md, "WebSocket").
 
 ``Rooms`` holds the nine rooms and loads each from its head the first time it
-is asked for, with the ``Saver`` that writes it back. It is also where the
-HTTP routes reach a room: a title change, and a restore. ``serve`` runs one
-connection: it waits for ``hello``, joins the room, and then passes each
-message to ``Room.receive`` until the browser goes.
+is asked for, with the ``Saver`` that writes it back, and slot 9's with the
+timer that frees an idle pen. It is also where the HTTP routes reach a room:
+a title change, and a restore. ``serve`` runs one connection: it waits for
+``hello``, joins the room, and then passes each message to ``Room.receive``
+until the browser goes.
 
 What the room has for a browser goes into that connection's outbox, and one
 task per connection writes it to the socket. A broadcast therefore never waits
@@ -28,6 +29,7 @@ gets what changed since its last scene when it reconnects.
 
 import asyncio
 import contextlib
+import functools
 import json
 import math
 from collections import deque
@@ -82,6 +84,9 @@ class Rooms:
     there will ever be. Each has a saver, which writes its scene to the head.
     Each slot's marks begin with a value picked when segl starts, so a mark
     from before a restart names no scene of this process (D2-037).
+
+    Slot 9's room keeps the time its pen's holder has been idle, and has no
+    I/O, so the timer that frees the pen is here, on the event loop (D-004).
     """
 
     def __init__(self, repository: Repository, settings: Settings, assets: AssetStore) -> None:
@@ -94,6 +99,8 @@ class Rooms:
         self._starts = {number: new_start() for number in SLOT_NUMBERS}
         # The version this process runs, which `welcome` carries, read once (T19).
         self._version = app_version()
+        # Slot 9's pen timer, while one waits. There is one at most.
+        self._pen_timer: asyncio.TimerHandle | None = None
 
     def written(self, slot: int) -> tuple[int, int] | None:
         """Return the epoch and count of a slot's newest head write that finished.
@@ -132,12 +139,37 @@ class Rooms:
                     history_interval_seconds=self._settings.history_interval_seconds,
                     saved_at=saved_at,
                 )
+                if isinstance(room, DiagramRoom):
+                    room.on_take = functools.partial(self._pen_taken, room)
             return room
 
     async def close(self) -> None:
-        """Write every room's unwritten scene. segl is stopping."""
+        """Stop slot 9's pen timer, and write every room's unwritten scene. segl is stopping."""
+        if self._pen_timer is not None:
+            self._pen_timer.cancel()
+            self._pen_timer = None
         for saver in self._savers.values():
             await saver.close()
+
+    def _pen_taken(self, room: DiagramRoom) -> None:
+        """Someone took slot 9's pen: set the timer for when it frees itself.
+
+        A timer that already waits is kept. A take only moves the time on, so
+        that timer fires no later, and is then set again for what is left.
+        """
+        if self._pen_timer is None:
+            self._wait_for_pen(room, room.pen_idle_in())
+
+    def _pen_due(self, room: DiagramRoom) -> None:
+        """The timer fired: the room frees the pen, or says how long is left."""
+        self._pen_timer = None
+        self._wait_for_pen(room, room.free_idle_pen())
+
+    def _wait_for_pen(self, room: DiagramRoom, seconds: float | None) -> None:
+        # None: the pen is free, and nothing waits until the next take.
+        if seconds is not None:
+            loop = asyncio.get_running_loop()
+            self._pen_timer = loop.call_later(seconds, self._pen_due, room)
 
     async def retitle(self, slot: int, title: str) -> Slot:
         """Store a slot's new title, and tell the slot's room.

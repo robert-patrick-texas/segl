@@ -29,18 +29,25 @@
  */
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import {
+	contentOf,
+	diagramCounts,
 	drawio,
 	drawShape,
+	expectReadOnly,
 	expectVertices,
+	headXml,
 	onDiagram,
 	onScreen,
 	openDiagram,
+	opened,
 	overDiagram,
+	pressInserts,
 	shapes,
 	vertices
 } from './diagram.ts';
 import {
 	canvasImages,
+	canvasPeers,
 	chooseImport,
 	collabUrl,
 	confirmImport,
@@ -67,8 +74,11 @@ import {
 	SLOTS,
 	passKey,
 	switchSlot,
+	tapSockets,
 	test,
-	type Rgb
+	type CanvasPeer,
+	type Rgb,
+	type SocketTap
 } from './pages.ts';
 import {
 	holder,
@@ -763,6 +773,141 @@ test('a viewer’s cursor on slot 9 shows in an editor’s frame, on the point u
 			return [Math.round(Math.abs(box.x - expected.x)), Math.round(Math.abs(box.y - expected.y))];
 		})
 		.toEqual([0, 0]);
+});
+
+/** The ids of the cells of a page's diagram, or of this XML, in order. */
+async function cellIds(page: Page, xml?: string): Promise<string[]> {
+	return (await contentOf(page, xml)).cells.map((cell) => cell.id).sort();
+}
+
+test('a browser without a pass adds nothing to Diagram mode with the toolbar', async ({
+	page,
+	person
+}) => {
+	// T-024, the viewer: Shapes, Table, Insert, and Freehand. drawio 32.8.0
+	// turns Shapes and Table off in a read-only frame, where they inserted
+	// shapes before (jgraph/drawio#5865).
+	const tap = await tapSockets(page);
+	const editor = await person('Edna', { editor: true });
+	await openDiagram(page);
+	await openDiagram(editor);
+	await expectLocked(page);
+	await expectReadOnly(page);
+	const mine = await cellIds(page);
+	const theirs = await cellIds(editor);
+	const head = await cellIds(page, await headXml(page));
+	const counts = await diagramCounts(page);
+	const said = tap.sent.length;
+	const before = `${await vertices(page)} vertices before`;
+
+	const shown = await pressInserts(page);
+	await page.waitForTimeout(1_000);
+
+	// The frame, the socket, the server, and the editor's frame: all as before.
+	expect(await cellIds(page), [before, ...shown].join('; ')).toEqual(mine);
+	const patches = tap.sent.slice(said).filter((message) => message.type === 'patch');
+	expect(patches.length, `patches sent; ${[before, ...shown].join('; ')}`).toBe(0);
+	expect(await diagramCounts(page)).toEqual(counts);
+	expect(await cellIds(page, await headXml(page))).toEqual(head);
+	expect(await cellIds(editor)).toEqual(theirs);
+	// drawio 32.8.0 opens neither a picker nor a grid in a read-only frame.
+	expect(opened(shown)).toEqual([]);
+});
+
+/** The connection id of the newest `welcome` a tapped page had. */
+function welcomeId(tap: SocketTap): string | null {
+	const welcome = tap.received.filter((message) => message.type === 'welcome').at(-1);
+	return (welcome?.['connectionId'] as string | undefined) ?? null;
+}
+
+/**
+ * The ids a page's editor holds as this connection's selection, in order,
+ * or null while the connection is not among its peers. Never throws.
+ */
+async function selectedBy(page: Page, connectionId: string): Promise<string[] | string | null> {
+	const peers = (await canvasPeers(page)) as (CanvasPeer & { selectedElementIds?: string[] })[];
+	const peer = peers.find((each) => each.id === connectionId);
+	if (peer === undefined) return null;
+	if (!Array.isArray(peer.selectedElementIds)) return 'no selectedElementIds in peers()';
+	return [...peer.selectedElementIds].sort();
+}
+
+/** Each `selection` a tapped page sent: its ids, in order, or null for none. */
+function sentSelections(tap: SocketTap): (string[] | null)[] {
+	return tap.sent
+		.filter((each) => each.type === 'selection')
+		.map((each) => {
+			const selection = each['selection'] as { elementIds: string[] } | null;
+			return selection === null ? null : [...selection.elementIds].sort();
+		});
+}
+
+test('a browser without a pass selects on a whiteboard only by the context menu, and the editor sees it', async ({
+	page,
+	person
+}) => {
+	// T-031, the viewer. The editor's view mode selects nothing by a click or
+	// the keys, and a drag pans. Its context menu selects what is under the
+	// pointer (`handleCanvasContextMenu` has no view-mode check), and in view
+	// mode a pointer's release clears the selection. Chromium on Linux opens
+	// the menu as the right button goes down, so a right-click here selects
+	// for a moment only. On Windows the menu comes after the release, and the
+	// selection stays until the next click: the menu's event alone does that.
+	// A selection is presence, not drawing, so a viewer's reaches the others.
+	const slot = SLOTS.drawing;
+	const tap = await tapSockets(page);
+	const editor = await person('Edna', { editor: true });
+	const editorTap = await tapSockets(editor);
+	await joinSlot(page, slot);
+	await joinSlot(editor, slot);
+	await expectLocked(page);
+	const me = welcomeId(tap)!;
+	const them = welcomeId(editorTap)!;
+	const canvas = page.locator('.excalidraw canvas.interactive');
+	const box = (await canvas.boundingBox())!;
+	// A place with nothing drawn on it, clear of the editor's own controls.
+	const empty = { x: box.x + box.width - 40, y: box.y + box.height - 120 };
+
+	// The editor draws a rectangle, which it leaves selected, then selects
+	// nothing. The viewer sees both.
+	const drawn = await drawRectangle(editor, 420, -250 + row() * 100);
+	await expectElement(page, drawn);
+	await expect.poll(() => selectedBy(page, them)).toEqual([drawn]);
+	await editor.mouse.click(empty.x, empty.y);
+	await expect.poll(() => selectedBy(page, them)).toEqual([]);
+	const version = (await elementOf(editor, drawn))!.version;
+
+	// The viewer's click on the rectangle's edge and the keys that select all
+	// select nothing, and send nothing.
+	const there = (await elementOf(page, drawn))!;
+	const edge = { x: box.x + there.x, y: box.y + there.y + 25 };
+	await page.mouse.click(edge.x, edge.y);
+	await page.keyboard.press('Control+a');
+	await page.waitForTimeout(700);
+	expect(sentSelections(tap)).toEqual([]);
+	expect(await selectedBy(editor, me)).toEqual([]);
+
+	// A right-click on the edge: the rectangle, then nothing.
+	await page.mouse.click(edge.x, edge.y, { button: 'right' });
+	await expect.poll(() => sentSelections(tap)).toEqual([[drawn], null]);
+	await expect.poll(() => selectedBy(editor, me)).toEqual([]);
+	// A click closes the menu.
+	await page.mouse.click(empty.x, empty.y);
+	await expect(page.locator('.excalidraw .context-menu')).toHaveCount(0);
+
+	// The menu's event after the release, as on Windows: the selection stays,
+	// and the editor holds it. A click ends it.
+	await canvas.evaluate((element, { x, y }) => {
+		const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 };
+		element.dispatchEvent(new MouseEvent('contextmenu', init));
+	}, edge);
+	await expect.poll(() => selectedBy(editor, me)).toEqual([drawn]);
+	await page.mouse.click(empty.x, empty.y);
+	await expect.poll(() => sentSelections(tap).at(-1)).toBeNull();
+	await expect.poll(() => selectedBy(editor, me)).toEqual([]);
+	// None of it changed the rectangle.
+	expect((await elementOf(editor, drawn))!.version).toBe(version);
+	expect(tap.sent.filter((message) => message.type === 'elements')).toEqual([]);
 });
 
 test('a browser without a pass is still someone on the slot, with a name of its own', async ({

@@ -210,6 +210,7 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 								holder: penHolder(diagram.state.pen, diagram.state.participants),
 								mine:
 									diagram.state.pen !== null && diagram.state.pen === diagram.state.connectionId,
+								freed: diagram.state.penFreed,
 								onPen: diagram.onPen
 							}
 						: undefined
@@ -238,6 +239,7 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 							onEditor={collab.onEditor}
 							onChange={collab.onChange}
 							onCursor={collab.onCursor}
+							onSelection={collab.onSelection}
 							onView={collab.onView}
 							onUnfollow={collab.onUnfollow}
 						/>

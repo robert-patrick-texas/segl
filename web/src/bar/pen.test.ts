@@ -13,12 +13,19 @@
 // limitations under the License.
 
 import { expect, test } from 'vitest';
-import { penHolder, penLabel } from './pen.ts';
+import { PEN_FREED, penHolder, penLabel } from './pen.ts';
 
 test('the bar says who holds the pen', () => {
-	expect(penLabel(null, false)).toBe('Pen free');
-	expect(penLabel('Alpha1', true)).toBe('You have the pen');
-	expect(penLabel('Bravo2', false)).toBe('Pen: Bravo2');
+	expect(penLabel(null, false, false)).toBe('Pen free');
+	expect(penLabel('Alpha1', true, false)).toBe('You have the pen');
+	expect(penLabel('Bravo2', false, false)).toBe('Pen: Bravo2');
+});
+
+test('the holder the server freed the pen from is told why, while it is free (T20)', () => {
+	expect(PEN_FREED).toBe('Pen freed: you were idle');
+	expect(penLabel(null, false, true)).toBe(PEN_FREED);
+	expect(penLabel('Bravo2', false, true)).toBe('Pen: Bravo2');
+	expect(penLabel('Alpha1', true, true)).toBe('You have the pen');
 });
 
 test('the holder is named from who is here', () => {

@@ -29,7 +29,9 @@ everything up to it, and ``saved`` waits for a copy that holds the patch.
 The pen: a browser that may edit can take it at any time, even from its
 holder. While someone holds it, the room takes changes only from the holder,
 and refuses the others with ``pen_held``. It is free again when its holder
-gives it back or leaves.
+gives it back or leaves, or has sent nothing a person does for
+``PEN_IDLE_SECONDS`` (D-004). The room keeps that time on a clock, and a timer
+that ``segl.collab`` sets asks it when the time is up (``free_idle_pen``).
 
 A mark names one patch number, as a whiteboard's names one change (D2-037).
 The scene route hands out the stored head's mark, ``hello`` hands it back, and
@@ -38,19 +40,20 @@ longer holds them.
 
 A restore is a whiteboard's (D2-030): a new epoch with the revision's diagram,
 which every browser loads. While someone holds the pen, only the holder
-restores. Each browser's selection goes to the others, as a cursor does (T19).
+restores. A browser's selection names a page and drawio's cells (T19).
 The server reads the XML only to count the shapes and links, for the rule on a
 big delete (``live_cells``).
 """
 
 import json
 import re
+import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 from xml.parsers import expat
 
-from segl.room import MAX_PAGE_LENGTH, NEEDS_CODE, Connection, Room, Snapshot, encode
+from segl.room import NEEDS_CODE, Connection, Room, Snapshot, encode
 
 # Slot 9 is Diagram mode. Slots 1 to 8 are whiteboards.
 DIAGRAM_SLOT = 9
@@ -64,11 +67,10 @@ EMPTY_DIAGRAM = (
 
 PEN_HELD = "Someone else holds the pen."
 
-# The most cells a selection names. drawio's own sessions send none past it.
-MAX_SELECTED_CELLS = 50
-
-# The longest cell id a selection may name.
-MAX_CELL_ID_LENGTH = 128
+# How long the pen's holder may send nothing a person does before the pen is
+# free again (D-004): no patch, cursor, view, or selection. A constant, not a
+# setting.
+PEN_IDLE_SECONDS = 600
 
 # The id a page gives a patch, so that it knows its own when it comes back.
 _PATCH_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -145,38 +147,6 @@ def live_cells(xml: str) -> int | None:
     return cells
 
 
-def _short_text(value: object, longest: int) -> bool:
-    return isinstance(value, str) and 1 <= len(value) <= longest
-
-
-def parse_selection(value: object) -> dict[str, Any] | None:
-    """Return a selection a browser sent, ``{"page", "cells"}``, or None for nothing selected.
-
-    ``page`` is the id drawio gives the page, or null, as a cursor's. ``cells``
-    is 1 to 50 of drawio's cell ids, each text of 1 to 128 characters.
-
-    Raises:
-        ValueError: When it is neither null nor such a selection.
-    """
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise ValueError
-    page, cells = value.get("page"), value.get("cells")
-    if page is not None and not _short_text(page, MAX_PAGE_LENGTH):
-        raise ValueError
-    if not isinstance(cells, list) or not 1 <= len(cells) <= MAX_SELECTED_CELLS:
-        raise ValueError
-    if not all(_short_text(cell, MAX_CELL_ID_LENGTH) for cell in cells):
-        raise ValueError
-    return {"page": page, "cells": cells}
-
-
-def _selection_message(connection: Connection) -> dict[str, Any]:
-    """Return a connection's selection as the others are sent it."""
-    return {"type": "selection", "connectionId": connection.id, "selection": connection.selection}
-
-
 @dataclass(frozen=True)
 class Patch:
     """One patch the room took, with its number."""
@@ -240,9 +210,8 @@ class DiagramRoom(Room):
     elements: for the rule on a big delete, the saver counts the copy's shapes
     and links.
 
-    A cursor and a view name the page of the diagram they are on (T18). The
-    room keeps each connection's newest selection, and sends it to the others
-    (T19).
+    A cursor and a view name the page of the diagram they are on (T18), and
+    so does a selection, with drawio's cells (T19).
     """
 
     pages = True
@@ -257,7 +226,9 @@ class DiagramRoom(Room):
         max_scene_bytes: int | None = None,
         start: str | None = None,
         version: str | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """``clock`` counts the seconds the pen's holder is idle (D-004). A test sets it."""
         super().__init__(
             slot, title, epoch, [], max_scene_bytes=max_scene_bytes, start=start, version=version
         )
@@ -268,6 +239,13 @@ class DiagramRoom(Room):
         self.patches: list[Patch] = []
         self.trimmed = 0
         self.pen: Connection | None = None
+        # When the pen was taken, or the room last took a patch, a cursor, a
+        # view, or a selection from its holder, in the seconds of `clock`.
+        self._pen_active = 0.0
+        self._clock = clock
+        # Called after each take, so that a timer frees the pen once its
+        # holder is idle (`free_idle_pen`).
+        self.on_take: Callable[[], None] = lambda: None
         # By connection id: the number a connection is told `saved` with once
         # a kept copy holds its newest patch. A copy is kept only when it
         # holds every patch the room has taken, so the next one does.
@@ -368,11 +346,7 @@ class DiagramRoom(Room):
             }
         )
         connection.send(self._diagram(self._since(mark)))
-        # What the others have selected: they send it again only when it
-        # changes. The new connection has selected nothing yet.
-        for other in self.connections.values():
-            if other.selection is not None:
-                connection.send(_selection_message(other))
+        self._send_selections(connection)
         self._broadcast(connection.presence(), skip=connection)
 
     def leave(self, connection: Connection) -> None:
@@ -414,20 +388,6 @@ class DiagramRoom(Room):
             connection.error(
                 "unknown_type", "Slot 9 is Diagram mode: segl does not know this type."
             )
-
-    def _selection(self, connection: Connection, message: dict[str, Any]) -> None:
-        """Keep a connection's newest selection, and send it to the others.
-
-        Any connection may send one, a viewer too: it changes no diagram.
-        """
-        try:
-            if "selection" not in message:
-                raise ValueError
-            connection.selection = parse_selection(message["selection"])
-        except ValueError:
-            connection.error("bad_message", "A selection is a page and 1 to 50 cell ids, or null.")
-            return
-        self._broadcast(_selection_message(connection), skip=connection)
 
     def _may_change(self, connection: Connection) -> bool:
         """Whether this connection may change the diagram now. Tell it when not."""
@@ -478,6 +438,7 @@ class DiagramRoom(Room):
         exact = self._held(connection, base)
         taken = Patch(self._next_count(), connection.id, pid, patch, checksum, exact)
         self.patches.append(taken)
+        self._acted(connection)
         self._waiting[connection.id] = self._seq(message)
         self.editor_label = connection.display_name
         if exact:
@@ -548,12 +509,47 @@ class DiagramRoom(Room):
             if self.pen is connection:
                 return
             self.pen = connection
+            # A take starts the holder's time.
+            self._pen_active = self._clock()
         elif self.pen is connection:
             self.pen = None
         else:
             # Only the holder gives the pen back.
             return
         self._broadcast({"type": "pen", "holder": None if self.pen is None else self.pen.id})
+        if self.pen is not None:
+            self.on_take()
+
+    def _acted(self, connection: Connection) -> None:
+        """Start the pen's time again when the room took this from its holder (D-004)."""
+        if connection is self.pen:
+            self._pen_active = self._clock()
+
+    def pen_idle_in(self) -> float | None:
+        """Return the seconds until the pen frees itself, unless its holder acts first.
+
+        None when the pen is free, and 0 when its time is up.
+        """
+        if self.pen is None:
+            return None
+        return max(0.0, self._pen_active + PEN_IDLE_SECONDS - self._clock())
+
+    def free_idle_pen(self) -> float | None:
+        """Free the pen when its holder's time is up, and return the seconds left when not.
+
+        The timer calls this when the time it was set for is up (D-004).
+        Freeing is a give-back, and every connection is told why: ``"reason":
+        "idle"``. The time left is more than 0 when the holder acted since,
+        or another took the pen: the timer waits again for it. None when the
+        pen is free, freed now or given back or left before, and the timer
+        stops.
+        """
+        left = self.pen_idle_in()
+        if left is None or left > 0:
+            return left
+        self.pen = None
+        self._broadcast({"type": "pen", "holder": None, "reason": "idle"})
+        return None
 
     @staticmethod
     def _seq(message: dict[str, Any]) -> int | None:

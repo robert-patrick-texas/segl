@@ -197,6 +197,7 @@ Client → server:
 - `rename` — `{ "type": "rename", "displayName" }`, a name the person typed.
 - `follow` — `{ "type": "follow", "connectionId" }`: follow that connection's view, or stop with `"connectionId": null` (follow mode, T18). It names another connection on the slot, one that does not follow this one, however many steps away. Anything else is `cannot_follow`, and the follow there was stays.
 - `view` — `{ "type": "view", "view": { "x", "y", "width", "height" } }`: the area of the scene this browser shows, in the canvas's own coordinates. `width` and `height` are more than 0. A page sends it only while the server says someone follows it, at most five times a second, and at once when one more starts.
+- `selection` — `{ "type": "selection", "selection": { "elementIds": [ ... ] } }`: what this browser has selected on the canvas (T20). `elementIds` holds 1 to 50 of the editor's element ids, each text of 1 to 128 characters. `"selection": null` means nothing is selected, or more than 50 elements are. A selection on slots 1–8 names no page: one whose `page` is not `null` is `bad_message`. A page sends one at most every 200 ms. A viewer may send one: it changes no scene.
 - `files` — `{ "type": "files", "epoch", "files": [ { "id", "hash", "mimeType" } ], "seq" }`, after the bytes were uploaded: these file ids mean those bytes. 1 to 256 files. `id` is 1–64 letters, digits, `_`, and `-`. `seq` is optional, as in `elements`.
 
 Server → client:
@@ -209,13 +210,14 @@ Server → client:
 - `presence-end` — `{ "type": "presence-end", "connectionId" }` when a connection leaves. A follow of it ends with it.
 - `followers` — `{ "type": "followers", "count" }`: how many connections follow this one now, after each change.
 - `view` — `{ "type": "view", "connectionId", "view" }`: the newest view of the connection this one follows, as it sent it. Sent to its followers alone.
+- `selection` — `{ "type": "selection", "connectionId", "selection" }`: another connection's selection, to every other connection on the slot (T20). It is `{ "elementIds" }` as the server checked it, or `null`: other keys are dropped, and ids may repeat. The server keeps each connection's newest, and sends a joining connection one for each other connection that has something selected, right after its `scene`. A selection goes with its connection: the others drop it on `presence-end`. The editor outlines the elements in that connection's cursor color.
 - `files` — `{ "type": "files", "epoch", "files": [ { "id", "hash", "mimeType" } ] }`: the files of another connection's message that were new to the slot, for this connection to fetch. Not sent to the connection they came from.
 - `saved` — `{ "type": "saved", "epoch", "savedAt", "seq" }` after a head flush: every message this connection sent up to number `seq` is in the slot's head, on the server's disk. `savedAt` is the head's. Sent only to a connection that numbered a message, and once for the newest number a flush held.
 - `error` — `{ "type": "error", "error", "message" }`. The connection stays open.
 
 | `error` | When |
 |---|---|
-| `bad_message` | Not JSON text, not an object with a `type`, a second `hello`, or a field of the wrong shape, a `follow` without `connectionId` among them. Nothing was applied. |
+| `bad_message` | Not JSON text, not an object with a `type`, a second `hello`, or a field of the wrong shape, a `follow` without `connectionId` among them. A `selection` that names a page, or that is not null or 1 to 50 element ids of 1 to 128 characters. Nothing was applied. |
 | `unknown_type` | A `type` this segl does not know. |
 | `view_only` | `elements` or `files` from a connection that may not edit: one that had no pass the server takes in `hello`, or one whose pass has ended since. Nothing was applied, and nobody else was told. |
 | `scene_too_large` | `elements` that would take the slot's elements over `max_scene_bytes`. Nothing was applied. |
@@ -235,7 +237,7 @@ A restore or an import ends the wait for `saved`. What a connection sent for the
 
 Follow mode (T18, D2-041): neither `follow` nor `view` changes the scene, so the edit gate does not apply, and a viewer may follow and be followed. A follow ends when either connection leaves, and the server sends nothing more for it: the follower has `presence-end`. A loop is refused because each browser would fit the other's view in turn, and with screens of two sizes they would zoom out without end. The server keeps no view: a connection's followers get each one it sends, and nobody else.
 
-A participant has no color. The editor draws a connection's cursor in a color it works out from `connectionId`, the same in every browser, and takes no other. Diagram mode works the same color out from the same id.
+A participant has no color. The editor draws a connection's cursor, and the outline of its selection, in a color it works out from `connectionId`, the same in every browser, and takes no other. Diagram mode works the same color out from the same id.
 
 Limits:
 
@@ -247,7 +249,7 @@ Limits:
 
 ### Diagram mode, slot 9
 
-Slot 9 is drawio's editor (D2-039, D2-040). Its socket is the same `/collab?slot=9`, with the same handshake, `hello`, gate, Origin check, and `internal_networks`. `presence`, `rename`, `follow`, `view`, `followers`, `slot`, `presence-end`, and `saved` are as above, but that a cursor and a view are in the diagram's coordinates and name the page of the diagram they are on: `"cursor": { "x", "y", "page" }` and `"view": { "x", "y", "width", "height", "page" }`. `page` is the id drawio gives the page, text of 1 to 128 characters, or `null` when drawio named none. On slots 1–8 a cursor or a view with a page is `bad_message`, and a `selection` is `unknown_type`. Its scene is drawio's XML, which the server cannot read: drawio applies a patch, in each browser. So the server numbers each patch it takes, in the order it takes them, and sends it to every connection on the slot, the sender too.
+Slot 9 is drawio's editor (D2-039, D2-040). Its socket is the same `/collab?slot=9`, with the same handshake, `hello`, gate, Origin check, and `internal_networks`. `presence`, `rename`, `follow`, `view`, `followers`, `slot`, `presence-end`, and `saved` are as above, but that a cursor and a view are in the diagram's coordinates and name the page of the diagram they are on: `"cursor": { "x", "y", "page" }` and `"view": { "x", "y", "width", "height", "page" }`. `page` is the id drawio gives the page, text of 1 to 128 characters, or `null` when drawio named none. On slots 1–8 a cursor, a view, or a selection with a page is `bad_message`. Its scene is drawio's XML, which the server cannot read: drawio applies a patch, in each browser. So the server numbers each patch it takes, in the order it takes them, and sends it to every connection on the slot, the sender too.
 
 Client → server:
 
@@ -255,21 +257,21 @@ Client → server:
 - `copy` — `{ "type": "copy", "epoch", "base", "xml" }`: the sender's whole diagram, holding every patch up to `base`. A page sends one when its own patch came back with `exact` false, and for a change drawio makes outside the pages, which comes with no patch.
 - `reload` — `{ "type": "reload" }`: send me the whole diagram. A page asks after a checksum that did not match, after a patch drawio could not apply, and after the server refused one of its changes. A viewer may ask.
 - `pen` — `{ "type": "pen", "take": true }` takes the pen, and `"take": false` gives it back. Only the holder gives it back: from anyone else it is ignored.
-- `selection` — `{ "type": "selection", "selection": { "page", "cells": [ ... ] } }`: what this browser has selected (T19). `page` is as a cursor's. `cells` holds 1 to 50 of drawio's cell ids, each text of 1 to 128 characters. `"selection": null` means nothing is selected, or more than 50 cells are. A page sends one at most every 200 ms. A viewer may send one: it changes no diagram.
+- `selection` — `{ "type": "selection", "selection": { "page", "cells": [ ... ] } }`: what this browser has selected (T19). It is a whiteboard's, but that it names the page and drawio's cells in place of `elementIds`. `page` is as a cursor's. `cells` holds 1 to 50 of drawio's cell ids, each text of 1 to 128 characters. `"selection": null` means nothing is selected, or more than 50 cells are. A page sends one at most every 200 ms. A viewer may send one: it changes no diagram.
 
 Server → client:
 
 - `welcome` — as above, with `"pen"`: the connection id that holds the pen, or `null`.
 - `diagram` — `{ "type": "diagram", "epoch", "whole", "mark", "count", "patches": [ ... ], "xml" }`, after `welcome`, to a connection that sent `reload`, and whole to every connection after a restore, with the new epoch and no patches. A restore counts as one change: `count` and the mark name the count after it, as the scene route's mark does. A whole one has `xml`, the server's copy, holding every patch up to `count`, and every patch after it. One that is not whole has no `xml`: `count` is the count `hello`'s mark named, and `patches` is every patch after it. Each patch in the list is `{ "n", "pid", "patch", "checksum", "exact" }`. It is not whole when `hello`'s mark has this process's value for the slot, the room's epoch, and a count the room has reached and still holds the patches after. Any other mark, or none, gets the whole diagram.
 - `patch` — `{ "type": "patch", "epoch", "mark", "n", "pid", "patch", "checksum", "exact" }`: one patch, with its number `n`, to every connection, the sender included. `exact` is true when its sender held every patch before it: the server then kept the sender's `xml` as the copy, and `checksum` is the whole diagram's. `mark` names the room after it.
-- `pen` — `{ "type": "pen", "holder" }`: the connection id that holds the pen now, or `null` when it is free. To every connection, after a take, a give-back, and the holder leaving.
+- `pen` — `{ "type": "pen", "holder", "reason" }`: the connection id that holds the pen now, or `null` when it is free. To every connection, after a take, a give-back, the holder leaving, and the pen freeing itself. `reason` is there only when the pen freed itself, as `"idle"`, so that the holder's page can say why (T20).
 - `selection` — `{ "type": "selection", "connectionId", "selection" }`: another connection's selection, to every other connection on the slot. It is `{ "page", "cells" }` as the server checked it: a missing `page` is `null`, and other keys are dropped. Cell ids may repeat. The server keeps each connection's newest, and sends a joining connection one for each other connection that has something selected, right after its `diagram`. A selection goes with its connection: the others drop it on `presence-end`.
 
 The copy rule: the server keeps the `xml` of a `patch` or a `copy` only when every patch numbered after its `base` came from the same connection. That copy is slot 9's head, and the saver writes it, with history rows, by the rules in `DATA-MODEL.md`. A `patch` whose copy was not kept waits for one that is: `saved` with its `seq` comes when a kept copy holds it, from its sender's next `copy` or from any connection's.
 
 A page applies another page's patches in number order. After a patch that is `exact`, while it holds every patch before it and waits on none of its own, it hands drawio the checksum. One that does not match means its diagram has drifted, and it sends `reload` and loads what comes back.
 
-The pen: anyone who may edit can take it, even from its holder. A viewer's `pen` is `view_only`. While someone holds it, a `patch` or `copy` from anyone else is `pen_held`, and nothing is applied. The pen is free again when its holder gives it back or leaves. No timer frees it. A restart frees it, and so does `segl slot clear 9`.
+The pen: anyone who may edit can take it, even from its holder. A viewer's `pen` is `view_only`. While someone holds it, a `patch` or `copy` from anyone else is `pen_held`, and nothing is applied. The pen is free again when its holder gives it back, leaves, or is idle for 10 minutes (T20): the server took no `patch`, `presence`, `view`, or `selection` from it in that time. A take starts the 10 minutes, and each of those four from the holder starts them again. A `copy`, which a page sends by itself, does not, and neither does a message that was refused. The server keeps the time, and it is not a setting. It then sends `pen` with no holder and `"reason": "idle"`, which is a give-back in every other way. A restart frees the pen, and so does `segl slot clear 9`.
 
 | `error` | When, on slot 9 |
 |---|---|

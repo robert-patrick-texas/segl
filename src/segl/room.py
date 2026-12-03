@@ -77,8 +77,16 @@ MAX_MARK_LENGTH = 64
 # The count at the end of a mark, as the room writes one.
 _COUNT = re.compile(r"[0-9]{1,20}")
 
-# The longest id of a diagram's page that a cursor or a view may name (slot 9).
+# The longest id of a diagram's page that a cursor, a view, or a selection may
+# name (slot 9).
 MAX_PAGE_LENGTH = 128
+
+# The most ids a selection names: the editor's elements on a whiteboard, and
+# drawio's cells on slot 9. drawio's own sessions send none past it.
+MAX_SELECTED_IDS = 50
+
+# The longest id a selection may name.
+MAX_SELECTED_ID_LENGTH = 128
 
 CANNOT_FOLLOW = "Follow another connection on this slot, one that does not follow you."
 
@@ -224,7 +232,8 @@ class Connection:
         # The room sets this when the connection joins.
         self.id = ""
         self.cursor: dict[str, Any] | None = None
-        # What this connection has selected in slot 9's diagram, or None (T19).
+        # What this connection has selected, or None: elements on a
+        # whiteboard (T20), and a page's cells on slot 9 (T19).
         self.selection: dict[str, Any] | None = None
         # The connection whose view this one follows, or None (T18).
         self.following: Connection | None = None
@@ -339,6 +348,43 @@ def parse_view(value: object, *, pages: bool = False) -> dict[str, Any]:
     return view
 
 
+def _short_text(value: object, longest: int) -> bool:
+    return isinstance(value, str) and 1 <= len(value) <= longest
+
+
+def parse_selection(value: object, *, pages: bool) -> dict[str, Any] | None:
+    """Return a selection a browser sent, or None for nothing selected.
+
+    On a whiteboard it is ``{"elementIds"}``, 1 to 50 of the editor's element
+    ids, and names no page, as a cursor there names none: a ``page`` of null
+    is dropped (T20). With ``pages``, on slot 9, it is ``{"page", "cells"}``:
+    the id drawio gives the page, or null, as a cursor's, and 1 to 50 of
+    drawio's cell ids (T19). Each id is text of 1 to 128 characters.
+
+    Raises:
+        ValueError: When it is neither null nor such a selection.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError
+    page = value.get("page")
+    if page is not None and not (pages and _short_text(page, MAX_PAGE_LENGTH)):
+        raise ValueError
+    key = "cells" if pages else "elementIds"
+    ids = value.get(key)
+    if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_SELECTED_IDS:
+        raise ValueError
+    if not all(_short_text(each, MAX_SELECTED_ID_LENGTH) for each in ids):
+        raise ValueError
+    return {"page": page, "cells": ids} if pages else {"elementIds": ids}
+
+
+def _selection_message(connection: Connection) -> dict[str, Any]:
+    """Return a connection's selection as the others are sent it."""
+    return {"type": "selection", "connectionId": connection.id, "selection": connection.selection}
+
+
 def _nothing() -> None:
     return None
 
@@ -372,9 +418,14 @@ class Room:
     ``count`` is the changes the room has taken: an ``elements`` batch with a
     winner, a ``files`` message with a new file, and a restore or an import.
     It starts at 0, from the head, and only goes up.
+
+    The room keeps each connection's newest selection, and sends it to the
+    others, as a cursor is sent (T20).
     """
 
-    # Whether a cursor and a view name a page of a diagram: slot 9's do.
+    # Whether a cursor, a view, and a selection name a page of a diagram:
+    # slot 9's do. A selection there names drawio's cells, and here the
+    # editor's elements.
     pages = False
 
     def __init__(
@@ -554,7 +605,18 @@ class Room:
             }
         )
         connection.send(self._scene(self._since(mark)))
+        self._send_selections(connection)
         self._broadcast(connection.presence(), skip=connection)
+
+    def _send_selections(self, connection: Connection) -> None:
+        """Send a connection that joins what the others have selected.
+
+        They send it again only when it changes. The new connection has
+        selected nothing yet.
+        """
+        for other in self.connections.values():
+            if other.selection is not None:
+                connection.send(_selection_message(other))
 
     def leave(self, connection: Connection) -> None:
         """Remove a connection and tell the others. Leaving twice is harmless.
@@ -651,6 +713,8 @@ class Room:
             self._follow(connection, message)
         elif kind == "view":
             self._view(connection, message)
+        elif kind == "selection":
+            self._selection(connection, message)
         elif kind == "hello":
             connection.error("bad_message", "hello is the first message, and is sent once.")
         else:
@@ -750,7 +814,31 @@ class Room:
             said = "an x, a y, and a page" if self.pages else "an x and a y"
             connection.error("bad_message", f"A cursor is {said}, or null.")
             return
+        self._acted(connection)
         self._broadcast(connection.presence(), skip=connection)
+
+    def _selection(self, connection: Connection, message: dict[str, Any]) -> None:
+        """Keep a connection's newest selection, and send it to the others.
+
+        Any connection may send one, a viewer too: it changes no scene.
+        """
+        try:
+            if "selection" not in message:
+                raise ValueError
+            connection.selection = parse_selection(message["selection"], pages=self.pages)
+        except ValueError:
+            said = "a page and 1 to 50 cell ids" if self.pages else "1 to 50 element ids"
+            connection.error("bad_message", f"A selection is {said}, or null.")
+            return
+        self._acted(connection)
+        self._broadcast(_selection_message(connection), skip=connection)
+
+    def _acted(self, connection: Connection) -> None:
+        """The room took a cursor, a view, or a selection from this connection.
+
+        A whiteboard has no pen, and does nothing with it. Slot 9 starts its
+        pen's time again when the holder sent it (D-004).
+        """
 
     def _follow(self, connection: Connection, message: dict[str, Any]) -> None:
         """Follow another connection's view, or stop: ``connectionId`` null.
@@ -802,6 +890,7 @@ class Room:
                 said = "an x, a y, a width, and a height"
             connection.error("bad_message", f"A view is {said}.")
             return
+        self._acted(connection)
         followers = self._followers(connection)
         if not followers:
             # Sent as its last follower left: nobody is left to tell.

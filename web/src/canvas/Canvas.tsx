@@ -36,7 +36,7 @@ import type { LinkKind, State } from '../network/kinds.ts';
 import { NetworkPanel } from '../network/NetworkPanel.tsx';
 import { selectedObject, type NetworkObject } from '../network/selection.ts';
 import './canvas.css';
-import { makeEditor } from './editor.ts';
+import { makeEditor, watchSelection } from './editor.ts';
 import { visibleArea } from './fit.ts';
 import { clearHandle, publishHandle } from './handle.ts';
 import { networkLibrary, renewCopies, setLinkKind, setObjectState } from './network.ts';
@@ -60,6 +60,8 @@ export interface CanvasProps {
 	onChange?: () => void;
 	/** Called as this browser's pointer moves over the canvas. */
 	onCursor?: (cursor: Cursor) => void;
+	/** Called with the ids of the selected elements whenever the set changed (T20). */
+	onSelection?: (ids: readonly string[]) => void;
 	/** Called with the area of the scene the canvas shows, whenever the editor changed (T18). */
 	onView?: (view: View) => void;
 	/**
@@ -92,6 +94,7 @@ export default function Canvas({
 	onEditor,
 	onChange,
 	onCursor,
+	onSelection,
 	onView,
 	onUnfollow
 }: CanvasProps) {
@@ -113,6 +116,7 @@ export default function Canvas({
 	const keepApi = useCallback((given: ExcalidrawImperativeAPI) => {
 		offered.current.push(given);
 	}, []);
+	const selectionChanged = useMemo(watchSelection, []);
 	const changed = useCallback(
 		(elements: readonly OrderedExcalidrawElement[], appState: AppState) => {
 			if (offered.current.length > 0) {
@@ -124,6 +128,8 @@ export default function Canvas({
 			}
 			const next = selectedObject(elements, new Set(Object.keys(appState.selectedElementIds)));
 			setPicked((before) => (sameObject(before, next) ? before : next));
+			const selected = selectionChanged(appState.selectedElementIds);
+			if (selected !== null) onSelection?.(selected);
 			// The panel moves left of the library while it is open.
 			const open = appState.openSidebar !== null;
 			const width = open
@@ -142,7 +148,7 @@ export default function Canvas({
 			);
 			onChange?.();
 		},
-		[onChange, onView]
+		[onChange, onSelection, onView, selectionChanged]
 	);
 
 	const setState = useCallback(

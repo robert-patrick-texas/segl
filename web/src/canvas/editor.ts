@@ -15,9 +15,9 @@
 /**
  * The mounted editor as the collaboration session uses it (`SceneEditor` in
  * `collab/session.ts`): read the elements, merge elements from the server,
- * draw the other people's cursors, hold the files of images, and follow
- * another browser's view (T18). This is where the package's
- * `reconcileElements` is called (D2-025).
+ * draw the other people's cursors and outline what they have selected (T20),
+ * hold the files of images, and follow another browser's view (T18). This is
+ * where the package's `reconcileElements` is called (D2-025).
  */
 import {
 	CaptureUpdateAction,
@@ -31,6 +31,7 @@ import type {
 	OrderedExcalidrawElement
 } from '@excalidraw/excalidraw/element/types';
 import type {
+	AppState,
 	BinaryFileData,
 	Collaborator,
 	DataURL,
@@ -41,7 +42,7 @@ import type {
 import type { WireElement } from '../collab/elements.ts';
 import type { CanvasFile } from '../collab/files.ts';
 import type { Participant } from '../collab/protocol.ts';
-import type { Peer, SceneEditor } from '../collab/session.ts';
+import type { CanvasPeer, SceneEditor } from '../collab/session.ts';
 import { fitArea } from './fit.ts';
 
 type Remote = Parameters<typeof reconcileElements>[1];
@@ -67,16 +68,40 @@ function worthSending(element: ExcalidrawElement): boolean {
 	return element.isDeleted || !isInvisiblySmallElement(element);
 }
 
-export function collaborators(peers: readonly Peer[]): Map<SocketId, Collaborator> {
+/**
+ * Return a check of the editor's selected element ids: it gives the ids when
+ * they are not the set it saw last, and null when they are. The editor
+ * reports every change, and most leave the selection as it was (T20).
+ */
+export function watchSelection(): (
+	selectedElementIds: AppState['selectedElementIds']
+) => string[] | null {
+	let seen: ReadonlySet<string> = new Set();
+	return (selectedElementIds) => {
+		const ids = Object.keys(selectedElementIds);
+		if (ids.length === seen.size && ids.every((id) => seen.has(id))) return null;
+		seen = new Set(ids);
+		return ids;
+	};
+}
+
+/** Element ids as the editor holds a selection: each id a key, and `true`. */
+function selectedIds(ids: readonly string[]): AppState['selectedElementIds'] {
+	return Object.fromEntries(ids.map((id) => [id, true as const]));
+}
+
+export function collaborators(peers: readonly CanvasPeer[]): Map<SocketId, Collaborator> {
 	return new Map(
 		peers.map((peer) => [
 			peer.connectionId as SocketId,
 			{
 				id: peer.connectionId,
 				socketId: peer.connectionId as SocketId,
-				// No color: the editor takes one from `id`, and no other.
+				// No color: the editor takes one from `id`, and no other. It
+				// outlines the selection in the same color as the cursor.
 				username: peer.displayName ?? UNNAMED,
-				...(peer.cursor ? { pointer: { ...peer.cursor, tool: 'pointer' as const } } : {})
+				...(peer.cursor ? { pointer: { ...peer.cursor, tool: 'pointer' as const } } : {}),
+				...(peer.selection ? { selectedElementIds: selectedIds(peer.selection) } : {})
 			}
 		])
 	);

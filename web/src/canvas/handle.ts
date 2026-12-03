@@ -40,7 +40,8 @@ export interface CanvasHandle {
 	reconcile(local: string, remote: string): string;
 	/**
 	 * The other connections the editor has been told of, as JSON text: for
-	 * each, its `id`, the `username` beside its cursor, and the `pointer`.
+	 * each, its `id`, the `username` beside its cursor, the `pointer`, and
+	 * the `selectedElementIds` it outlines, `[]` for none (T20).
 	 */
 	peers(): string;
 	/**
@@ -78,11 +79,15 @@ export function publishHandle(api: ExcalidrawImperativeAPI): void {
 			),
 		peers: () =>
 			JSON.stringify(
-				Array.from(api.getAppState().collaborators.values(), ({ id, username, pointer }) => ({
-					id,
-					username,
-					pointer: pointer ?? null
-				}))
+				Array.from(
+					api.getAppState().collaborators.values(),
+					({ id, username, pointer, selectedElementIds }) => ({
+						id,
+						username,
+						pointer: pointer ?? null,
+						selectedElementIds: Object.keys(selectedElementIds ?? {})
+					})
+				)
 			),
 		images: () => {
 			const files = imageFiles(api);

@@ -32,7 +32,6 @@ from test_follow import joined, received
 from segl.app import create_app
 from segl.diagram import DIAGRAM_SLOT, EMPTY_DIAGRAM, DiagramRoom
 from segl.repository import Repository
-from segl.room import Connection, Hello, Room
 
 PICKED = {"page": "segl-page-1", "cells": ["2", "3"]}
 # The limits docs/API.md gives, written here and not read from segl, so that a
@@ -157,6 +156,8 @@ def test_a_selection_at_the_limits_is_taken(room: DiagramRoom) -> None:
             "type": "selection",
             "selection": {"page": "p", "cells": ["c" * (LONGEST_ID + 1)]},
         },
+        # A whiteboard's selection names elements, not cells (T20).
+        {"type": "selection", "selection": {"elementIds": ["2"]}},
     ],
     ids=lambda message: repr(message.get("selection", "missing"))[:40],
 )
@@ -173,19 +174,6 @@ def test_a_bad_selection_is_refused_and_reaches_nobody(
     assert bravo.take() == []
     # The selection it had stays, and a browser that comes later is sent it.
     assert selections(Browser(room)) == [(alpha.id, PICKED)]
-
-
-def test_a_whiteboard_knows_no_selection() -> None:
-    room = Room(3, "Workspace 3", 1, [], start="s")
-    received: list[str] = []
-    connection = Connection(received.append, Hello("client-1", None, ""), view_only=False)
-    room.join(connection)
-    received.clear()
-
-    room.receive(connection, {"type": "selection", "selection": PICKED})
-
-    assert len(received) == 1
-    assert '"error":"unknown_type"' in received[0]
 
 
 # A browser that comes later.
@@ -257,7 +245,8 @@ def test_selections_at_the_socket(repository: Repository) -> None:
                 "selection": PICKED,
             }
 
+        # A whiteboard's selection names no page (T20).
         with client.websocket_connect("/collab?slot=3") as board:
             joined(board, "d")
             board.send_json({"type": "selection", "selection": PICKED})
-            assert received(board)["error"] == "unknown_type"
+            assert received(board)["error"] == "bad_message"

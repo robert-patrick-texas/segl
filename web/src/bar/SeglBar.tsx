@@ -83,8 +83,16 @@ export interface SeglBarProps {
 	onChooseImport: (file: File | null) => void;
 	/** Put the scene of an exported file in place of this slot's, for everyone. */
 	onImport: (file: File) => Promise<void>;
-	/** Slot 9's pen: who holds it, by display name or null, and whether this browser does. */
-	diagram?: { holder: string | null; mine: boolean; onPen: (take: boolean) => void };
+	/**
+	 * Slot 9's pen: who holds it, by display name or null, whether this browser
+	 * does, and whether the server freed it from this browser for being idle.
+	 */
+	diagram?: {
+		holder: string | null;
+		mine: boolean;
+		freed: boolean;
+		onPen: (take: boolean) => void;
+	};
 }
 
 export function SeglBar({
@@ -164,6 +172,7 @@ export function SeglBar({
 				<PenControl
 					holder={diagram.holder}
 					mine={diagram.mine}
+					freed={diagram.freed}
 					canTake={canEdit && connected}
 					onPen={diagram.onPen}
 				/>

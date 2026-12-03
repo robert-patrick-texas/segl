@@ -24,9 +24,10 @@ import {
 	LOCK_EARLY_MS,
 	MAX_TIMER_MS,
 	RETRY_DELAYS_MS,
+	SELECTION_INTERVAL_MS,
 	SEND_INTERVAL_MS,
+	type CanvasPeer,
 	type Hello,
-	type Peer,
 	type SceneEditor,
 	type SessionState,
 	type SocketLike
@@ -83,7 +84,7 @@ class FakeSocket implements SocketLike {
 /** A canvas: it holds elements, and keeps the winning copy of each, as the editor does. */
 class FakeEditor implements SceneEditor {
 	held: WireElement[] = [];
-	peers: Peer[] = [];
+	peers: CanvasPeer[] = [];
 	calls: string[] = [];
 	/** The files the canvas holds, by file id. */
 	files = new Map<string, CanvasFile>();
@@ -130,7 +131,7 @@ class FakeEditor implements SceneEditor {
 		this.held = [...elements];
 	}
 
-	showPeers(peers: readonly Peer[]): void {
+	showPeers(peers: readonly CanvasPeer[]): void {
 		this.peers = [...peers];
 	}
 
@@ -1035,7 +1036,7 @@ describe('presence', () => {
 		socket.receive({ type: 'presence', ...OTHER, cursor: null });
 
 		expect(harness.state().participants).toEqual([ME, OTHER]);
-		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: null }]);
+		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: null, selection: null }]);
 	});
 
 	test('this browser is listed, and is not one of the peers on its own canvas', () => {
@@ -1059,7 +1060,7 @@ describe('presence', () => {
 		socket.receive({ type: 'presence', ...OTHER, cursor: { x: 10, y: 20 } });
 
 		expect(harness.states).toHaveLength(states);
-		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: { x: 10, y: 20 } }]);
+		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: { x: 10, y: 20 }, selection: null }]);
 	});
 
 	test('a rename is shown in the list', () => {
@@ -1143,6 +1144,245 @@ describe("this browser's cursor", () => {
 		vi.advanceTimersByTime(1000);
 
 		expect(harness.socket().take()).toEqual([]);
+	});
+});
+
+describe('selections (T20)', () => {
+	const ON = { elementIds: ['a', 'b'] };
+	/** `count` element ids, `e0` and on. */
+	const ids = (count: number) => Array.from({ length: count }, (_, i) => `e${i}`);
+
+	test('this browser’s selection goes at once, then at most once every 200 ms, the newest winning', () => {
+		const harness = start();
+		const socket = goLive(harness);
+		socket.take();
+
+		harness.session.selection(['a', 'b']);
+		harness.session.selection(['c']);
+		harness.session.selection(['d']);
+		expect(socket.take()).toEqual([{ type: 'selection', selection: ON }]);
+		vi.advanceTimersByTime(SELECTION_INTERVAL_MS - 1);
+		expect(socket.take()).toEqual([]);
+		vi.advanceTimersByTime(1);
+		expect(socket.take()).toEqual([{ type: 'selection', selection: { elementIds: ['d'] } }]);
+		vi.advanceTimersByTime(SELECTION_INTERVAL_MS * 3);
+		expect(socket.take()).toEqual([]);
+		expect(SELECTION_INTERVAL_MS).toBe(200);
+	});
+
+	test('nothing selected goes as null, and so do more than 50', () => {
+		const harness = start();
+		const socket = goLive(harness);
+		socket.take();
+
+		harness.session.selection(ids(50));
+		expect(socket.take()).toEqual([{ type: 'selection', selection: { elementIds: ids(50) } }]);
+		harness.session.selection(ids(51));
+		vi.advanceTimersByTime(SELECTION_INTERVAL_MS);
+		expect(socket.take()).toEqual([{ type: 'selection', selection: null }]);
+		harness.session.selection(['a']);
+		vi.advanceTimersByTime(SELECTION_INTERVAL_MS);
+		socket.take();
+		harness.session.selection([]);
+		vi.advanceTimersByTime(SELECTION_INTERVAL_MS);
+		expect(socket.take()).toEqual([{ type: 'selection', selection: null }]);
+	});
+
+	test('a viewer’s selection goes too', () => {
+		const harness = start();
+		const socket = goLive(harness, [], true);
+		socket.take();
+
+		harness.session.selection(['a', 'b']);
+
+		expect(socket.take()).toEqual([{ type: 'selection', selection: ON }]);
+	});
+
+	test('a selection made while the socket is down goes once it is live, and again on the next connection', () => {
+		const harness = start();
+		const first = harness.socket();
+		first.open();
+		harness.session.selection(['a', 'b']);
+		expect(first.take()).toEqual([]);
+
+		welcome(first);
+		expect(first.take()).toEqual([{ type: 'selection', selection: ON }]);
+		first.drop();
+		vi.advanceTimersByTime(RETRY_DELAYS_MS[0]!);
+		const second = harness.socket();
+		expect(second).not.toBe(first);
+		second.open();
+		expect(second.take()).toEqual([]);
+		welcome(second);
+
+		expect(second.take()).toEqual([{ type: 'selection', selection: ON }]);
+	});
+
+	test('after a reconnect for a new name or pass, the selection goes at once', () => {
+		const harness = start();
+		const first = goLive(harness);
+		harness.session.selection(['a', 'b']);
+		expect(first.take()).toEqual([{ type: 'selection', selection: ON }]);
+
+		harness.session.reconnect();
+		const second = harness.socket();
+		second.open();
+		welcome(second);
+
+		expect(second.take()).toEqual([{ type: 'selection', selection: ON }]);
+	});
+
+	test('one that waited when the socket went is not sent late; the newest goes on the next connection', () => {
+		const harness = start();
+		const first = goLive(harness);
+		harness.session.selection(['a']);
+		harness.session.selection(['a', 'b']);
+		first.take();
+
+		first.drop();
+		vi.advanceTimersByTime(SELECTION_INTERVAL_MS);
+		expect(first.take()).toEqual([]);
+		vi.advanceTimersByTime(RETRY_DELAYS_MS[0]!);
+		const second = harness.socket();
+		second.open();
+		welcome(second);
+
+		expect(second.take()).toEqual([{ type: 'selection', selection: ON }]);
+	});
+
+	test('nothing selected is not said again on a new connection', () => {
+		const harness = start();
+		const socket = harness.socket();
+		socket.open();
+		harness.session.selection(['a']);
+		harness.session.selection([]);
+
+		welcome(socket);
+
+		expect(socket.take()).toEqual([]);
+	});
+
+	test('the others’ selections reach the canvas with their peers, and a cursor leaves them', () => {
+		const harness = start();
+		const socket = harness.socket();
+		socket.open();
+		const third = { connectionId: 'third', displayName: null };
+		welcome(socket, { participants: [ME, OTHER, third] });
+		const states = harness.states.length;
+
+		socket.receive({ type: 'selection', connectionId: 'other', selection: ON });
+		socket.receive({ type: 'selection', connectionId: 'third', selection: { elementIds: ['z'] } });
+		expect(harness.editor.peers).toEqual([
+			{ ...OTHER, cursor: null, selection: ['a', 'b'] },
+			{ ...third, cursor: null, selection: ['z'] }
+		]);
+
+		// A cursor, or a rename, keeps the selection.
+		socket.receive({ type: 'presence', ...OTHER, displayName: 'Ada', cursor: { x: 1, y: 2 } });
+		expect(harness.editor.peers[0]).toEqual({
+			connectionId: 'other',
+			displayName: 'Ada',
+			cursor: { x: 1, y: 2 },
+			selection: ['a', 'b']
+		});
+
+		// Another selection takes the place of the first. Nothing selected takes it away.
+		socket.receive({ type: 'selection', connectionId: 'other', selection: { elementIds: ['q'] } });
+		socket.receive({ type: 'selection', connectionId: 'third', selection: null });
+		expect(harness.editor.peers.map((peer) => peer.selection)).toEqual([['q'], null]);
+		// A selection alone changes nothing the bar shows: only the rename did.
+		expect(harness.states).toHaveLength(states + 1);
+	});
+
+	test('a selection goes with its connection', () => {
+		const harness = start();
+		const socket = harness.socket();
+		socket.open();
+		welcome(socket, { participants: [ME, OTHER] });
+		socket.receive({ type: 'selection', connectionId: 'other', selection: ON });
+
+		socket.receive({ type: 'presence-end', connectionId: 'other' });
+		expect(harness.editor.peers).toEqual([]);
+
+		// The same id again is someone new, with nothing selected.
+		socket.receive({ type: 'presence', ...OTHER, cursor: null });
+		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: null, selection: null }]);
+	});
+
+	test('the selection of someone unknown, or of this browser, is drawn for nobody', () => {
+		const harness = start();
+		const socket = harness.socket();
+		socket.open();
+		welcome(socket, { participants: [ME, OTHER] });
+
+		socket.receive({ type: 'selection', connectionId: 'nobody', selection: ON });
+		socket.receive({ type: 'selection', connectionId: 'me', selection: ON });
+
+		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: null, selection: null }]);
+	});
+
+	test('a message that breaks the limits is not a selection, and the one before stays', () => {
+		const harness = start();
+		const socket = harness.socket();
+		socket.open();
+		welcome(socket, { participants: [ME, OTHER] });
+		socket.receive({ type: 'selection', connectionId: 'other', selection: ON });
+
+		socket.receive({
+			type: 'selection',
+			connectionId: 'other',
+			selection: { elementIds: ids(51) }
+		});
+		socket.receive({ type: 'selection', connectionId: 'other', selection: { elementIds: [] } });
+
+		expect(harness.editor.peers[0]?.selection).toEqual(['a', 'b']);
+	});
+
+	test('the others’ selections go with a dropped socket, and a new welcome starts with none', () => {
+		const harness = start();
+		const first = harness.socket();
+		first.open();
+		welcome(first, { participants: [ME, OTHER] });
+		first.receive({ type: 'selection', connectionId: 'other', selection: ON });
+		expect(harness.editor.peers).toHaveLength(1);
+
+		first.drop();
+		expect(harness.editor.peers).toEqual([]);
+
+		vi.advanceTimersByTime(RETRY_DELAYS_MS[0]!);
+		const second = harness.socket();
+		second.open();
+		welcome(second, { participants: [ME, OTHER] });
+		// The server sends what the others have selected after the scene.
+		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: null, selection: null }]);
+		second.receive({ type: 'selection', connectionId: 'other', selection: ON });
+		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: null, selection: ['a', 'b'] }]);
+	});
+
+	test('a welcome on the same socket forgets the selections the last one knew', () => {
+		const harness = start();
+		const socket = harness.socket();
+		socket.open();
+		welcome(socket, { participants: [ME, OTHER] });
+		socket.receive({ type: 'selection', connectionId: 'other', selection: ON });
+
+		welcome(socket, { participants: [ME, OTHER] });
+
+		expect(harness.editor.peers).toEqual([{ ...OTHER, cursor: null, selection: null }]);
+	});
+
+	test('a stopped session sends no selection, nor the one that waited', () => {
+		const harness = start();
+		const socket = goLive(harness);
+		harness.session.selection(['a']);
+		harness.session.selection(['b']);
+		socket.take();
+
+		harness.session.stop();
+		harness.session.selection(['c']);
+		vi.advanceTimersByTime(SELECTION_INTERVAL_MS * 3);
+
+		expect(socket.take()).toEqual([]);
 	});
 });
 

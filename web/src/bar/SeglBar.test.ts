@@ -22,6 +22,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { expect, test, vi } from 'vitest';
 import type { HistoryControlProps } from './HistoryControl.tsx';
+import { PEN_FREED } from './pen.ts';
 import { CANNOT_FOLLOW } from './presence.ts';
 import { SeglBar, type SeglBarProps } from './SeglBar.tsx';
 import { RELOAD, UPDATED } from './update.ts';
@@ -64,7 +65,7 @@ vi.mock('./HistoryControl.tsx', () => ({
 		})
 }));
 
-const DIAGRAM = { holder: null, mine: false, onPen: () => {} };
+const DIAGRAM = { holder: null, mine: false, freed: false, onPen: () => {} };
 
 function bar(change: Partial<SeglBarProps> = {}): string {
 	return renderToStaticMarkup(
@@ -122,4 +123,23 @@ test('a refused follow is said while the session says so', () => {
 	expect(bar({ followRefused: true })).toContain(said);
 	expect(bar({ followRefused: false })).not.toContain(said);
 	expect(bar({ slot: 9, diagram: DIAGRAM, followRefused: true })).toContain(said);
+});
+
+test('after the pen frees itself, the holder’s bar says why, with Take pen (T20)', () => {
+	const freed = bar({ slot: 9, diagram: { ...DIAGRAM, freed: true } });
+
+	expect(freed).toContain(`data-pen="free">${PEN_FREED}<button`);
+	expect(freed).toContain('>Take pen</button>');
+	expect(freed).not.toContain('>Pen free<');
+	// Taking it still needs a code, and a connection.
+	expect(bar({ slot: 9, diagram: { ...DIAGRAM, freed: true }, canEdit: false })).toContain(
+		`data-pen="free">${PEN_FREED}</span>`
+	);
+	expect(
+		bar({ slot: 9, diagram: { ...DIAGRAM, freed: true }, status: 'disconnected' })
+	).not.toContain('Take pen');
+	// The others' bars, and the holder's once the pen has moved again.
+	const free = bar({ slot: 9, diagram: DIAGRAM });
+	expect(free).toContain('data-pen="free">Pen free<button');
+	expect(free).not.toContain(PEN_FREED);
 });

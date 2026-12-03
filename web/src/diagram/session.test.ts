@@ -19,7 +19,12 @@ import { CURSOR_INTERVAL_MS, RETRY_DELAYS_MS, type SocketLike } from '../collab/
 import { cursorColor, type FrameCursor } from './cursors.ts';
 import type { DiagramFrameLike, DiagramView, FrameSelection, PatchResult } from './frame.ts';
 import type { DrawioPatch, NumberedPatch } from './protocol.ts';
-import { DiagramSession, SELECTION_INTERVAL_MS, type DiagramState } from './session.ts';
+import {
+	DiagramSession,
+	INITIAL_DIAGRAM_STATE,
+	SELECTION_INTERVAL_MS,
+	type DiagramState
+} from './session.ts';
 
 const URL = 'wss://dev.example.com/board/collab?slot=9';
 const HEAD = '<mxfile>head</mxfile>';
@@ -832,6 +837,152 @@ describe('follow mode and cursors (T18)', () => {
 		session.follow('third');
 		socket.drop();
 		expect(states.at(-1)?.following).toBeNull();
+	});
+});
+
+describe('the pen frees itself (T20)', () => {
+	const ME = { connectionId: 'me', displayName: 'Alpha1' };
+	const OTHER = { connectionId: 'other', displayName: 'Bravo2' };
+	const THIRD = { connectionId: 'third', displayName: null };
+	/** The server freed the pen because its holder was idle. */
+	const IDLE = { type: 'pen', holder: null, reason: 'idle' };
+
+	/** Live on slot 9 with the others, and the pen where `pen` says. */
+	function together(pen: string | null): FakeSocket {
+		const socket = start();
+		socket.receive(welcome('me', { participants: [ME, OTHER, THIRD], pen }));
+		return socket;
+	}
+
+	test('a page that has not joined says nothing of a free', () => {
+		// The bar reads this state until the first welcome.
+		expect(INITIAL_DIAGRAM_STATE).toMatchObject({ pen: null, penFreed: false });
+	});
+
+	test('the holder is told the pen was freed, and the frame stays editable', () => {
+		const socket = together('me');
+		expect(states.at(-1)).toMatchObject({ pen: 'me', penFreed: false });
+
+		socket.receive(IDLE);
+
+		expect(states.at(-1)).toMatchObject({ pen: null, penFreed: true });
+		expect(frame.readOnly).toBe(false);
+	});
+
+	test.each([
+		['this browser takes it again', { type: 'pen', holder: 'me' }],
+		['another takes it', { type: 'pen', holder: 'other' }],
+		['a pen with no holder', { type: 'pen', holder: null }],
+		['another idle free', IDLE]
+	])('the holder’s notice ends when the pen next changes: %s', (_, next) => {
+		const socket = together('me');
+		socket.receive(IDLE);
+
+		socket.receive(next);
+
+		expect(states.at(-1)?.penFreed).toBe(false);
+	});
+
+	test('the notice does not time out', () => {
+		vi.useFakeTimers();
+		const socket = together('me');
+		socket.receive(IDLE);
+
+		vi.advanceTimersByTime(60 * 60 * 1000);
+
+		expect(states.at(-1)?.penFreed).toBe(true);
+	});
+
+	test('the others are not told they were idle, and their frames turn editable', () => {
+		const socket = together('other');
+		expect(frame.readOnly).toBe(true);
+
+		socket.receive(IDLE);
+
+		expect(states.at(-1)).toMatchObject({ pen: null, penFreed: false });
+		expect(frame.readOnly).toBe(false);
+	});
+
+	test('a give-back, a leave, or a take is not an idle free', () => {
+		const socket = together('me');
+		socket.receive({ type: 'pen', holder: null });
+		expect(states.at(-1)).toMatchObject({ pen: null, penFreed: false });
+
+		socket.receive({ type: 'pen', holder: 'me' });
+		// A holder with a reason is a take: only a free says why.
+		socket.receive({ type: 'pen', holder: 'other', reason: 'idle' });
+		expect(states.at(-1)).toMatchObject({ pen: 'other', penFreed: false });
+	});
+
+	test.each([
+		['a free pen keeps it', null, true],
+		['a holder ends it', 'other', false]
+	])('a holder back on a new socket: %s', (_, pen, freed) => {
+		vi.useFakeTimers();
+		const socket = together('me');
+		socket.receive(IDLE);
+
+		// The laptop slept, and the socket went.
+		socket.drop();
+		vi.advanceTimersByTime(RETRY_DELAYS_MS[0]!);
+		const next = sockets.at(-1)!;
+		expect(next).not.toBe(socket);
+		next.open();
+		next.receive(welcome('me-2', { participants: [ME, OTHER, THIRD], pen }));
+
+		expect(states.at(-1)).toMatchObject({ pen, penFreed: freed });
+	});
+
+	test('a page that joins while the pen is free is not told it was idle', () => {
+		together(null);
+
+		expect(states.at(-1)).toMatchObject({ pen: null, penFreed: false });
+	});
+
+	test('the follow the take started ends, as at a give-back', () => {
+		const socket = together(null);
+		socket.receive({ type: 'pen', holder: 'other' });
+		expect(frame.readOnly).toBe(true);
+
+		socket.receive(IDLE);
+
+		expect(socket.take()).toEqual([
+			{ type: 'follow', connectionId: 'other' },
+			{ type: 'follow', connectionId: null }
+		]);
+		expect(states.at(-1)?.following).toBeNull();
+		// The frame stops showing the holder's view.
+		expect(frame.shown.at(-1)).toBeNull();
+		expect(frame.readOnly).toBe(false);
+	});
+
+	test('a follow the person chose stays when the pen frees itself', () => {
+		const socket = together(null);
+		session.follow('third');
+		socket.receive({ type: 'pen', holder: 'other' });
+		session.follow('third');
+
+		socket.receive(IDLE);
+
+		expect(socket.take()).toEqual([
+			{ type: 'follow', connectionId: 'third' },
+			{ type: 'follow', connectionId: 'other' },
+			{ type: 'follow', connectionId: 'third' }
+		]);
+		expect(states.at(-1)?.following).toBe('third');
+	});
+
+	test('a holder who comes back and takes the pen again is followed again', () => {
+		const socket = together(null);
+		socket.receive({ type: 'pen', holder: 'other' });
+		session.looked();
+		socket.receive(IDLE);
+		socket.take();
+
+		socket.receive({ type: 'pen', holder: 'other' });
+
+		expect(socket.take()).toEqual([{ type: 'follow', connectionId: 'other' }]);
+		expect(states.at(-1)?.following).toBe('other');
 	});
 });
 

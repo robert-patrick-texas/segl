@@ -108,12 +108,29 @@ describe('parseDiagramMessage', () => {
 	test('who holds the pen, or nobody', () => {
 		expect(parseDiagramMessage('{"type":"pen","holder":"c1"}')).toEqual({
 			type: 'pen',
-			holder: 'c1'
+			holder: 'c1',
+			reason: null
 		});
 		expect(parseDiagramMessage('{"type":"pen","holder":null}')).toEqual({
 			type: 'pen',
-			holder: null
+			holder: null,
+			reason: null
 		});
+	});
+
+	test('a pen freed from an idle holder says so, and a reason this page does not know is none (T20)', () => {
+		expect(parseDiagramMessage('{"type":"pen","holder":null,"reason":"idle"}')).toEqual({
+			type: 'pen',
+			holder: null,
+			reason: 'idle'
+		});
+		for (const reason of ['null', '"left"', '"IDLE"', '7', '{}']) {
+			expect(parseDiagramMessage(`{"type":"pen","holder":null,"reason":${reason}}`)).toEqual({
+				type: 'pen',
+				holder: null,
+				reason: null
+			});
+		}
 	});
 
 	test('another connection’s selection, of up to 50 cells, or of nothing', () => {

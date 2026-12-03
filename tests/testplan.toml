@@ -197,6 +197,8 @@ browser = [
     "diagram.spec.ts > Diagram mode asks for nothing off its origin, sets no cookie, and stays in its mount",
     "durability.spec.ts > slot 9’s diagram is there after the server is killed and restarted",
     "access.spec.ts > a browser without a pass watches Diagram mode change and changes nothing",
+    "diagram.spec.ts > while another holds the pen, the toolbar adds nothing to the diagram",
+    "access.spec.ts > a browser without a pass adds nothing to Diagram mode with the toolbar",
 ]
 
 [rows.T-025]
@@ -257,4 +259,18 @@ pytest = ["tests/test_collab.py::test_welcome_carries_the_servers_version"]
 browser = [
     "slot.spec.ts > a whiteboard told of another version says segl updated, and Reload loads the page again",
     "slot.spec.ts > Diagram mode told of another version says segl updated, and Reload loads the page again",
+]
+
+[rows.T-031]
+pytest = ["tests/test_whiteboard_selection.py"]
+browser = [
+    "selection.spec.ts > one browser selects two shapes, and the other outlines them in its color until it selects nothing",
+    "selection.spec.ts > a browser that comes later sees a selection already made, again after a reconnect, and not once its browser leaves",
+    "access.spec.ts > a browser without a pass selects on a whiteboard only by the context menu, and the editor sees it",
+]
+
+[rows.T-032]
+pytest = ["tests/test_pen_idle.py"]
+browser = [
+    "diagram.spec.ts > a pen freed from an idle holder: that bar says why, the others say Pen free, and every frame is editable",
 ]

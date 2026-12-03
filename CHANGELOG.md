@@ -4,9 +4,21 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Everyone on a whiteboard sees what the others have selected, as on slot 9. Slot 9's pen frees itself when its holder has left it alone for 10 minutes. drawio 32.8.0 keeps a watcher's or a viewer's toolbar from inserting shapes.
+
+### New
+
+- The others' selections on the whiteboards (S-023, T-031). Each browser on slots 1–8 outlines the elements each other person has selected, dashed, in that person's cursor color. A browser that comes later sees the selections already made, and an outline goes when its person selects nothing or leaves. A selection of more than 50 elements shows as none.
+- The pen frees itself (D-004, T-032). When the holder has changed nothing, moved no pointer, scrolled or zoomed nothing, and selected nothing for 10 minutes, the pen is free again, as after a give-back, and anyone who may edit can change the diagram. The holder's bar says `Pen freed: you were idle` until the pen next changes.
+
 ### Changed
 
 - drawio 32.8.0, Node 26.14.0, uvicorn 0.55.0, `@playwright/test` 1.65.2, `@vitejs/plugin-react` 6.3.1, vite 8.4.1, and uv 0.13.12 in the container files, moved by `scripts/release.py upgrade` after the suite passed with them, the install test among it. ty 1.0.0, moved first after its own check passed with no finding in segl's code, and httpx2 2.17.0 after pytest passed with it. `astral-sh/setup-uv` v10.4.1 in the workflows, whose test is CI.
+- The protocol: `selection` on every slot, with `elementIds` on slots 1–8, and `pen` with `"reason": "idle"` when the pen frees itself (`docs/API.md`).
+
+### Fixed
+
+- On slot 9, Shapes and Table in drawio's toolbar no longer insert a shape in a watcher's or a viewer's frame, which segl's server refused and the frame took back a moment later. drawio 32.8.0 greys them in a read-only frame (`jgraph/drawio#5865`).
 
 ## 0.9.0 — 2026-11-28
 

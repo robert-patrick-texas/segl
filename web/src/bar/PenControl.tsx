@@ -24,12 +24,14 @@ export interface PenControlProps {
 	holder: string | null;
 	/** This browser holds it. */
 	mine: boolean;
+	/** This browser held it until the server freed it for being idle (T20). */
+	freed: boolean;
 	/** This browser may edit, and is connected. */
 	canTake: boolean;
 	onPen: (take: boolean) => void;
 }
 
-export function PenControl({ holder, mine, canTake, onPen }: PenControlProps) {
+export function PenControl({ holder, mine, freed, canTake, onPen }: PenControlProps) {
 	return (
 		<>
 			<span className="segl-bar__mode">Diagram mode</span>
@@ -38,7 +40,7 @@ export function PenControl({ holder, mine, canTake, onPen }: PenControlProps) {
 				role="status"
 				data-pen={mine ? 'mine' : holder === null ? 'free' : 'held'}
 			>
-				{penLabel(holder, mine)}
+				{penLabel(holder, mine, freed)}
 				{mine && (
 					<button type="button" className="segl-bar__pen-button" onClick={() => onPen(false)}>
 						Give pen back

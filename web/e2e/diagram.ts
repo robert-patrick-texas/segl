@@ -84,6 +84,77 @@ export function penStatus(page: Page): Locator {
 	return page.locator('header.segl-bar .segl-bar__pen');
 }
 
+/**
+ * The controls of drawio's toolbar that insert, by their titles: Shapes, a
+ * picker of shapes; Table, a grid of rows and columns; the Insert menu; and
+ * Freehand, to draw a line by hand. drawio 32.8.0 turns Shapes and Table off
+ * in a read-only frame, where they inserted before (jgraph/drawio#5865).
+ */
+export const INSERTING = ['Shapes', 'Table', 'Insert', 'Freehand'] as const;
+
+/** One control of drawio's toolbar, by the start of its title. */
+export function toolbarControl(page: Page, title: string): Locator {
+	return drawio(page).locator(`.geToolbar a.geButton[title^="${title}"]`);
+}
+
+/**
+ * Wait until drawio's frame shows its read-only view, as for a viewer or
+ * while another holds the pen: its Insert menu is greyed out.
+ */
+export async function expectReadOnly(page: Page): Promise<void> {
+	await expect(toolbarControl(page, 'Insert')).toHaveClass(/\bmxDisabled\b/);
+}
+
+/** The presses of `pressInserts` that opened a picker, a grid, or a menu. */
+export function opened(shown: readonly string[]): string[] {
+	return shown.filter((press) => /: a (picker|grid|menu),/.test(press));
+}
+
+/**
+ * Press each control of drawio's toolbar that inserts, as a person would,
+ * and take the first thing each offers: a shape of the picker, a cell of the
+ * table's grid, the first item of a menu that drawio does not grey out, or,
+ * after Freehand, a stroke across the diagram. A control that drawio greys
+ * out is pressed all the same. Returns what each press showed and how many
+ * vertices the frame then held, for the test's message.
+ */
+export async function pressInserts(page: Page): Promise<string[]> {
+	const frame = drawio(page);
+	const shown: string[] = [];
+	for (const title of INSERTING) {
+		const control = toolbarControl(page, title);
+		await expect(control, `drawio's toolbar has ${title}`).toHaveCount(1);
+		await control.click({ force: true });
+		// On drawio 32.8.0 nothing opens, so there is nothing to wait for.
+		await page.waitForTimeout(500);
+		const picker = frame.locator('.geShapePicker a');
+		const grid = frame.locator('.mxPopupMenu .geInsertTablePicker td');
+		const items = frame.locator('.mxPopupMenu .mxPopupMenuItem:not(.mxDisabled)');
+		let what = 'nothing';
+		if ((await picker.count()) > 0) {
+			what = 'a picker';
+			await picker.first().click({ force: true });
+		} else if ((await grid.count()) > 0) {
+			what = 'a grid';
+			await grid.first().click({ force: true });
+		} else if ((await items.count()) > 0) {
+			what = 'a menu';
+			await items.first().click({ force: true });
+		} else if (title === 'Freehand') {
+			what = 'a stroke';
+			const { x, y } = await overDiagram(page);
+			await page.mouse.down();
+			await page.mouse.move(x + 120, y + 40, { steps: 10 });
+			await page.mouse.up();
+		}
+		await page.waitForTimeout(300);
+		shown.push(`${title}: ${what}, then ${await vertices(page)} vertices`);
+		// Whatever is still open closes.
+		await frame.locator('.geDiagramContainer').press('Escape');
+	}
+	return shown;
+}
+
 /** `{ mismatches, reloads }` of this page. */
 export async function diagramCounts(page: Page): Promise<{ mismatches: number; reloads: number }> {
 	return JSON.parse(await page.evaluate(() => window.SEGL_DIAGRAM!.counts())) as {
