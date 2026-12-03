@@ -17,7 +17,7 @@ authors = [{ name = "segl contributors" }]
 dependencies = [
     "fastapi==0.165.0",
     # Plain uvicorn, not [standard], as in vakr and Sunstone.
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     # The WebSocket protocol for uvicorn, which has none of its own, and the
     # client the tests connect with.
     "websockets==17.4",
@@ -34,13 +34,13 @@ segl = "segl.cli:main"
 dev = [
     # Transport of the FastAPI/Starlette TestClient. Starlette deprecates plain
     # httpx there and asks for httpx2, which vakr and Sunstone also use.
-    "httpx2==2.16.2",
+    "httpx2==2.17.0",
     "pytest==9.2.0",
     # Runs the tests in several processes at once. The root conftest.py says
     # how many: what scripts/capacity.py finds room for.
     "pytest-xdist==3.8.0",
     "ruff==0.17.6",
-    "ty==0.0.112",
+    "ty==1.0.0",
 ]
 # tools/md2html's packages, so pytest and ty can resolve them. md2html keeps
 # its own inline metadata for `uv run`.

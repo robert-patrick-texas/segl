@@ -4,6 +4,10 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+### Changed
+
+- drawio 32.8.0, Node 26.14.0, uvicorn 0.55.0, `@playwright/test` 1.65.2, `@vitejs/plugin-react` 6.3.1, vite 8.4.1, and uv 0.13.12 in the container files, moved by `scripts/release.py upgrade` after the suite passed with them, the install test among it. ty 1.0.0, moved first after its own check passed with no finding in segl's code, and httpx2 2.17.0 after pytest passed with it. `astral-sh/setup-uv` v10.4.1 in the workflows, whose test is CI.
+
 ## 0.9.0 — 2026-11-28
 
 Slot 9 gets History and restore, and each person sees what the others have selected. A browser that loads the whole diagram again keeps its page, its view, and its selection, and waits for a drag to end. A page left open while segl is updated says to reload.

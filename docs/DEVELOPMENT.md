@@ -14,7 +14,7 @@ These versions were verified on the development host, Ubuntu 26.04.1 LTS on amd6
 | python3 | 3.14.4 (system) | Only `scripts/release.py`, which needs Python 3.11 or newer and the standard library. | T00 |
 | cloc | 2.06 | The line count in release notes (`RELEASING.md`). | T00 |
 | Docker | 29.8.2, rootful and rootless | The dev container, `FROM ubuntu:26.04`. T11 ran it under both. Rootless Podman is allowed too (D2-015) and was not tried. | T01 |
-| Node.js and npm | 26.13.1 and 11.20.0 | Building and testing `web/`. The version is `web/.node-version`, the newest LTS release (D2-023). npm refuses another major (`engine-strict`), so put this Node first on `PATH` when the host's default is a different one. | T04 |
+| Node.js and npm | 26.14.0 and 11.21.3 | Building and testing `web/`. The version is `web/.node-version`, the newest LTS release (D2-023). npm refuses another major (`engine-strict`), so put this Node first on `PATH` when the host's default is a different one. | T04 |
 | nginx | 1.28.3 | The mount tests, which run it without root on loopback ports with the `deploy/nginx/` files. They need 1.25.1 or newer. The dev container installs its own. | T02 |
 | openssl | 3.5.5 | The mount tests' certificate, and the certificates of the update tests. | T02 |
 | ssh-keygen | OpenSSH 10.2p1 | The update tests sign test releases and check them, as a server does. `release.py publish` signs a release with it. Package `openssh-client`. | D2-035 |
@@ -35,7 +35,7 @@ $ docker run --rm --network host --init mcr.microsoft.com/playwright:v<version>-
 $ PW_WS_ENDPOINT=ws://127.0.0.1:3124/ npm --prefix web run e2e
 ```
 
-`<version>` is the `@playwright/test` version in `versions.toml`, 1.65.1 today. The browser server refuses a client of another minor release. A patch apart works: on 2026-11-13 the 1.65.1 tests ran against the 1.65.0 image. `web/playwright.config.ts` reads `PW_WS_ENDPOINT`. The container shares the host's network, so its browser reaches the test servers on `127.0.0.1`. The tests pass the browser no launch arguments, which that server would drop unless started with `--unsafe`.
+`<version>` is the `@playwright/test` version in `versions.toml`, 1.65.2 today. The browser server refuses a client of another minor release. A patch apart works: on 2026-11-13 the 1.65.1 tests ran against the 1.65.0 image. `web/playwright.config.ts` reads `PW_WS_ENDPOINT`. The container shares the host's network, so its browser reaches the test servers on `127.0.0.1`. The tests pass the browser no launch arguments, which that server would drop unless started with `--unsafe`.
 
 CI installs the browser with `npx playwright install --with-deps chromium`, which also installs its system libraries. The dev container's image has both, installed the same way, so the browser tests run in it with no second container.
 
