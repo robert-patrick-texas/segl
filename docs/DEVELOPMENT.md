@@ -110,7 +110,7 @@ With the setting, `scripts/e2e.py` builds the dev image from the tree as it is (
 - The container is removed when the run ends, and after a stop.
 - `--report` does not go with the setting: the report would stay inside.
 
-The cost is the image's build, which runs the web checks, the web build, and pytest again (the dev container, below). After a source change that took about two minutes on a 32-core host on 2026-12-03, with the image's earlier layers kept. After a pin moves it takes longer, since the build then fetches the packages and Chromium again. Each build leaves the image before it without a tag: `docker image prune` removes those.
+The cost is the image's build, which runs the web checks, the web build, and pytest again (the dev container, below). After a source change that took about two minutes on a 32-core host on 2026-12-03, with the image's earlier layers kept. After a pin moves it takes longer, since the build then fetches the packages and Chromium again. The image stays when the run ends, about 3.4 GB, and the next build starts from its layers.
 
 `scripts/suite.py` runs the browser tests through `scripts/e2e.py`, so the setting reaches the whole suite, `--changed`, and `scripts/release.py upgrade` and `cut`. With it the suite fetches no browser for the host. CI does not set it, and neither does the dev container.
 
