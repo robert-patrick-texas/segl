@@ -14,11 +14,14 @@
 
 """What the release script says while a long command runs."""
 
+import contextlib
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
@@ -322,6 +325,77 @@ def test_a_watched_command_is_stopped_when_the_script_is_interrupted(tmp_path: P
     assert time.monotonic() - began < 10
     with pytest.raises(ProcessLookupError):
         os.kill(pids[0], 0)
+
+
+# A command that cleans up for a second when it is told to stop, and writes
+# down each signal it was sent: `interrupt` or `terminate` stands for which.
+CLEANS_UP = """
+import os, signal, sys, time
+def clean_up(number, _frame):
+    with open(sys.argv[1], "a") as said:
+        said.write(signal.Signals(number).name + chr(10))
+    time.sleep(1)
+    with open(sys.argv[1], "a") as said:
+        said.write("cleaned up" + chr(10))
+    sys.exit(0)
+signal.signal(signal.SIGTERM, clean_up)
+if sys.argv[2] == "acts-on-interrupt":
+    signal.signal(signal.SIGINT, clean_up)
+print(os.getpid(), flush=True)
+time.sleep(60)
+"""
+
+
+@contextlib.contextmanager
+def interrupts(handler: signal.Handlers | Callable[..., object]) -> Generator[None]:
+    """Set what this process does with SIGINT, however pytest was started."""
+    before = signal.signal(signal.SIGINT, handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def stop_at_the_first_line(tmp_path: Path, mode: str) -> tuple[str, float]:
+    """Interrupt the script at CLEANS_UP's first line. Return what it was sent, and the time."""
+    said = tmp_path / "said"
+
+    class Interrupted(Progress):
+        def line(self, text: str) -> None:
+            raise KeyboardInterrupt
+
+    began = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        Runner(tmp_path).run([*python(CLEANS_UP), str(said), mode], progress=Interrupted())
+    return said.read_text(), time.monotonic() - began
+
+
+def test_where_interrupts_are_ignored_the_stop_is_followed_by_one_sigterm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A shell starts a background job with SIGINT ignored (`suite.py &` in a
+    # script), and the command inherits that: the interrupt does nothing.
+    monkeypatch.setattr(release_proc, "TERM_SECONDS", 0.3)
+
+    with interrupts(signal.SIG_IGN):
+        said, took = stop_at_the_first_line(tmp_path, "inherits")
+
+    # Told once, so its clean-up ran to the end, and long before the kill.
+    assert said == "SIGTERM\ncleaned up\n"
+    assert took < release_proc.STOP_SECONDS / 2
+
+
+def test_a_command_that_acts_on_the_interrupt_is_sent_nothing_more(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In the foreground the interrupt reaches the command. A SIGTERM after it
+    # would cut the clean-up short, as it did a package test's.
+    monkeypatch.setattr(release_proc, "TERM_SECONDS", 0.3)
+
+    with interrupts(signal.default_int_handler):
+        said, _took = stop_at_the_first_line(tmp_path, "acts-on-interrupt")
+
+    assert said == "SIGINT\ncleaned up\n"
 
 
 def test_a_line_reaches_a_pipe_when_it_is_said(tmp_path: Path) -> None:

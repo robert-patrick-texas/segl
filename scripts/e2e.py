@@ -244,4 +244,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # SIGTERM stops the run as Ctrl+C does: the groups are told to stop and
+    # waited for. The suite's stop is SIGTERM where interrupts are ignored, in
+    # a shell background job (scripts/release_proc.py), and Python's own
+    # answer to SIGTERM would end this script and leave the groups running.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     sys.exit(main())

@@ -4,10 +4,11 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-Test and release tooling only: nothing a visitor sees changes. Two tests no longer take ports that another pytest worker uses.
+Test and release tooling only: nothing a visitor sees changes. A stop reaches a command when the suite is a shell background job. Two tests no longer take ports that another pytest worker uses.
 
 ### Fixed
 
+- A stop reaches a command when the suite runs as a shell background job (`python3 scripts/suite.py &` in a script). A shell starts such a job with interrupts ignored, every command it starts ignores them too, and the suite's interrupt did nothing: a failure beside a command left it running for 30 seconds, until the kill, with nothing cleaned up. Where interrupts are ignored, the suite now follows its interrupt with one SIGTERM after two seconds, and `scripts/e2e.py` stops its groups on SIGTERM as it does on Ctrl+C. In the foreground nothing changes: a second signal there would cut short a clean-up the first one started.
 - Two tests failed now and then when pytest ran in six or more workers. `tests/test_capacity.py` took the ports of worker `gw5` for a test of its own, while a real `gw5` ran servers there: it now takes those of `gw9`, a worker no run has. `tests/test_e2e_nginx.py` started `tests/e2e_nginx.py` as the worker it ran in, so the script could hand nginx the test's own two ports again as its redirect ports, and nginx did not start: the script now starts outside a worker, as Playwright starts it, and a failure shows what the script said.
 
 ## 0.10.0 — 2026-12-02

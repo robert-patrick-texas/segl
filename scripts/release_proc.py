@@ -39,6 +39,8 @@ WATCH_SECONDS = 1.0
 # How long a watched command that was told to stop has before it is killed.
 # scripts/e2e.py gives its groups 20 seconds to stop their servers.
 STOP_SECONDS = 30.0
+# Where interrupts are ignored, how long after the interrupt SIGTERM follows.
+TERM_SECONDS = 2.0
 
 
 class CommandError(RuntimeError):
@@ -154,14 +156,14 @@ class Runner:
 
         threading.Thread(target=read, daemon=True).start()
         kept: list[str] = []
-        told: float | None = None
+        stop = _Stop(process)
         try:
             if stdin is not None and process.stdin is not None:
                 process.stdin.write(stdin)
                 process.stdin.close()
             while True:
                 if cancel is not None and cancel.is_set():
-                    told = _stop(process, told)
+                    stop.tell()
                 try:
                     line = lines.get(timeout=WATCH_SECONDS)
                 except queue.Empty:
@@ -173,13 +175,13 @@ class Runner:
                 progress.line(line)
             returncode = process.wait()
         except BaseException:
-            told = _stop(process, None)
+            stop.tell()
             while process.poll() is None:
                 time.sleep(0.1)
-                told = _stop(process, told)
+                stop.tell()
             raise
-        result = Result(returncode, "".join(kept), stopped=told is not None)
-        if told is not None:
+        result = Result(returncode, "".join(kept), stopped=stop.told is not None)
+        if stop.told is not None:
             # Whatever it started that has not stopped by now is ended here.
             _signal(process, signal.SIGKILL)
         if check and returncode != 0:
@@ -195,14 +197,39 @@ def _signal(process: subprocess.Popen[str], number: int) -> None:
         os.killpg(process.pid, number)
 
 
-def _stop(process: subprocess.Popen[str], told: float | None) -> float:
-    """Tell a watched command to stop, as Ctrl+C would, then kill it after a while.
+def _interrupts_are_ignored() -> bool:
+    """Report whether SIGINT is ignored here, and so in every command started from here.
 
-    Returns when it was first told, for the next call.
+    A shell without job control starts a background job that way (`suite.py &`
+    in a script). Python then sets no handler of its own, and neither Python
+    nor bash can catch a signal that was ignored when it started.
     """
-    if told is None:
-        _signal(process, signal.SIGINT)
-        return time.monotonic()
-    if time.monotonic() - told >= STOP_SECONDS:
-        _signal(process, signal.SIGKILL)
-    return told
+    return signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+
+
+class _Stop:
+    """The stop of one watched command: Ctrl+C first, and a kill after a while."""
+
+    def __init__(self, process: subprocess.Popen[str]) -> None:
+        self.process = process
+        # When the command was first told to stop, or None while it was not.
+        self.told: float | None = None
+        self._terminated = False
+
+    def tell(self) -> None:
+        """Tell the command to stop. Call it again for as long as the command runs.
+
+        The interrupt comes first, as Ctrl+C would. Where interrupts are
+        ignored the command cannot act on it, so SIGTERM follows, once: a
+        second signal would cut short a clean-up the first one started. A
+        command that is still there after ``STOP_SECONDS`` is killed.
+        """
+        now = time.monotonic()
+        if self.told is None:
+            _signal(self.process, signal.SIGINT)
+            self.told = now
+        elif now - self.told >= STOP_SECONDS:
+            _signal(self.process, signal.SIGKILL)
+        elif not self._terminated and now - self.told >= TERM_SECONDS and _interrupts_are_ignored():
+            _signal(self.process, signal.SIGTERM)
+            self._terminated = True

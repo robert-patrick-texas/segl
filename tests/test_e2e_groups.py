@@ -19,14 +19,19 @@ runs in CI, in the dev container, and from scripts/testplan.py.
 """
 
 import argparse
+import contextlib
 import json
+import os
 import re
+import signal
 import socket
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import e2e
+import harness
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -240,6 +245,61 @@ def test_a_group_that_leaves_no_report_leaves_none_for_the_reader(
 
     assert e2e.main(["--report", str(report)]) == 1
     assert not report.exists()
+
+
+# What stands in for `npx playwright test` when the script itself is run: a
+# group that says its process id, and writes down an interrupt before it ends.
+STOPPABLE_GROUP = """#!{python}
+import os, signal, sys, time
+def stop(_number, _frame):
+    with open(os.environ["GROUP_SAID"], "w") as said:
+        said.write("interrupted")
+    sys.exit(130)
+signal.signal(signal.SIGINT, stop)
+print("group", os.getpid(), flush=True)
+time.sleep(60)
+"""
+
+
+def test_sigterm_stops_the_groups_as_ctrl_c_does(tmp_path: Path) -> None:
+    # The suite's stop is SIGTERM where interrupts are ignored, in a shell
+    # background job. A group is a session of its own, so only the script hears it.
+    (tmp_path / "npx").write_text(STOPPABLE_GROUP.format(python=sys.executable))
+    (tmp_path / "npx").chmod(0o755)
+    said = tmp_path / "said"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GROUP_SAID": str(said),
+        "SEGL_TEST_GROUPS": "1",
+        "SEGL_E2E_PORT": str(harness.free_port()),
+    }
+    script = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "e2e.py")],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env=environment,
+    )
+    group = 0
+    try:
+        assert script.stdout is not None
+        for line in script.stdout:
+            if line.startswith("group "):
+                group = int(line.split()[1])
+                break
+        assert group, "the group never started"
+
+        script.send_signal(signal.SIGTERM)
+        script.wait(timeout=15)
+
+        assert said.read_text() == "interrupted"
+    finally:
+        script.kill()
+        if group:
+            # Without the stop, the group outlives the script.
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(group, signal.SIGKILL)
 
 
 def shard_of(index: int, groups: int, part: tuple[int, int]) -> str | None:
