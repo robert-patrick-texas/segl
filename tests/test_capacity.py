@@ -421,15 +421,17 @@ def test_each_worker_has_ports_of_its_own() -> None:
 def test_a_worker_takes_free_ports_from_its_range_in_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw5")
+    # A worker no run has: pytest starts gw0 to gw7 at most (capacity.MOST_WORKERS),
+    # and a real worker's servers would hold ports of its range while this test binds one.
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw9")
 
     first, second = harness.free_port(), harness.free_port()
 
-    assert first in range(25000, 26000) and second in range(25000, 26000)
+    assert first in range(29000, 30000) and second in range(29000, 30000)
     assert first != second
     # A port that something holds is passed over.
     with socket.socket() as held:
-        taken = 25000 + (second - 25000 + 1) % 1000
+        taken = 29000 + (second - 29000 + 1) % 1000
         held.bind(("127.0.0.1", taken))
         assert harness.free_port() not in (taken, first, second)
 

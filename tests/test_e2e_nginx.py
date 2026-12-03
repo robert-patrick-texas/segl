@@ -20,6 +20,7 @@ checked here: one nginx for each site example, a line on stdout when both
 answer, and nothing left running after SIGTERM.
 """
 
+import os
 import signal
 import socket
 import ssl
@@ -54,11 +55,18 @@ def test_each_site_example_is_served_on_its_own_port_until_sigterm(tmp_path: Pat
         command = [sys.executable, str(ROOT / "tests" / "e2e_nginx.py")]
         command += ["--prefix", str(tmp_path / "proxy"), "--upstream-port", str(segl.port)]
         command += ["--board-port", str(board_port), "--root-port", str(root_port)]
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Outside a worker, as Playwright starts it: the script then asks the system
+        # for its redirect ports. As this worker it would start the worker's turn
+        # again, and could hand nginx the two ports above a second time.
+        outside = {k: v for k, v in os.environ.items() if k != "PYTEST_XDIST_WORKER"}
+        errors_file = tmp_path / "e2e_nginx.stderr"
+        with errors_file.open("wb") as stderr:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr, env=outside)
         try:
             assert process.stdout is not None
             ready = process.stdout.readline().decode()
-            assert ready.startswith(e2e_nginx.READY), ready
+            # Without the line the script has ended, and its stderr says why.
+            assert ready.startswith(e2e_nginx.READY), ready + errors_file.read_text()
             assert f"https://127.0.0.1:{board_port}/board/" in ready
             assert f"https://127.0.0.1:{root_port}/" in ready
 
@@ -72,10 +80,11 @@ def test_each_site_example_is_served_on_its_own_port_until_sigterm(tmp_path: Pat
             assert "/board/api/v1/health" not in segl.log()
         finally:
             process.send_signal(signal.SIGTERM)
-            _out, errors = process.communicate(timeout=20)
+            process.communicate(timeout=20)
 
-    assert process.returncode == 0, errors.decode()
-    assert "Traceback" not in errors.decode()
+    errors = errors_file.read_text()
+    assert process.returncode == 0, errors
+    assert "Traceback" not in errors
     assert not _listening(board_port)
     assert not _listening(root_port)
     # The shipped files were copied, not edited.

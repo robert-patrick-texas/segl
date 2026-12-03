@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Test and release tooling only: nothing a visitor sees changes. Two tests no longer take ports that another pytest worker uses.
+
+### Fixed
+
+- Two tests failed now and then when pytest ran in six or more workers. `tests/test_capacity.py` took the ports of worker `gw5` for a test of its own, while a real `gw5` ran servers there: it now takes those of `gw9`, a worker no run has. `tests/test_e2e_nginx.py` started `tests/e2e_nginx.py` as the worker it ran in, so the script could hand nginx the test's own two ports again as its redirect ports, and nginx did not start: the script now starts outside a worker, as Playwright starts it, and a failure shows what the script said.
+
 ## 0.10.0 — 2026-12-02
 
 Everyone on a whiteboard sees what the others have selected, as on slot 9. Slot 9's pen frees itself when its holder has left it alone for 10 minutes. drawio 32.8.0 keeps a watcher's or a viewer's toolbar from inserting shapes.
