@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-06
+
 Test and release tooling only: nothing a visitor sees changes. The browser tests can run in the dev container, which now builds faster after a version move, and SIGTERM stops the suite and its commands. `upgrade` refreshes the lock files and keeps its pass, pytest workers no longer share ports, and six components move to their newest releases.
 
 ### Changed
