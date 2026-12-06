@@ -34,7 +34,7 @@ import release_notes
 import release_publish
 import release_upgrade
 from release_components import Sources, gate_passes, load_versions, report
-from release_proc import Runner
+from release_proc import Runner, stop_once
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = ("check", "upgrade", "notes", "cut", "publish")
@@ -85,15 +85,18 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     runner = Runner(root)
     sources = Sources(runner)
-    if args.command == "check":
-        return cmd_check(root, sources, args.gate)
-    if args.command == "upgrade":
-        return release_upgrade.upgrade(root, runner, sources)
-    if args.command == "notes":
-        return cmd_notes(root, runner)
-    if args.command == "cut":
-        return release_publish.cut(root, runner, sources)
-    return release_publish.publish(root, runner, sources)
+    # SIGTERM stops the commands as Ctrl+C does, and a second signal cannot
+    # cut that stop short.
+    with stop_once():
+        if args.command == "check":
+            return cmd_check(root, sources, args.gate)
+        if args.command == "upgrade":
+            return release_upgrade.upgrade(root, runner, sources)
+        if args.command == "notes":
+            return cmd_notes(root, runner)
+        if args.command == "cut":
+            return release_publish.cut(root, runner, sources)
+        return release_publish.publish(root, runner, sources)
 
 
 if __name__ == "__main__":

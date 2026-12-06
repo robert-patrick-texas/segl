@@ -30,12 +30,12 @@ verifies the certificate.
 """
 
 import argparse
+import os
 import shutil
 import signal
 import sys
-import threading
 from collections.abc import Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from types import FrameType
 
@@ -53,15 +53,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--board-port", type=int, required=True, help="HTTPS, segl at /board/.")
     parser.add_argument("--root-port", type=int, required=True, help="HTTPS, segl at /.")
     return parser
-
-
-# Set by SIGTERM or an interrupt. Playwright signals the whole process group,
-# so the signal can arrive more than once.
-_stopping = threading.Event()
-
-
-def _stop(signum: int, frame: FrameType | None) -> None:
-    _stopping.set()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -86,8 +77,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             certificate=certificate,
             key=key,
         )
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
+    # SIGTERM or an interrupt writes to a pipe, and the script stops when it
+    # reads from it. Playwright signals the whole process group, so the signal
+    # can arrive more than once, even while its handler runs. So the handler
+    # takes no lock: a threading.Event took one, and a second signal inside the
+    # first one's Event.set() waited on that lock for ever.
+    wake, waker = os.pipe()
+    os.set_blocking(waker, False)
+
+    def stop(signum: int, frame: FrameType | None) -> None:
+        # A full pipe has said it already.
+        with suppress(BlockingIOError):
+            os.write(waker, b"!")
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     with ExitStack() as running:
         for site, port in ports.items():
             running.enter_context(harness.running_nginx(tools, prefix / site, port))
@@ -96,7 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"and https://127.0.0.1:{args.root_port}/",
             flush=True,
         )
-        _stopping.wait()
+        os.read(wake, 1)
     return 0
 
 

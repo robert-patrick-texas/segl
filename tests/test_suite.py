@@ -492,6 +492,80 @@ def ci_passed_on(*commits: str) -> Result:
     return Result(0, json.dumps([{"headSha": sha} for sha in commits]))
 
 
+@pytest.mark.parametrize("how", [suite.WHOLE, suite.CHANGES], ids=["whole", "changed"])
+def test_a_lock_file_the_sync_writes_is_in_the_kept_tree(
+    checkout: Path, fake_runner, how: str
+) -> None:
+    """`uv sync` writes a lock file that is behind its pins, as after a pin moved.
+
+    The tree was taken before it, and no pass was kept: `upgrade` passed its
+    suite on 2026-12-02 and 2026-12-03, and the next `--changed` ran it all.
+    """
+    head = git(checkout, "rev-parse", "HEAD")
+
+    def sync(_argv: Sequence[str]) -> Result:
+        (checkout / "uv.lock").write_text("good==1.1.0\n")
+        return Result(0)
+
+    replies = {("uv", "sync"): sync, ("gh", "run", "list"): ci_passed_on(head)}
+    runner = fake_runner(checkout, replies)
+    (checkout / "pyproject.toml").write_text('dependencies = ["good==1.1.0"]\n')
+
+    if how == suite.WHOLE:
+        assert suite.run_whole(runner, checkout) is None
+    else:
+        assert suite.run_changed(runner, checkout) is None
+
+    assert runner.called("uv", "sync")
+    assert runner.called("uv", "run", "pytest")
+    kept = suite.recorded_pass(checkout)
+    assert kept is not None
+    assert (kept[0], kept[2]) == (suite.work_tree(checkout), how)
+
+
+@pytest.mark.parametrize(
+    ("how", "when"),
+    [(suite.WHOLE, "sync"), (suite.CHANGES, "sync"), (suite.CHANGES, "plan")],
+    ids=["whole-sync", "changed-sync", "changed-plan"],
+)
+def test_a_file_saved_after_the_tree_was_taken_keeps_no_pass(
+    checkout: Path, fake_runner, how: str, when: str
+) -> None:
+    """A file saved while `--changed` asks GitHub and plans, or while `uv sync` runs.
+
+    The plan did not choose its checks, and the sync did not see it.
+    """
+    head = git(checkout, "rev-parse", "HEAD")
+
+    def save() -> None:
+        (checkout / "scripts" / "thing.py").write_text("VALUE = 2\n")
+
+    def gh(_argv: Sequence[str]) -> Result:
+        if when == "plan":
+            save()
+        return ci_passed_on(head)
+
+    def sync(_argv: Sequence[str]) -> Result:
+        (checkout / "uv.lock").write_text("good==1.1.0\n")
+        if when == "sync":
+            save()
+        return Result(0)
+
+    runner = fake_runner(checkout, {("uv", "sync"): sync, ("gh", "run", "list"): gh})
+    if when == "sync":
+        (checkout / "pyproject.toml").write_text('dependencies = ["good==1.1.0"]\n')
+    else:
+        (checkout / "tests" / "test_plain.py").write_text("import os\nimport sys\n")
+
+    if how == suite.WHOLE:
+        assert suite.run_whole(runner, checkout) is None
+    else:
+        assert suite.run_changed(runner, checkout) is None
+
+    assert runner.called("uv", "run", "pytest"), "the checks ran and passed"
+    assert suite.recorded_pass(checkout) is None
+
+
 def test_the_good_tree_nearest_the_work_tree_is_chosen(checkout: Path, fake_runner) -> None:
     first = git(checkout, "rev-parse", "HEAD")
     (checkout / "scripts" / "thing.py").write_text("VALUE = 2\n")

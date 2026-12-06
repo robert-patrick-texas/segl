@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any
 
 import capacity
+from release_proc import stop_once
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
@@ -313,5 +314,6 @@ if __name__ == "__main__":
     # waited for. The suite's stop is SIGTERM where interrupts are ignored, in
     # a shell background job (scripts/release_proc.py), and Python's own
     # answer to SIGTERM would end this script and leave the groups running.
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    sys.exit(main())
+    # A second signal cannot cut that wait short.
+    with stop_once():
+        sys.exit(main())

@@ -28,9 +28,10 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import FrameType
 
 from release_progress import Progress
 
@@ -99,22 +100,46 @@ class Runner:
         """
         if progress is not None:
             return self._watched(argv, check, stdin, progress, cancel)
+        pipe = subprocess.PIPE if capture else None
         try:
-            done = subprocess.run(
+            # The script's own process group, and so its terminal: a program
+            # such as ssh-keygen asks for a passphrase there.
+            process = subprocess.Popen(
                 list(argv),
                 cwd=self.cwd,
-                capture_output=capture,
+                stdin=subprocess.PIPE if stdin is not None else None,
+                stdout=pipe,
+                stderr=pipe,
                 text=True,
-                check=False,
-                input=stdin,
             )
         except FileNotFoundError as exc:
             raise CommandError(f"command not found: {argv[0]}") from exc
-        result = Result(done.returncode, done.stdout or "", done.stderr or "")
-        if check and result.returncode != 0:
+        try:
+            stdout, stderr = process.communicate(stdin)
+        except BaseException as exc:
+            # Stopped as a watched command is, and waited for. The terminal
+            # sends Ctrl+C to the whole process group, so the command had
+            # that interrupt already; a SIGTERM reached the script alone.
+            told = isinstance(exc, KeyboardInterrupt) and _stopped_by != signal.SIGTERM
+            stop = _Stop(process, group=False, told=told)
+            stop.tell()
+            while True:
+                try:
+                    process.communicate(timeout=0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    # A child of the command can hold its output open after
+                    # the command has ended: then the wait ends here.
+                    if process.poll() is not None:
+                        break
+                    stop.tell()
+            raise
+        returncode = process.returncode
+        result = Result(returncode, stdout or "", stderr or "")
+        if check and returncode != 0:
             last = result.stderr.strip().splitlines()[-1:]
             suffix = f": {last[0]}" if last else ""
-            raise CommandError(f"{' '.join(argv[:3])} exited with status {done.returncode}{suffix}")
+            raise CommandError(f"{' '.join(argv[:3])} exited with status {returncode}{suffix}")
         return result
 
     def _watched(
@@ -197,6 +222,42 @@ def _signal(process: subprocess.Popen[str], number: int) -> None:
         os.killpg(process.pid, number)
 
 
+# The signal that stopped the script inside ``stop_once``, or None.
+_stopped_by: int | None = None
+
+
+@contextlib.contextmanager
+def stop_once() -> Generator[None]:
+    """Stop on SIGTERM as on Ctrl+C while the block runs, and on the first stop only.
+
+    A shell background job cannot be sent Ctrl+C, so its stop is SIGTERM.
+    Python's own answer to SIGTERM ends the script at once, and the commands
+    it started run on: each is a session of its own. Here the first SIGTERM
+    or interrupt raises KeyboardInterrupt, and the script stops its commands
+    as it does on Ctrl+C. A signal after that changes nothing: it would cut
+    short the clean-up the first one started. Where interrupts are ignored
+    they stay so, since the commands inherit that and ``_Stop`` asks for it.
+    """
+    global _stopped_by
+
+    def stop(number: int, _frame: FrameType | None) -> None:
+        global _stopped_by
+        if _stopped_by is None:
+            _stopped_by = number
+            raise KeyboardInterrupt
+
+    before = {number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)}
+    replaced = [number for number, handler in before.items() if handler != signal.SIG_IGN]
+    try:
+        for number in replaced:
+            signal.signal(number, stop)
+        yield
+    finally:
+        for number in replaced:
+            signal.signal(number, before[number])
+        _stopped_by = None
+
+
 def _interrupts_are_ignored() -> bool:
     """Report whether SIGINT is ignored here, and so in every command started from here.
 
@@ -208,13 +269,28 @@ def _interrupts_are_ignored() -> bool:
 
 
 class _Stop:
-    """The stop of one watched command: Ctrl+C first, and a kill after a while."""
+    """The stop of one command: Ctrl+C first, and a kill after a while.
 
-    def __init__(self, process: subprocess.Popen[str]) -> None:
+    A watched command is a session of its own, and each signal goes to its
+    process group. A plain command shares the script's process group, so
+    each goes to the command alone. ``told`` says it had its interrupt
+    already, from Ctrl+C in the terminal.
+    """
+
+    def __init__(
+        self, process: subprocess.Popen[str], *, group: bool = True, told: bool = False
+    ) -> None:
         self.process = process
+        self.group = group
         # When the command was first told to stop, or None while it was not.
-        self.told: float | None = None
+        self.told: float | None = time.monotonic() if told else None
         self._terminated = False
+
+    def _send(self, number: int) -> None:
+        if self.group:
+            _signal(self.process, number)
+        else:
+            self.process.send_signal(number)
 
     def tell(self) -> None:
         """Tell the command to stop. Call it again for as long as the command runs.
@@ -226,10 +302,10 @@ class _Stop:
         """
         now = time.monotonic()
         if self.told is None:
-            _signal(self.process, signal.SIGINT)
+            self._send(signal.SIGINT)
             self.told = now
         elif now - self.told >= STOP_SECONDS:
-            _signal(self.process, signal.SIGKILL)
+            self._send(signal.SIGKILL)
         elif not self._terminated and now - self.told >= TERM_SECONDS and _interrupts_are_ignored():
-            _signal(self.process, signal.SIGTERM)
+            self._send(signal.SIGTERM)
             self._terminated = True

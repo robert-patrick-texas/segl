@@ -395,6 +395,20 @@ def test_the_whole_suite_runs_in_as_many_workers_as_fit(
     ]
 
 
+@pytest.mark.parametrize(("groups", "workers"), [(10, 10), (11, 11), (12, 11), (40, 11)])
+def test_a_set_number_of_workers_stops_at_the_workers_with_ports(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], groups: int, workers: int
+) -> None:
+    conftest = root_conftest()
+    monkeypatch.setenv(capacity.GROUPS_SETTING, str(groups))
+
+    assert conftest.pytest_xdist_auto_num_workers(_Config(["tests", "tools"], False)) == workers
+    said = capsys.readouterr().out.splitlines()
+    assert said[0] == f"capacity: {groups} pytest worker(s), set by SEGL_TEST_GROUPS"
+    cut = "capacity: running 11 pytest workers, the most that have ports of their own"
+    assert said[1:] == ([cut] if groups > workers else [])
+
+
 def test_pytest_is_told_to_ask() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     options = project["tool"]["pytest"]["ini_options"]["addopts"]
@@ -406,32 +420,40 @@ def test_pytest_is_told_to_ask() -> None:
 
 
 def test_each_worker_has_ports_of_its_own() -> None:
-    ranges = [harness.worker_ports(f"gw{number}") for number in range(capacity.MOST_WORKERS)]
-
-    assert ranges[0] == range(20000, 21000)
-    assert ranges[7] == range(27000, 28000)
+    count = harness.WORKERS_WITH_PORTS
+    ranges = [harness.worker_ports(f"gw{number}") for number in range(count)]
     ports = [port for found in ranges if found for port in found]
-    assert len(ports) == len(set(ports)) == 8000
+
+    assert len(ports) == len(set(ports)) == count * harness.WORKER_PORTS_EACH
     # Clear of the ports the system hands out, and of the browser tests' own.
     assert max(ports) < 32768 and min(ports) > 18999
-    for other in ("", "master", "gw", "gwx"):
+    # The spare range is no worker's, and is below the system's ports too.
+    assert set(harness.SPARE_PORTS).isdisjoint(ports)
+    assert harness.SPARE_PORTS.stop <= 32768
+    assert count >= capacity.MOST_WORKERS
+    assert ranges[0] == range(20000, 21000)
+    assert ranges[10] == range(30000, 31000)
+    # A worker after gw10, as a restart after a crash or `-n 12` starts, has no range.
+    for other in ("", "master", "gw", "gwx", "gw11", "gw12", "gw40"):
         assert harness.worker_ports(other) is None
 
 
 def test_a_worker_takes_free_ports_from_its_range_in_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A worker no run has: pytest starts gw0 to gw7 at most (capacity.MOST_WORKERS),
-    # and a real worker's servers would hold ports of its range while this test binds one.
-    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw9")
+    # The spare range, which no worker has: a real worker's servers would hold
+    # ports of its own range while this test binds one.
+    spare = harness.SPARE_PORTS
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw3")
+    monkeypatch.setattr(harness, "worker_ports", lambda name: spare if name == "gw3" else None)
 
     first, second = harness.free_port(), harness.free_port()
 
-    assert first in range(29000, 30000) and second in range(29000, 30000)
+    assert first in spare and second in spare
     assert first != second
     # A port that something holds is passed over.
     with socket.socket() as held:
-        taken = 29000 + (second - 29000 + 1) % 1000
+        taken = spare.start + (second - spare.start + 1) % len(spare)
         held.bind(("127.0.0.1", taken))
         assert harness.free_port() not in (taken, first, second)
 

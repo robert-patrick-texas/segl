@@ -21,7 +21,7 @@
 #                  the Liberation Sans it must carry, the checkout's
 #                  web/fonts/Liberation/LiberationSans-Regular.woff2
 set -uo pipefail
-# shellcheck source=deploy/debian/testlib.sh
+# shellcheck source=deploy/debian/testlib.sh disable=SC1091
 . /deploy/debian/testlib.sh
 : "${SEGL_VERSION:?}" "${SEGL_PYTHON:?}" "${SEGL_LIBERATION_SHA256:?}"
 
@@ -148,7 +148,7 @@ check "so are LICENSE and NOTICE" test -s /usr/share/doc/segl/LICENSE -a -s /usr
 check "the copyright file names Apache-2.0" grep -q '^License: Apache-2.0$' /usr/share/doc/segl/copyright
 DOC=/usr/share/doc/segl
 check "the license texts of the bundled npm packages are there, with their list" \
-    test -s $DOC/web-licenses/PACKAGES.txt -a -n "$(ls $DOC/web-licenses | grep '^react@')"
+    test -s $DOC/web-licenses/PACKAGES.txt -a -n "$(find $DOC/web-licenses -maxdepth 1 -name 'react@*')"
 check "every package in that list has a folder with a text in it" \
     test "$(find $DOC/web-licenses -mindepth 2 -type f -size +0 -printf '%h\n' | sort -u | wc -l)" \
     = "$(grep -c -E '^\S+ [0-9]' $DOC/web-licenses/PACKAGES.txt)"
@@ -160,6 +160,7 @@ check "its license text is the Open Font License, and no other" \
     equals "$(ls $DOC/font-licenses/Liberation)" OFL.txt
 check "no font license in the package is the GNU General Public License" \
     bash -c "! grep -r -l 'GNU GENERAL PUBLIC LICENSE' $DOC/font-licenses"
+# shellcheck disable=SC2016
 check "every Python package in the virtualenv has its license text" \
     bash -c 'for d in /opt/segl/venv/lib/python3.*/site-packages/*.dist-info; do [ -n "$(ls -A "$d/licenses")" ] || exit 1; done'
 check "the interpreter's license is where the copyright file says" \
@@ -341,6 +342,7 @@ check "and what did not verify was not kept" test ! -e $UPDATE/cache/9.0.2
 section "update to 9.0.2, on a site that edited its settings and an nginx file"
 # The site's settings as a file from an older release would be: without
 # update_proxy and its note. And with a value and a comment of the site's own.
+# shellcheck disable=SC2016
 sed -i '/^# The proxy `segl update` reaches/,/^update_proxy = /d' $TOML
 sed -i 's/^history_limit = .*/history_limit = 7/' $TOML
 check "the site's settings have no update_proxy" bash -c "! grep -q update_proxy $TOML"
@@ -364,6 +366,7 @@ check "segl answers as 9.0.2" serves 9.0.2
 check "segl was stopped and started" test "$(main_pid)" != "$pid"
 check "the downloads went through the proxy" test "$(proxied)" -gt "$count"
 check "the settings got update_proxy back" grep -q '^update_proxy = ""$' $TOML
+# shellcheck disable=SC2016
 check "with its note" grep -q '^# The proxy `segl update` reaches' $TOML
 check "the update says so" said "added update_proxy to $TOML"
 check "the site's own value is still there" grep -q '^history_limit = 7$' $TOML
@@ -387,7 +390,7 @@ check "the database was saved, closed cleanly" \
     equals "$(ls "$backup/database")" segl.sqlite
 check "the update is recorded" equals "$(record result) $(record from) $(record to)" "updated 9.0.1 9.0.2"
 check "the cache has the new package and the one to go back to" \
-    equals "$(ls $UPDATE/cache | tr '\n' ' ')" "9.0.1 9.0.2 "
+    equals "$(cd $UPDATE/cache && echo *)" "9.0.1 9.0.2"
 check "every packaged file is as dpkg installed it" test -z "$(dpkg --verify segl)"
 check "a second merge finds nothing to do" equals "$(segl config merge --write 2>&1)" ""
 
@@ -489,7 +492,7 @@ section "stop"
 check "segl stops" systemctl stop segl.service
 check "the stop was clean" equals "$(systemctl show -p Result --value segl.service)" success
 check "it left the database closed: no write-ahead log beside it" \
-    test -z "$(ls /opt/segl/var | grep -v -x -e segl.sqlite -e assets)"
+    test -z "$(find /opt/segl/var -mindepth 1 -maxdepth 1 ! -name '.*' ! -name segl.sqlite ! -name assets)"
 restart
 check "it starts again" healthy
 

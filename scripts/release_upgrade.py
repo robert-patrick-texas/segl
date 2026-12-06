@@ -23,6 +23,10 @@ break its own check gets that check, which takes seconds. The others move
 together and the suite runs once. Only when that run fails does it run the
 suite on the tree as it was, unless that tree is known to be good already
 (scripts/suite.py), and then for each of them alone.
+
+Each run also refreshes both lock files, which goes into that one run of the
+suite. When the run fails, the refresh is put back and not tried again until
+the next `upgrade`.
 """
 
 from __future__ import annotations
@@ -91,11 +95,21 @@ NARROW_WEB: dict[str, tuple[tuple[str, ...], ...]] = {
     "@types/react-dom": (WEB_TYPES,),
 }
 MD2HTML = "tools/md2html/md2html.py"
+# The lock files' refresh: each package below the direct pins moves to its
+# newest release inside its range. The direct pins are exact, so they stay.
+LOCK_FILES = ("uv.lock", "web/package-lock.json")
+PYTHON_REFRESH: tuple[str, ...] = ("uv", "lock", "--upgrade")
+WEB_REFRESH: tuple[str, ...] = ("npm", "--prefix", "web", "update", "--no-audit", "--no-fund")
 
 
 def sync_commands(root: Path) -> tuple[tuple[str, ...], ...]:
     """Return the commands that bring the environments to the pins."""
     return (PYTHON_SYNC, WEB_SYNC) if has_web(root) else (PYTHON_SYNC,)
+
+
+def refresh_commands(root: Path) -> tuple[tuple[str, ...], ...]:
+    """Return the commands that refresh the lock files."""
+    return (PYTHON_REFRESH, WEB_REFRESH) if has_web(root) else (PYTHON_REFRESH,)
 
 
 def suite_commands(root: Path) -> tuple[tuple[str, ...], ...]:
@@ -182,6 +196,24 @@ def restore(saved: dict[Path, bytes | None]) -> None:
             path.unlink(missing_ok=True)
         elif not path.is_file() or path.read_bytes() != content:
             path.write_bytes(content)
+
+
+def refresh_locks(runner: Runner, root: Path) -> list[str]:
+    """Refresh the lock files. Return the names of those that changed.
+
+    When a command fails, the lock files are put back and nothing changed.
+    """
+    saved = snapshot(root)
+    failure = run_commands(runner, refresh_commands(root))
+    if failure is not None:
+        restore(saved)
+        # `npm update` may have changed web/node_modules before it failed.
+        for argv in sync_commands(root):
+            runner.run(argv, check=False)
+        print(f"lock files: not refreshed ({failure})")
+        return []
+    now = snapshot(root)
+    return [name for name in LOCK_FILES if saved.get(root / name) != now.get(root / name)]
 
 
 def rewrite(path: Path, change: Callable[[str], str]) -> None:
@@ -282,7 +314,20 @@ def apply_move(root: Path, status: Status, sources: Sources) -> None:
 
 
 def upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None = None) -> int:
-    """Move every outdated component, one at a time. Return the exit status."""
+    """Move every outdated component, one at a time. Return the exit status.
+
+    A stop (Ctrl+C, or SIGTERM) puts back every file it changed, and stops.
+    """
+    saved = snapshot(root)
+    try:
+        return _upgrade(root, runner, sources, today)
+    except KeyboardInterrupt:
+        restore(saved)
+        print("upgrade: stopped; every file it changed is put back", flush=True)
+        raise
+
+
+def _upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None) -> int:
     since = (today or dt.date.today()).isoformat()
     statuses = report(root, sources)
     unknown = [status for status in statuses if status.state == UNKNOWN]
@@ -294,16 +339,11 @@ def upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None 
     for status in stale_holds:
         rewrite(versions, lambda t, s=status: edits.clear_hold(t, s.component.name))
         print(f"{status.component.label}: current, hold removed")
-    if not outdated:
-        print("nothing to upgrade")
-        return 1 if unknown else 0
     narrow = [s for s in outdated if narrow_commands(root, s) is not None]
     wide = [s for s in outdated if narrow_commands(root, s) is None]
 
     def keep(status: Status) -> None:
-        component = status.component
-        rewrite(versions, lambda t: edits.clear_hold(t, component.name))
-        print(f"{component.label}: moved to {target_of(status)}")
+        print(f"{status.component.label}: moved to {target_of(status)}")
 
     def hold(status: Status, reason: str) -> None:
         component = status.component
@@ -325,6 +365,9 @@ def upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None 
             print(f"{status.component.label}: could not be moved ({exc})")
             unknown.append(status)
             return False
+        # Its hold goes with the move, before the run: a file written after
+        # the run would leave a pass of another tree.
+        rewrite(versions, lambda t: edits.clear_hold(t, status.component.name))
         return True
 
     held = 0
@@ -364,22 +407,33 @@ def upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None 
                 continue
         hold(status, reason)
         held += 1
-    if wide:
-        # The components that can break anything, together, and the suite
-        # once. A pass shows the tree and every one of these moves to be good.
-        start = snapshot(root)
-        moved = [status for status in wide if move(status)]
-        labels = ", ".join(f"{s.component.label} {target_of(s)}" for s in moved)
+    # The components that can break anything, and the lock files' refresh,
+    # together, and the suite once. A pass shows the tree, every one of these
+    # moves, and the refresh to be good.
+    start = snapshot(root)
+    # The refresh before the moves: it then names only the packages below
+    # the pins, and the suite's own `uv sync` and `npm install` write the
+    # moved pins into the lock files.
+    refreshed = refresh_locks(runner, root)
+    moved = [status for status in wide if move(status)]
+    if not outdated and not refreshed:
+        print("nothing to upgrade")
+    reason = None
+    if moved or refreshed:
+        labels = [f"{s.component.label} {target_of(s)}" for s in moved]
+        labels += [f"{name} refreshed" for name in refreshed]
         package = containers_changed(root, start)
-        reason = None
-        if moved:
-            print(f"trying together: {labels}")
-            reason = run_suite(runner, root, package)
+        print(f"trying together: {', '.join(labels)}")
+        reason = run_suite(runner, root, package)
         if reason is None:
             for status in moved:
                 keep(status)
+            for name in refreshed:
+                print(f"{name}: refreshed")
         else:
-            # Something failed: the tree as it was, or one of the moves.
+            # Something failed: the tree as it was, one of the moves, or the
+            # refresh. The refresh is not tried alone: it waits for the next
+            # `upgrade`, and the moves go on without it.
             restore(start)
             if tree_was_good:
                 assert good is not None
@@ -396,7 +450,9 @@ def upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None 
             if baseline is not None:
                 print(f"the suite fails before any move ({baseline}); nothing was changed")
                 return 1
-            if len(moved) == 1:
+            if refreshed:
+                print("lock files: refresh put back; the next upgrade tries it again")
+            if len(moved) == 1 and not refreshed:
                 # It ran alone already.
                 hold(moved[0], reason)
                 held += 1
@@ -413,8 +469,8 @@ def upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None 
                     restore(saved)
                     hold(status, alone)
                     held += 1
-    if held:
-        # Put the environments back on the pins that were kept.
+    if held or (refreshed and reason is not None):
+        # Put the environments back on the pins and lock files that were kept.
         for argv in sync_commands(root):
             runner.run(argv, check=False)
     load_versions(root)  # fails loudly if an edit left invalid TOML

@@ -20,12 +20,14 @@ checked here: one nginx for each site example, a line on stdout when both
 answer, and nothing left running after SIGTERM.
 """
 
+import contextlib
 import os
 import signal
 import socket
 import ssl
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import e2e_nginx
@@ -91,6 +93,57 @@ def test_each_site_example_is_served_on_its_own_port_until_sigterm(tmp_path: Pat
     assert (
         tmp_path / "proxy" / harness.BOARD_SITE / "snippets" / "segl-proxy.conf"
     ).read_bytes() == (harness.NGINX_FILES / "segl-proxy.conf").read_bytes()
+
+
+def _signal_again_and_again(group: int, times: int, apart_ns: int) -> None:
+    """Send SIGTERM to a process group ``times`` times, ``apart_ns`` nanoseconds apart."""
+    began = time.perf_counter_ns()
+    for index in range(times):
+        while time.perf_counter_ns() - began < index * apart_ns:
+            pass  # A sleep this short would take far longer than asked.
+        os.killpg(group, signal.SIGTERM)
+
+
+def test_stop_signals_back_to_back_end_the_script_at_once(tmp_path: Path) -> None:
+    # Playwright signals the whole process group, and `uv run` passes the signal
+    # on again, so a second can come while the first one's handler runs. A
+    # handler that took a lock then waited on it for ever: on 2026-12-06, 30 of
+    # 30 runs hung with signals 10 microseconds apart.
+    harness.nginx_tools_or_skip()
+    outside = {k: v for k, v in os.environ.items() if k != "PYTEST_XDIST_WORKER"}
+    for trial in range(10):
+        board_port, root_port = harness.free_port(), harness.free_port()
+        command = [sys.executable, str(ROOT / "tests" / "e2e_nginx.py")]
+        command += ["--prefix", str(tmp_path / f"proxy-{trial}")]
+        command += ["--upstream-port", str(harness.free_port())]
+        command += ["--board-port", str(board_port), "--root-port", str(root_port)]
+        errors_file = tmp_path / f"e2e_nginx-{trial}.stderr"
+        with errors_file.open("wb") as stderr:
+            # A group of its own, as Playwright's, and one the test can kill.
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=stderr, env=outside, start_new_session=True
+            )
+        with process:
+            try:
+                assert process.stdout is not None
+                ready = process.stdout.readline().decode()
+                assert ready.startswith(e2e_nginx.READY), ready + errors_file.read_text()
+
+                _signal_again_and_again(process.pid, times=50, apart_ns=10_000)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pytest.fail(f"run {trial + 1} did not stop 5 seconds after the signals")
+
+                errors = errors_file.read_text()
+                assert process.returncode == 0, errors
+                assert "Traceback" not in errors
+                assert not _listening(board_port)
+                assert not _listening(root_port)
+            finally:
+                # Whatever a failure left: the script, and its nginx.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
 
 
 def test_without_nginx_the_script_says_why_and_fails(

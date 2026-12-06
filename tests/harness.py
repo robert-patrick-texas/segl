@@ -212,6 +212,11 @@ def make_settings(**changes: Any) -> Settings:
 # above the browser tests' fixed ones.
 WORKER_PORTS_FROM = 20000
 WORKER_PORTS_EACH = 1000
+# Only gw0 to gw10 have a range, and conftest.py at the root starts no more
+# workers than that. The range after theirs is no worker's, so the tests of
+# free_port take it. The system hands out ports from 32768, above it.
+WORKERS_WITH_PORTS = 11
+SPARE_PORTS = range(31000, 32000)
 _port_turn = itertools.count()
 # Outside a worker the system picks the port, and it can hand out the same
 # one twice in a row, before the first test's server has it: two sites of
@@ -221,10 +226,18 @@ _handed_out: set[int] = set()
 
 
 def worker_ports(worker: str) -> range | None:
-    """Return the ports of a pytest-xdist worker such as ``gw2``, or None for none."""
+    """Return the ports of a pytest-xdist worker such as ``gw2``, or None for none.
+
+    A worker after gw10 has none, and asks the system as one process does.
+    It can still occur: pytest-xdist gives a worker that it starts again after
+    a crash the next free number, and `-n` sets the count without conftest.py.
+    """
     if not (worker.startswith("gw") and worker[2:].isdecimal()):
         return None
-    first = WORKER_PORTS_FROM + int(worker[2:]) * WORKER_PORTS_EACH
+    number = int(worker[2:])
+    if number >= WORKERS_WITH_PORTS:
+        return None
+    first = WORKER_PORTS_FROM + number * WORKER_PORTS_EACH
     return range(first, first + WORKER_PORTS_EACH)
 
 

@@ -26,7 +26,8 @@ more than a quarter of the suite's tests, as `scripts/suite.py --changed`
 runs, does not wait either: it takes the workers there is room for now, and
 one process when there is none. `-n 0` is one process for any run, and
 `SEGL_TEST_GROUPS` and `SEGL_TEST_WAIT` are read as scripts/e2e.py reads them
-(docs/DEVELOPMENT.md, checks).
+(docs/DEVELOPMENT.md, checks). pytest runs 11 workers at most, whatever
+`SEGL_TEST_GROUPS` says: no more have ports of their own (tests/harness.py).
 """
 
 import os
@@ -35,6 +36,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import capacity
+import harness
 import pytest
 
 ROOT = Path(__file__).resolve().parent
@@ -98,5 +100,8 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
         workers = capacity.wait_for_room(
             capacity.MOST_WORKERS, each=capacity.WORKER_BYTES, unit="pytest worker"
         )
+    if workers > harness.WORKERS_WITH_PORTS:
+        workers = harness.WORKERS_WITH_PORTS
+        print(f"capacity: running {workers} pytest workers, the most that have ports of their own")
     # One worker is one process with the cost of starting another.
     return workers if workers > 1 else 0

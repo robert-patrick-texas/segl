@@ -16,6 +16,7 @@
 
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -65,6 +66,42 @@ def add_tool(root: Path, name: str, version: str) -> None:
             "[dependency-groups]\n", f'[dependency-groups]\ndev = ["{name}=={version}"]\n'
         )
     )
+
+
+# The lock file's refresh that each `upgrade` makes, in a tree without web/.
+REFRESH = "uv lock --upgrade"
+
+
+class Locks:
+    """A stand-in for uv.lock: the pins of pyproject.toml and one package below them.
+
+    `uv sync` writes the file only when the pins moved, as uv does, and keeps
+    the package below them where it was. `uv lock --upgrade` writes the pins
+    and moves that package to its newest release, ``newest``.
+    """
+
+    def __init__(self, root: Path, newest: str = "1.1") -> None:
+        self.root, self.path, self.newest = root, root / "uv.lock", newest
+        self.write("1.0")
+
+    def write(self, below: str) -> None:
+        pyproject = (self.root / "pyproject.toml").read_text()
+        pins = " ".join(sorted(re.findall(r'"([\w.-]+==[\w.]+)"', pyproject)))
+        text = f"pins = {pins}\nbelow = {below}\n"
+        if self.path.read_text() != text:
+            self.path.write_text(text)
+
+    def sync(self, argv: Sequence[str]) -> Result:
+        found = re.search(r"^below = (\S+)$", self.path.read_text(), flags=re.MULTILINE)
+        self.write(found[1] if found else "1.0")
+        return Result(0)
+
+    def refresh(self, argv: Sequence[str]) -> Result:
+        self.write(self.newest)
+        return Result(0)
+
+    def replies(self) -> dict[tuple[str, ...], Callable[[Sequence[str]], Result]]:
+        return {("uv", "sync"): self.sync, ("uv", "lock", "--upgrade"): self.refresh}
 
 
 def commands(runner) -> list[str]:
@@ -146,7 +183,8 @@ def test_moves_that_all_pass_cost_one_run_of_the_suite(
     assert doc["runtime"]["python"] == "3.15.3"
     assert doc["held"] == {}
     assert len(runner.called("uv", "run", "pytest")) == 1
-    assert commands(runner) == in_stages([" ".join(argv) for argv in suite_commands(tree)])
+    suite = [" ".join(argv) for argv in suite_commands(tree)]
+    assert commands(runner) == in_stages([REFRESH, *suite])
     assert "trying together: " in capsys.readouterr().out
 
 
@@ -175,7 +213,8 @@ def test_a_tool_gets_the_checks_that_use_it_and_no_others(
     assert 'dev = ["ruff==0.2.0"]' in (tree / "pyproject.toml").read_text()
     checks = ["uv sync", "uv run ruff check .", "uv run ruff format --check ."]
     # Once, with the move. The tree as it was is checked only when that fails.
-    assert commands(runner) == in_stages(checks)
+    # The lock file's refresh changed nothing, so the suite did not run.
+    assert commands(runner) == in_stages([*checks, REFRESH])
     assert not runner.called("uv", "run", "pytest")
 
 
@@ -235,7 +274,7 @@ def test_a_tool_moves_before_the_suite_so_that_its_one_run_covers_both(
     # dependency, on the tree with both moves: the pass it records is of the
     # tree `upgrade` leaves, so `cut` has nothing to run again.
     assert commands(runner) == in_stages(
-        ["uv sync", "uv run ruff check .", "uv run ruff format --check .", *suite]
+        ["uv sync", "uv run ruff check .", "uv run ruff format --check .", REFRESH, *suite]
     )
 
 
@@ -266,7 +305,8 @@ def test_a_held_component_is_left_alone_until_a_newer_release_appears(
     runner.calls.clear()
 
     assert upgrade(tree, runner, fake_sources(runner, {"bad": "2.0.0"}), TODAY) == 0
-    assert runner.calls == []
+    # Only the lock file's refresh, which changed nothing.
+    assert runner.calls == [["uv", "lock", "--upgrade"]]
 
     assert upgrade(tree, runner, fake_sources(runner, {"bad": "2.0.1"}), TODAY) == 0
     doc = versions(tree)
@@ -333,8 +373,9 @@ def test_action_pins_move_by_tag_and_by_commit(
     workflow = (tree / ".github/workflows/ci.yml").read_text()
     assert "      - uses: actions/checkout@v8\n" in workflow
     assert f"      - uses: astral-sh/setup-uv@{'b' * 40} # v10.4.0\n" in workflow
-    # Nothing on this machine runs an action, so nothing was run for it.
-    assert runner.calls == []
+    # Nothing on this machine runs an action, so nothing was run for it:
+    # only the lock file's refresh, which changed nothing.
+    assert runner.calls == [["uv", "lock", "--upgrade"]]
     assert "nothing here runs it; CI on the push is its test" in capsys.readouterr().out
 
 
@@ -378,6 +419,11 @@ def test_web_moves_edit_package_json_and_node_version(
     assert runner.called(sys.executable, "scripts/e2e.py")
     # Node and the package moved together: the suite ran once.
     assert len(runner.called(sys.executable, "scripts/e2e.py")) == 1
+    # Both lock files were refreshed, once, before the suite.
+    refresh = ["npm", "--prefix", "web", "update", "--no-audit", "--no-fund"]
+    assert runner.called(*refresh) == [refresh]
+    assert runner.calls.index(refresh) < runner.calls.index(["uv", "sync"])
+    assert runner.called("uv", "lock", "--upgrade") == [["uv", "lock", "--upgrade"]]
 
 
 def test_a_failed_lookup_is_reported_and_the_others_still_move(
@@ -455,7 +501,7 @@ def test_an_image_moves_in_every_container_file_with_its_new_digest(
     assert sources.digests_asked == [f"{UV}:0.13.10"]
     # The suite builds no image, so the install test runs with it, once.
     suite = [" ".join(argv) for argv in suite_commands(containers)]
-    assert commands(runner) == in_stages([*suite, " ".join(INSTALL)])
+    assert commands(runner) == in_stages([REFRESH, *suite, " ".join(INSTALL)])
 
 
 def test_a_node_move_takes_the_node_image_lines_with_it(
@@ -643,3 +689,162 @@ def test_a_drawio_move_writes_its_version_and_the_new_wars_hash(
     pin = tomllib.loads(path.read_text())["drawio"]
     assert pin == {"version": "32.7.8", "sha256": "d" * 64}
     assert sources.digests_asked == ["jgraph/drawio:v32.7.8:draw.war"]
+
+
+def test_a_moved_component_loses_its_hold_before_the_suite_runs(
+    repo: Path, fake_runner, fake_sources
+) -> None:
+    """The hold went after the run, and the pass kept was of another tree."""
+    runner = fake_runner(repo, {("uv",): suite_that_fails_on(repo, 'bad = "2.0.0"')})
+    upgrade(repo, runner, fake_sources(runner, {"bad": "2.0.0"}), TODAY)
+    assert "bad" in versions(repo)["held"]
+
+    assert upgrade(repo, runner, fake_sources(runner, {"bad": "2.0.1"}), TODAY) == 0
+
+    assert versions(repo)["held"] == {}
+    kept = recorded_pass(repo)
+    assert kept is not None
+    assert kept[0] == work_tree(repo)
+
+
+# The lock files' refresh (uv.lock as Locks has it)
+
+
+def test_the_lock_file_is_refreshed_with_the_moves_and_the_suite_runs_once(
+    repo: Path, fake_runner, fake_sources, capsys
+) -> None:
+    """The pass `upgrade` records is of the tree it leaves, the refreshed lock file in it."""
+    runner = fake_runner(repo, Locks(repo).replies())
+
+    assert upgrade(repo, runner, fake_sources(runner, {"good": "1.1.0"}), TODAY) == 0
+
+    lock = (repo / "uv.lock").read_text()
+    assert "good==1.1.0" in lock
+    assert "below = 1.1" in lock
+    assert len(runner.called("uv", "run", "pytest")) == 1
+    assert not runner.called("npm"), "no web/, so no npm"
+    kept = recorded_pass(repo)
+    assert kept is not None
+    assert kept[0] == work_tree(repo)
+    out = capsys.readouterr().out
+    assert ", uv.lock refreshed\n" in out
+    assert "uv.lock: refreshed\n" in out
+
+
+def test_a_refresh_that_fails_the_suite_is_put_back_and_the_move_goes_on_alone(
+    repo: Path, fake_runner, fake_sources, capsys
+) -> None:
+    locks = Locks(repo)
+
+    def pytest(argv: Sequence[str]) -> Result:
+        if "below = 1.1" in (repo / "uv.lock").read_text():
+            return pytest_failure("tests/test_scene.py::test_reconcile")
+        return Result(0)
+
+    runner = fake_runner(repo, {**locks.replies(), ("uv", "run", "pytest"): pytest})
+
+    assert upgrade(repo, runner, fake_sources(runner, {"good": "1.1.0"}), TODAY) == 0
+
+    doc = versions(repo)
+    assert doc["python"]["dependencies"]["good"] == "1.1.0"
+    # Neither is held: the move did not fail alone, and a refresh is never held.
+    assert doc["held"] == {}
+    lock = (repo / "uv.lock").read_text()
+    assert "good==1.1.0" in lock
+    assert "below = 1.0" in lock
+    # With the refresh, before any move, and the move alone.
+    assert len(runner.called("uv", "run", "pytest")) == 3
+    assert "lock files: refresh put back; the next upgrade tries it again" in (
+        capsys.readouterr().out
+    )
+    # The move's own run wrote uv.lock in its `uv sync`. The pass is of the tree left.
+    kept = recorded_pass(repo)
+    assert kept is not None
+    assert kept[0] == work_tree(repo)
+    assert runner.calls[-1] == ["uv", "sync"]
+
+
+def test_with_no_component_behind_a_refresh_that_moves_a_package_runs_the_suite(
+    repo: Path, fake_runner, fake_sources, capsys
+) -> None:
+    runner = fake_runner(repo, Locks(repo).replies())
+
+    assert upgrade(repo, runner, fake_sources(runner), TODAY) == 0
+
+    assert "below = 1.1" in (repo / "uv.lock").read_text()
+    assert len(runner.called("uv", "run", "pytest")) == 1
+    kept = recorded_pass(repo)
+    assert kept is not None
+    assert kept[0] == work_tree(repo)
+    assert "nothing to upgrade" not in capsys.readouterr().out
+
+    # Now the refresh changes nothing: no run.
+    runner.calls.clear()
+    assert upgrade(repo, runner, fake_sources(runner), TODAY) == 0
+    assert runner.called("uv", "lock", "--upgrade")
+    assert not runner.called("uv", "run", "pytest")
+    assert "nothing to upgrade" in capsys.readouterr().out
+
+
+def test_a_refresh_that_cannot_be_made_leaves_the_lock_files_as_they_were(
+    tree: Path, fake_runner, fake_sources, capsys
+) -> None:
+    def fails(argv: Sequence[str]) -> Result:
+        (tree / "uv.lock").write_text("half written\n")
+        return Result(1, "error: no solution\n")
+
+    runner = fake_runner(tree, {("uv", "lock", "--upgrade"): fails})
+    before = (tree / "uv.lock").read_text()
+
+    assert upgrade(tree, runner, fake_sources(runner, {"good": "1.1.0"}), TODAY) == 0
+
+    assert (tree / "uv.lock").read_text() == before
+    assert versions(tree)["python"]["dependencies"]["good"] == "1.1.0"
+    assert "lock files: not refreshed (`uv lock --upgrade` failed)" in capsys.readouterr().out
+    # Once to put the environment back on the lock file after the failed
+    # refresh, as `npm update` changes web/node_modules, and once in the suite.
+    assert len(runner.called("uv", "sync")) == 2
+
+
+def test_a_pin_move_alone_is_not_taken_for_a_refresh(
+    repo: Path, fake_runner, fake_sources, capsys
+) -> None:
+    """The lock file holds the pins too: a refresh after the move always changed it."""
+    locks = Locks(repo, newest="1.0")
+    replies = {
+        **locks.replies(),
+        ("uv", "run", "pytest"): suite_that_fails_on(repo, 'good = "1.1.0"'),
+    }
+    runner = fake_runner(repo, replies)
+
+    assert upgrade(repo, runner, fake_sources(runner, {"good": "1.1.0"}), TODAY) == 0
+
+    assert versions(repo)["held"]["good"]["skipped"] == "1.1.0"
+    # With the move, and as the tree was: it had run alone already.
+    assert len(runner.called("uv", "run", "pytest")) == 2
+    assert "refresh" not in capsys.readouterr().out
+
+
+def test_a_stop_puts_back_every_file_upgrade_changed(
+    repo: Path, fake_runner, fake_sources, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Ctrl+C, or SIGTERM, after the refresh and one move, during the next."""
+    path = repo / "versions.toml"
+    path.write_text(path.read_text() + f'\n[drawio]\nversion = "32.7.7"\nsha256 = "{"e" * 64}"\n')
+    runner = fake_runner(repo, Locks(repo).replies())
+    sources = fake_sources(runner, {"good": "1.1.0", "jgraph/drawio": "32.7.8"})
+    before = {name: (repo / name).read_text() for name in ("versions.toml", "pyproject.toml")}
+    before["uv.lock"] = (repo / "uv.lock").read_text()
+
+    def stop(name: str, tag: str, asset: str) -> str:
+        assert "below = 1.1" in (repo / "uv.lock").read_text(), "refreshed by now"
+        assert "good==1.1.0" in (repo / "pyproject.toml").read_text(), "moved by now"
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(sources, "release_digest", stop)
+
+    with pytest.raises(KeyboardInterrupt):
+        upgrade(repo, runner, sources, TODAY)
+
+    assert {name: (repo / name).read_text() for name in before} == before
+    assert "upgrade: stopped; every file it changed is put back" in capsys.readouterr().out

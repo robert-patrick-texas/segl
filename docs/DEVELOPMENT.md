@@ -4,22 +4,22 @@ What a development host needs, the checks a change runs, and the dev loop. Produ
 
 ## Host tools
 
-These versions were verified on the development host, Ubuntu 26.04.1 LTS on amd64, on 2026-11-11. Newer releases are fine. The "From" column is the first task that needs the tool.
+These versions were verified on the development host, Ubuntu 26.04.1 LTS on amd64, on 2026-12-06. It has 64 cores and 377 GiB of memory, and other projects share it. Until 2026-12-03, development ran on a host with 4 cores and 10 GB. A time this page gives from that host calls it the earlier 4-core host. Newer releases are fine. The "From" column is the first task that needs the tool.
 
 | Tool | Verified | Used for | From |
 |---|---|---|---|
 | git | 2.53.0 | Version control. Commits are signed off with `git commit -s` (D2-022). | T00 |
-| GitHub CLI (`gh`) | 2.102.0 | CI status, GitHub Releases, and the newest release of each pinned action (`release.py check`). Log in with the `repo` and `workflow` scopes (`gh auth status`). | T01 |
-| uv | 0.13.7 | Python and every Python command (`uv sync`, `uv run`). It installs the pinned CPython, 3.15.2, so the app never uses the system Python. | T01 |
+| GitHub CLI (`gh`) | 2.106.1 | CI status, GitHub Releases, and the newest release of each pinned action (`release.py check`). Log in with the `repo` and `workflow` scopes (`gh auth status`). | T01 |
+| uv | 0.13.13 | Python and every Python command (`uv sync`, `uv run`). It installs the pinned CPython, 3.15.2, so the app never uses the system Python. | T01 |
 | python3 | 3.14.4 (system) | Only `scripts/release.py`, which needs Python 3.11 or newer and the standard library. | T00 |
 | cloc | 2.06 | The line count in release notes (`RELEASING.md`). | T00 |
-| Docker | 29.8.2, rootful and rootless | The dev container, `FROM ubuntu:26.04`. T11 ran it under both. Rootless Podman is allowed too (D2-015) and was not tried. | T01 |
+| Docker | 29.10.1, rootful | The dev container, `FROM ubuntu:26.04`. T11 ran it under rootful and rootless Docker. Rootless Podman is allowed too (D2-015) and was not tried. | T01 |
 | Node.js and npm | 26.14.0 and 11.21.3 | Building and testing `web/`. The version is `web/.node-version`, the newest LTS release (D2-023). npm refuses another major (`engine-strict`), so put this Node first on `PATH` when the host's default is a different one. | T04 |
 | nginx | 1.28.3 | The mount tests, which run it without root on loopback ports with the `deploy/nginx/` files. They need 1.25.1 or newer. The dev container installs its own. | T02 |
 | openssl | 3.5.5 | The mount tests' certificate, and the certificates of the update tests. | T02 |
 | ssh-keygen | OpenSSH 10.2p1 | The update tests sign test releases and check them, as a server does. `release.py publish` signs a release with it. Package `openssh-client`. | D2-035 |
 | diff3 | GNU diffutils 3.12 | The tests of the nginx merge. Every Ubuntu has it. | D2-035 |
-| Docker, again | 29.8.2, rootful | Building the `.deb` and installing it in a container that boots systemd, which needs a privileged container. nfpm, lintian, and `dpkg-deb` are in the build's image, not on the host. | T12 |
+| Docker, again | 29.10.1, rootful | Building the `.deb` and installing it in a container that boots systemd, which needs a privileged container. nfpm, lintian, and `dpkg-deb` are in the build's image, not on the host. | T12 |
 
 Python-side tools come from `uv.lock`, not the host: ruff, ty, pytest, pytest-xdist, and httpx2 (T01). pytest-xdist runs the tests in several processes (checks, below). httpx2 is the transport of the FastAPI test client. Starlette deprecates plain httpx there. `websockets` (T06) is a dependency of segl itself, the WebSocket protocol uvicorn serves `/collab` with (D2-027), and the tests that need a real socket use its client. Web-side tools come from `web/package-lock.json`: Vite, TypeScript, Vitest, Playwright, and Prettier (T04).
 
@@ -56,7 +56,7 @@ Every spec but three runs three times, as the projects `direct` (Python alone), 
 
 The other two are the `restart` project. Each of their tests starts a segl of its own with `uv run segl --config`, on port 18953 and in a new folder under the system's temporary directory (`web/e2e/server.ts`), and removes the folder afterwards. The tests of `web/e2e/durability.spec.ts` kill segl and start it again (T-006, and the restart of T-007), which cannot be done to the server the other tests share: they end it with SIGKILL and start it again over the same folder. `web/e2e/expiry.spec.ts` runs a segl whose passes last 14.4 seconds. It shows the page stopping by itself before its pass ends, with nothing drawn afterwards and no refusal from the server, and a code entered again (T-019). It reads the frames of the page's socket, each with its time.
 
-The tests run one at a time (`workers: 1`). The three projects share the one server, and its slots are shared by design: a room keeps what was drawn on its slot until the server stops, and counts every connection. So a test asserts on what it drew itself, by element id, and never on a slot being empty. `SLOTS` in `web/e2e/pages.ts` says which slot each kind of test may change. Slots 1 and 9 are never drawn on, for the tests about an empty slot. The title test puts `Workspace 4` back when it ends, and slot 4 is where the image tests place their images, each project in a color and at a place of its own. One process runs them all in about ten minutes on the development host.
+The tests run one at a time (`workers: 1`). The three projects share the one server, and its slots are shared by design: a room keeps what was drawn on its slot until the server stops, and counts every connection. So a test asserts on what it drew itself, by element id, and never on a slot being empty. `SLOTS` in `web/e2e/pages.ts` says which slot each kind of test may change. Slots 1 and 9 are never drawn on, for the tests about an empty slot. The title test puts `Workspace 4` back when it ends, and slot 4 is where the image tests place their images, each project in a color and at a place of its own. On the earlier 4-core host, one process ran all 240 tests of 2026-11-13 in about ten minutes.
 
 ### The browser tests in groups
 
@@ -78,7 +78,7 @@ SEGL_TEST_GROUPS=1 python3 scripts/e2e.py   # one group, as `npm run e2e` runs t
 - At most six groups. More gain little: each group starts its own servers.
 - When there is no room for even one group, it waits and looks again every 15 seconds. It says once that it waits. After ten minutes it runs one group anyway.
 
-So the development host, with 4 cores and 10 GB, runs three groups when it is idle, fewer when another job is running, and waits when it is full. A larger machine runs more.
+So the development host, with 64 cores and 377 GiB, runs six groups, the limit. It runs fewer only when other work leaves fewer than about seven cores idle, and waits when it is full. The earlier 4-core host ran three groups when it was idle.
 
 | Setting | What it does |
 |---|---|
@@ -89,7 +89,7 @@ So the development host, with 4 cores and 10 GB, runs three groups when it is id
 
 Each group's lines are printed with its number in front, `[2]`. Its traces of a failure are in `web/test-results/group-2/`. The last line counts all groups together. `--report FILE` writes one Playwright JSON report for all of them, which `scripts/testplan.py` reads. Arguments after `--` go to every group's `playwright test`.
 
-On the development host, idle, three groups ran the 240 tests in 4.2 minutes on 2026-11-13, where one process takes about ten. The three groups had 82, 79, and 79 tests and took 4.2, 3.9, and 4.0 minutes. The groups share four cores, so each runs slower than it would alone: the load average reached 11.8. No test failed and none was retried. `scripts/testplan.py`, which is pytest and then these groups, took 5.5 minutes there, where it took 11.3 before.
+On the development host on 2026-12-06, six groups ran the 393 tests in 3.7 minutes in the dev container, with none failed and none flaky. `SEGL_E2E_CONTAINER=1 python3 scripts/e2e.py` took about 3.8 minutes with the image already built. On the earlier 4-core host, idle, three groups ran the 240 tests in 4.2 minutes on 2026-11-13, where one process took about ten. The three groups had 82, 79, and 79 tests and took 4.2, 3.9, and 4.0 minutes. The groups shared four cores, so each ran slower than it would alone: the load average reached 11.8. No test failed and none was retried. `scripts/testplan.py`, which is pytest and then these groups, took 5.5 minutes there, where it took 11.3 before.
 
 The dev container (`scripts/testplan.py`) and `scripts/release.py` run the browser tests this way. CI runs them in two parts of three groups each.
 
@@ -110,7 +110,7 @@ With the setting, `scripts/e2e.py` builds the dev image from the tree as it is (
 - The container is removed when the run ends, and after a stop.
 - `--report` does not go with the setting: the report would stay inside.
 
-The cost is the image's build, which runs the web checks, the web build, and pytest again (the dev container, below). After a source change that took about two minutes on a 32-core host on 2026-12-03, with the image's earlier layers kept. After a pin moves it takes longer, since the build then fetches the packages and Chromium again. The image stays when the run ends, about 3.4 GB, and the next build starts from its layers.
+The cost is the image's build, which runs the web checks, the web build, and pytest again (the dev container, below). After a pin moves, the build installs the Python packages or the web packages again. It fetches Chromium and its system libraries again only when Playwright or Node moves, and drawio's release only when drawio moves. On the development host on 2026-12-06, a build took 77 seconds after a source change, and 94 to 96 seconds after a change to `versions.toml` or `web/package-lock.json`. The Containerfile before that day took 97 seconds and 134 to 144 seconds. The image stays when the run ends, about 2.8 GB, and the next build starts from its layers. drawio's release is kept in Docker's build cache, not in the image: each drawio version adds about 195 MB there. `docker system df` counts it under the build cache, and `docker builder prune` removes it.
 
 `scripts/suite.py` runs the browser tests through `scripts/e2e.py`, so the setting reaches the whole suite, `--changed`, and `scripts/release.py upgrade` and `cut`. With it the suite fetches no browser for the host. CI does not set it, and neither does the dev container.
 
@@ -168,20 +168,20 @@ The dev container runs the same suite while it builds (below).
 - One worker for each core that is idle at that moment, less one, 8 at most, and no more than the free memory allows at 512 MiB a worker.
 - When the machine is busy with other work and there is no room, it waits. It looks again every 15 seconds, and after ten minutes it goes ahead in one process.
 - A run that names at most three test files, and no folder, stays in one process and does not wait. It is over before workers would have started.
-- A run of named files that hold no more than a quarter of the suite's test functions, as `scripts/suite.py --changed` runs, does not wait either. It takes the workers there is room for now, and one process when there is none. The count is of `def test_` lines, before any parameters: 1,087 in the suite on 2026-11-15. One such run waited 3 minutes 45 seconds for a busy machine, for 14 seconds of tests.
+- A run of named files that hold no more than a quarter of the suite's test functions, as `scripts/suite.py --changed` runs, does not wait either. It takes the workers there is room for now, and one process when there is none. The count is of `def test_` lines, before any parameters: 1,087 in the suite on 2026-11-15. On the earlier 4-core host, one such run waited 3 minutes 45 seconds for a busy machine, for 14 seconds of tests.
 
 ```bash
 uv run pytest                        # the suite, in as many workers as there is room for
 uv run pytest tests/test_health.py   # one file: one process, at once
 uv run pytest -n 0                   # the suite in one process, as before
-SEGL_TEST_GROUPS=2 uv run pytest     # this many workers. Nothing is measured, and nothing waits
+SEGL_TEST_GROUPS=2 uv run pytest     # this many workers, 11 at most. Nothing is measured, and nothing waits
 SEGL_TEST_WAIT=0 uv run pytest       # do not wait for room
 python3 scripts/capacity.py          # what there is room for now
 ```
 
-On the development host, idle, three workers ran the 1,924 tests in about 34 seconds on 2026-11-13, where one process took 79 to 92. With all four cores busy on purpose and `SEGL_TEST_WAIT=20`, a run said `capacity: no room now (4.0 of 4 cores busy ...)`, waited 20 seconds, and ran in one process.
+The development host, with 64 cores, gets 8 workers, the limit, when it is idle. On the development host on 2026-12-06, 8 workers ran the 2,569 tests in 17 seconds, and the run took about 19. On the earlier 4-core host, idle, three workers ran the 1,924 tests in about 34 seconds on 2026-11-13, where one process took 79 to 92. With all four cores busy on purpose and `SEGL_TEST_WAIT=20`, a run there said `capacity: no room now (4.0 of 4 cores busy ...)`, waited 20 seconds, and ran in one process.
 
-Each worker takes the ports for its servers from a range of its own (`free_port` in `tests/harness.py`: 1,000 ports a worker, from 20000). Two workers that asked the system for a free port could be handed the same one. Outside a worker the system picks the port, and `free_port` never hands out one it handed out before in that process: the system can pick the same port twice in a row. A test must not use a fixed port or a fixed path outside its `tmp_path`.
+Each worker takes the ports for its servers from a range of its own (`free_port` in `tests/harness.py`: 1,000 ports a worker, from 20000). Two workers that asked the system for a free port could be handed the same one. Only `gw0` to `gw10` have a range, all below 32768, where the system's own ports start. So pytest runs 11 workers at most, whatever `SEGL_TEST_GROUPS` says. A worker after them asks the system for its ports: a restart after a crash, or `-n 12`, starts one. The range 31000 to 31999 is no worker's: a test of `free_port` takes it. Outside a worker the system picks the port, and `free_port` never hands out one it handed out before in that process: the system can pick the same port twice in a row. A test must not use a fixed port or a fixed path outside its `tmp_path`.
 
 The package build and the install test are one job each. They wait the same way before they start (`python3 scripts/capacity.py --wait`), and go ahead after ten minutes.
 
@@ -219,12 +219,12 @@ python3 scripts/suite.py --changed --base origin/main   # start from this, taken
 `scripts/suite.py` runs CI's checks in three stages. A stage starts when the one before it has ended.
 
 1. `uv sync` and `npm install`, side by side.
-2. The quick checks, side by side: `ruff check`, `ruff format --check`, ty, tsc, Vitest, Prettier, and the web build. Together they take about ten seconds here. Before any browser test, the browser of the pinned Playwright joins them (`playwright install chromium`, under a second when the build is there), unless `PW_WS_ENDPOINT` names a browser running elsewhere or `SEGL_E2E_CONTAINER` runs the browser tests in the dev container.
-3. The long ones: the browser tests, the install test when a change reaches it, and pytest. The longest starts first. The next starts beside it when `scripts/capacity.py` finds room for one more on two looks in a row, five seconds apart, or else when it ends. On the development host, with four cores, the browser tests fill the machine, so pytest waits for them. A larger machine runs both at once.
+2. The quick checks, side by side: `ruff check`, `ruff format --check`, ty, tsc, Vitest, Prettier, and the web build. Together they took about ten seconds on the earlier 4-core host. Before any browser test, the browser of the pinned Playwright joins them (`playwright install chromium`, under a second when the build is there), unless `PW_WS_ENDPOINT` names a browser running elsewhere or `SEGL_E2E_CONTAINER` runs the browser tests in the dev container.
+3. The long ones: the browser tests, the install test when a change reaches it, and pytest. The longest starts first. The next starts beside it when `scripts/capacity.py` finds room for one more on two looks in a row, five seconds apart, or else when it ends. On the earlier 4-core host the browser tests filled the machine, so pytest waited for them. The development host has 64 cores, so the long ones run side by side unless other work fills it.
 
-Each command is named as it starts. Each line it prints starts with its short name, such as `pytest:`. A failure stops the commands beside it, and no later stage starts. Ctrl+C stops every command, and what each started. The install test and the package build stop at once and clean up: their containers and their folders under `/tmp` go. A stop is an interrupt (SIGINT), and a kill 30 seconds later for a command that is still there. A shell script starts a background job (`python3 scripts/suite.py &`) with interrupts ignored, and so every command the suite starts there ignores them too. There the suite follows the interrupt with one SIGTERM after two seconds, which bash and Python both act on, and `scripts/e2e.py` stops its groups on SIGTERM as it does on Ctrl+C. In the foreground no SIGTERM follows: a second signal would cut short the clean-up the first one started. Of two that fail side by side, the one first in the list above is reported.
+Each command is named as it starts. Each line it prints starts with its short name, such as `pytest:`. A failure stops the commands beside it, and no later stage starts. Ctrl+C stops every command, and what each started. The install test and the package build stop at once and clean up: their containers and their folders under `/tmp` go. A stop is an interrupt (SIGINT), and a kill 30 seconds later for a command that is still there. A shell script starts a background job (`python3 scripts/suite.py &`) with interrupts ignored, and so every command the suite starts there ignores them too. There the suite follows the interrupt with one SIGTERM after two seconds, which bash and Python both act on. SIGTERM stops the suite, `scripts/release.py`, and `scripts/e2e.py` as Ctrl+C does: this is how to stop a background job. In the foreground no SIGTERM follows: a second signal would cut short the clean-up the first one started. For the same reason each script takes only the first stop: a second Ctrl+C or SIGTERM during its clean-up changes nothing (`stop_once` in `scripts/release_proc.py`). `scripts/release.py` stops each command it runs in the same way, those that ask on the terminal among them. A short command shares the terminal, so Ctrl+C there has reached it already, and the script waits for it. A SIGINT sent to the script alone, such as an editor's stop button, does not reach such a command: the script then waits for it to end, up to the kill. A clean-up that hangs ends with the kill after 30 seconds. `Ctrl+\` (SIGQUIT) ends a script at once, but leaves its long commands running: each is a session of its own. Of two that fail side by side, the one first in the list above is reported.
 
-A pass is kept in the git folder (`.git/segl-suite-passed`), against the tree as `git add --all` would commit it. That hash comes from an index of its own, which starts from `HEAD` with no stat data, so git hashes every file again: about a tenth of a second here. A pass of `--changed` is kept too, and says so, so the next `--changed` starts from it. A file that changed while the suite ran keeps no pass.
+A pass is kept in the git folder (`.git/segl-suite-passed`), against the tree as `git add --all` would commit it. That hash comes from an index of its own, which starts from `HEAD` with no stat data, so git hashes every file again: about a tenth of a second on the earlier 4-core host. A pass of `--changed` is kept too, and says so, so the next `--changed` starts from it. The pass may take in the lock file that `uv sync` or `npm install` writes when that file is behind its pins. A change to any other file after the suite chose its commands keeps no pass.
 
 `--changed` starts from a tree known to be good: the one the suite last passed on here, whole or for what changed, or a commit that CI passed on, of its newest 20 (`gh run list`). It takes the one with the fewest changed files. Without `gh`, or offline, only the kept pass counts. With neither, it runs the whole suite. For each file that differs, it adds what covers it:
 
@@ -253,20 +253,20 @@ The plan lists each file with what covers it, and says which files nothing cover
 
 ## The dev container
 
-The dev container is Ubuntu 26.04 with uv, Node, nginx, and Chromium (`deploy/Containerfile`). It needs Docker from the host and nothing else. From the repository root:
+The dev container is Ubuntu 26.04 with uv, Node, nginx, and Chromium (`deploy/Containerfile`). It needs Docker from the host, with BuildKit, the builder Docker uses since version 23, and nothing else. The old builder (`DOCKER_BUILDKIT=0`) cannot build it: the last step mounts a build cache. From the repository root:
 
 ```bash
 docker build -f deploy/Containerfile -t segl-dev .   # the web checks, the web build, and pytest
 docker run --rm --init segl-dev                      # the test plan's rows, one line each
 ```
 
-The build stops at the first check that fails. The run is `scripts/testplan.py` (next section): pytest again, then the browser tests in groups (above). It took about ten minutes when the browser tests ran in one process. It exits 0 when every row passed. `--init` gives the container a first process that cleans up after the processes the tests end.
+The build stops at the first check that fails. The run is `scripts/testplan.py` (next section): pytest again, then the browser tests in groups (above). It took about ten minutes when the browser tests ran in one process. On the development host on 2026-12-06 it printed `All 29 rows passed.` after 284 seconds. It exits 0 when every row passed. `--init` gives the container a first process that cleans up after the processes the tests end.
 
 Chromium runs in the Ubuntu 26.04 image itself. Playwright lists that Ubuntu, `playwright install-deps chromium` installs the libraries, and Playwright starts Chromium with `--no-sandbox` and `--disable-dev-shm-usage`, so `docker run` needs no extra flag. The Playwright image and `PW_WS_ENDPOINT` are for a host without the libraries, not for the container.
 
 The tests run as the image's `ubuntu` account, on uv's Python. The image has no system Python for them to fall back on, and `UV_PYTHON_PREFERENCE=only-managed` would refuse one.
 
-Rootless Docker takes the same two commands. T11 ran both under rootful Docker 29.8.2 and under rootless Docker 29.8.2. The rootless daemon was started by hand with `dockerd-rootless.sh`, on rootlesskit's own network driver. Podman reads the same file and was not tried: the development host has none.
+Rootless Docker takes the same two commands. T11 ran both under rootful Docker 29.8.2 and under rootless Docker 29.8.2, before the build cache was added (2026-12-06), which rootless Docker has not built since. The rootless daemon was started by hand with `dockerd-rootless.sh`, on rootlesskit's own network driver. Podman reads the same file and was not tried: the development host has none.
 
 ## The test plan as one command
 
@@ -310,7 +310,7 @@ deploy/debian/package-test.sh     # builds one of its own, installs it, and upda
 deploy/debian/package-test.sh dist/segl_<version>_amd64.deb   # installs one already built
 ```
 
-`build-deb.sh` builds the package in a clean `ubuntu:26.04` container, from the two lockfiles (`DEPLOY.md`, the package). It hands the container every tracked file and every untracked file git does not ignore, so work in progress builds too. The files in the package carry the last commit's time. The build ends with lintian, and a lintian error fails it. On the development host a build took 47 seconds, and 50 without the download caches (`SEGL_UV_CACHE=` and `SEGL_NPM_CACHE=`), once the builder image existed. Building that image the first time took 69 seconds. Three builds of one tree gave the same file, byte for byte.
+`build-deb.sh` builds the package in a clean `ubuntu:26.04` container, from the two lockfiles (`DEPLOY.md`, the package). It hands the container every tracked file and every untracked file git does not ignore, so work in progress builds too. The files in the package carry the last commit's time. The build ends with lintian, and a lintian error fails it. On the earlier 4-core host a build took 47 seconds, and 50 without the download caches (`SEGL_UV_CACHE=` and `SEGL_NPM_CACHE=`), once the builder image existed. Building that image the first time took 69 seconds. Three builds of one tree gave the same file, byte for byte.
 
 `package-test.sh` is T-017. Given no package, it builds one in a folder of its own, which goes when the test ends, and leaves `dist/` alone: `dist/` holds what was built there on purpose, such as a release's package, and a test of the same version would put its own in that place. To keep the package, build it into `dist/` first and give the test its path. It boots an `ubuntu:26.04` container with systemd as PID 1 (`deploy/debian/Containerfile.systemd`), with nginx, Ubuntu's `ssl-cert`, and curl, and no Python. The container's host name is `dev.example.com`, the name in `site-board.example.conf`, so the snakeoil certificate Ubuntu makes there is for that name. Then `deploy/debian/systemd-test.sh` runs in it and prints one `PASS` or `FAIL` line for each check:
 
@@ -331,7 +331,7 @@ The same run is T-021, the update. `segl update` needs releases to install, so `
 - The timer is not enabled. Turned on, its next run is from 21:00 to 03:00. A run leaves out 9.0.4, which failed, and the next run installs 9.0.5 through `update_proxy`.
 - With the stand-in stopped, `--from` installs 9.0.2 from its folder.
 
-The whole run took 191 seconds on the development host on 2026-11-13, twice: about a minute for the build and the test releases, and 130 seconds in the container. It took 334 seconds before three changes: the image the test boots is built while the package builds, the test releases are packed with fast compression and side by side, and `segl update` no longer waits for systemd's start limit on a release that keeps stopping. The test prints how long each section took, in brackets after it. The longest is the release that does not start, 29 seconds.
+On the development host on 2026-12-06, the whole run passed all 234 checks in 171 seconds, the package's build included. On the earlier 4-core host on 2026-11-13 it took 191 seconds, twice: about a minute for the build and the test releases, and 130 seconds in the container. It took 334 seconds there before three changes: the image the test boots is built while the package builds, the test releases are packed with fast compression and side by side, and `segl update` no longer waits for systemd's start limit on a release that keeps stopping. The test prints how long each section took, in brackets after it. The longest is the release that does not start, 29 seconds.
 
 The test releases also carry the apt upgrade by hand: 9.0.1 over the package under test. Set `SEGL_KEEP_CONTAINER=1` to leave the container running afterwards and look around in it. The host needs `ssh-keygen` and `openssl` for the keys and the certificates.
 
@@ -346,7 +346,7 @@ deploy/debian/real-update-test.sh v0.1.0 dist   # v0.1.0 from GitHub, then this 
 deploy/debian/real-update-test.sh v0.1.0        # v0.1.0 from GitHub, then this version from GitHub
 ```
 
-It downloads the earlier release's three files from GitHub and checks them against `deploy/release-signers`, then boots the image the install test boots, with `deploy/` and a folder of its own mounted read-only, and runs `deploy/debian/real-update.sh` in it. That installs the earlier release with apt, sets up nginx as that release's `deploy/OPERATOR.md` says, edits a setting and an nginx file as a site would, and draws on a board with the earlier release's own `socket_check.py`. Then it runs the earlier release's `segl update`, and checks the version, the unit, nginx, both boards, and that every line of the site's files is still there in order. From GitHub it also runs `--check` before and after, and the nightly timer. `publish` runs both (`RELEASING.md`). Without a signed `dist/` the first form fails at the signature: the earlier release trusts only the release key. On the development host on 2026-11-16, v0.1.0 to 0.2.0 took 35 seconds from the signed files, 39 checks, and 39 seconds from GitHub, 45 checks. `SEGL_KEEP_CONTAINER=1` leaves the container running.
+It downloads the earlier release's three files from GitHub and checks them against `deploy/release-signers`, then boots the image the install test boots, with `deploy/` and a folder of its own mounted read-only, and runs `deploy/debian/real-update.sh` in it. That installs the earlier release with apt, sets up nginx as that release's `deploy/OPERATOR.md` says, edits a setting and an nginx file as a site would, and draws on a board with the earlier release's own `socket_check.py`. Then it runs the earlier release's `segl update`, and checks the version, the unit, nginx, both boards, and that every line of the site's files is still there in order. From GitHub it also runs `--check` before and after, and the nightly timer. `publish` runs both (`RELEASING.md`). Without a signed `dist/` the first form fails at the signature: the earlier release trusts only the release key. On the earlier 4-core host on 2026-11-16, v0.1.0 to 0.2.0 took 35 seconds from the signed files, 39 checks, and 39 seconds from GitHub, 45 checks. `SEGL_KEEP_CONTAINER=1` leaves the container running.
 
 `tests/test_package.py` reads the same files without building anything: the units, the nfpm spec, the maintainer scripts, the copyright file, and the operator notes. The update's own logic has pytest tests that need no container (`tests/test_update_*.py`): the merge of settings, the merge of nginx files with the real `diff3`, the signature check with the real `ssh-keygen`, the HTTPS client against a local server and a local proxy, and the update's order with apt, systemctl, and nginx played by a stand-in. It also runs `web/scripts/collect-licenses.ts` against the real web build, when there is one, so a bundled package or a font without a license text fails pytest.
 

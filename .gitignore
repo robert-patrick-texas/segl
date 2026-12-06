@@ -26,8 +26,9 @@ segl.toml
 # Documentation site built by scripts/build_docs.py.
 _site/
 
-# Local notes and status files a developer keeps beside the tree; never committed
+# Local notes, status files, and Claude Code files a developer keeps beside
+# the tree; never committed. tests/test_ignore_files.py holds this list.
 /STATUS.md
 /CLAUDE.local.md
 /local-notes/
-.claude/settings.local.json
+/.claude/

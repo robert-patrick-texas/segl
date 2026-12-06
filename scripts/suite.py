@@ -57,7 +57,7 @@ from pathlib import Path, PurePosixPath
 
 import capacity
 import e2e
-from release_proc import CommandError, Runner
+from release_proc import CommandError, Runner, stop_once
 from release_progress import PACKAGE_STAGES, SUITE_STAGES, Progress, say
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +75,11 @@ WEB_TESTS: tuple[str, ...] = ("npm", "--prefix", "web", "test")
 WEB_FORMAT: tuple[str, ...] = ("npm", "--prefix", "web", "run", "format:check")
 WEB_BUILD: tuple[str, ...] = ("npm", "--prefix", "web", "run", "build")
 WEB_CHECKS: tuple[tuple[str, ...], ...] = (WEB_TYPES, WEB_TESTS, WEB_FORMAT, WEB_BUILD)
+# The lock file each sync writes when it is behind its pins.
+SYNC_WRITES: dict[tuple[str, ...], str] = {
+    PYTHON_SYNC: "uv.lock",
+    WEB_SYNC: "web/package-lock.json",
+}
 # The browser tests, in as many groups at once as the machine has room for.
 WEB_E2E: tuple[str, ...] = (sys.executable, "scripts/e2e.py")
 # The browser of the pinned Playwright, fetched into the user's cache before
@@ -897,18 +902,39 @@ def _commands(needs: _Needs, graph: Graph, web: bool) -> list[tuple[str, ...]]:
 # --- Running ----------------------------------------------------------------
 
 
+def run_kept(
+    runner: Runner, root: Path, commands: Sequence[Sequence[str]], how: str, planned: str | None
+) -> str | None:
+    """Run commands by stage, and keep the tree when they pass. Return what failed.
+
+    ``planned`` is the tree the commands were chosen for. `uv sync` and `npm
+    install` write a lock file that is behind its pins, as after a pin moved,
+    and the pass is kept for the tree they leave. A change to any other file
+    after ``planned`` was taken keeps no pass: the plan and the sync did not
+    see it.
+    """
+    sync = [argv for argv in commands if step_of(argv).stage == SYNC]
+    failure = run(runner, sync)
+    tree = work_tree(root)
+    if failure is None:
+        failure = run(runner, [argv for argv in commands if step_of(argv).stage != SYNC])
+    if failure is not None or planned is None or tree is None:
+        return failure
+    written = {SYNC_WRITES[tuple(argv)] for argv in sync if tuple(argv) in SYNC_WRITES}
+    since = changed_files(root, planned, tree)
+    # A file changed while the suite ran: the pass is not that tree's.
+    if since is not None and set(since) <= written and work_tree(root) == tree:
+        record_pass(root, tree, how)
+    return failure
+
+
 def run_whole(runner: Runner, root: Path, extra: Sequence[Sequence[str]] = ()) -> str | None:
     """Run the whole suite, and keep the tree when it passes. Return what failed.
 
     ``extra`` commands run with it, by stage: `upgrade` adds the install test
     when a move changed a container file, since the suite builds no image.
     """
-    tree = work_tree(root)
-    failure = run(runner, (*whole_suite(root), *extra))
-    # A file changed while the suite ran: the pass is not that tree's.
-    if failure is None and tree is not None and work_tree(root) == tree:
-        record_pass(root, tree)
-    return failure
+    return run_kept(runner, root, (*whole_suite(root), *extra), WHOLE, work_tree(root))
 
 
 def run_changed(
@@ -946,12 +972,11 @@ def run_changed(
         for argv in chosen.commands:
             say(f"  would run: {' '.join(argv)}")
         return None
-    failure = run(runner, chosen.commands)
     # The tree is as good as the one before it, for the next run here. CI
-    # still runs everything on the push.
-    if failure is None and tree is not None and work_tree(root) == tree:
-        record_pass(root, tree, CHANGES)
-    return failure
+    # still runs everything on the push. A lock file that `uv sync` or `npm
+    # install` writes is covered: they run only for a change to their
+    # environment, which runs all of its checks.
+    return run_kept(runner, root, chosen.commands, CHANGES, tree)
 
 
 def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
@@ -966,10 +991,13 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
     if (args.base or args.plan) and not args.changed:
         parser.error("--base and --plan go with --changed")
     runner = Runner(root)
-    if args.changed:
-        failure = run_changed(runner, root, base=args.base, dry_run=args.plan)
-    else:
-        failure = run_whole(runner, root)
+    # SIGTERM stops the commands as Ctrl+C does, and a second signal cannot
+    # cut that stop short.
+    with stop_once():
+        if args.changed:
+            failure = run_changed(runner, root, base=args.base, dry_run=args.plan)
+        else:
+            failure = run_whole(runner, root)
     if failure is not None:
         say(f"suite: failed ({failure})")
         return 1

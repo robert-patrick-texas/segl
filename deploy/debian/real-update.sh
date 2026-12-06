@@ -16,7 +16,7 @@
 #                  take this version from GitHub
 #   SEGL_REPO      the GitHub repository, as in owner/segl
 set -uo pipefail
-# shellcheck source=deploy/debian/testlib.sh
+# shellcheck source=deploy/debian/testlib.sh disable=SC1091
 . /deploy/debian/testlib.sh
 : "${SEGL_PREVIOUS:?}" "${SEGL_VERSION:?}" "${SEGL_REPO:?}"
 SEGL_FROM=${SEGL_FROM:-}
