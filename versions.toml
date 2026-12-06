@@ -61,8 +61,8 @@ vitest = "5.1.2"
 # release (jgraph/drawio). The web build fetches the release's draw.war,
 # checks it by this SHA-256, and unpacks its web files (web/scripts/drawio.ts).
 [drawio]
-version = "32.8.0"
-sha256 = "73b4aae131c22a48b4abb2dac4888740275d36eb238d349b5b496d87379e928a"
+version = "32.8.2"
+sha256 = "371035a600894ef033b1f7b0e673e067718f70d29983e3e3b223fbeeaee295f2"
 
 # Filled by scripts/release.py when a newer release fails tests.
 # Example:
