@@ -24,7 +24,7 @@
  * frame last reported (T18): the area of the diagram it shows.
  */
 import { expect, type FrameLocator, type Locator, type Page } from '@playwright/test';
-import { expectLive, SLOTS } from './pages.ts';
+import { expectLive, SLOTS, type SocketTap } from './pages.ts';
 
 /** drawio's frame. */
 export function drawio(page: Page): FrameLocator {
@@ -161,6 +161,27 @@ export async function diagramCounts(page: Page): Promise<{ mismatches: number; r
 		mismatches: number;
 		reloads: number;
 	};
+}
+
+/**
+ * The types of the messages a page sent on its socket from the `from`th on,
+ * once every one of them has reached the test. The pointer moves over the
+ * frame as a mark: its cursor goes after all the page sent before, and is
+ * left out. Then the pointer leaves the frame, for the bar. Moving the
+ * pointer ends no follow.
+ */
+export async function sentSince(page: Page, tap: SocketTap, from: number): Promise<string[]> {
+	const mark = tap.sent.length;
+	const { x, y } = await overDiagram(page);
+	await page.mouse.move(x + 9, y + 7);
+	let end = -1;
+	await expect
+		.poll(() => (end = tap.sent.findIndex((m, i) => i >= mark && m.type === 'presence')), {
+			message: 'the cursor sent as a mark'
+		})
+		.toBeGreaterThanOrEqual(0);
+	await page.mouse.move(1, 1);
+	return tap.sent.slice(from, end).map((message) => message.type);
 }
 
 /** Load the whole diagram again, as after a drift (T19). It waits for a press and a label. */
@@ -308,6 +329,12 @@ export async function turnTo(page: Page, index: number): Promise<string> {
 	}
 	await expect.poll(async () => (await area(page)).page).toBe(ids[index]);
 	return ids[index]!;
+}
+
+/** The leader turns to the diagram's page at this index, and the follower turns with them. */
+export async function turnBoth(leader: Page, follower: Page, index: number): Promise<void> {
+	const id = await turnTo(leader, index);
+	await expect.poll(async () => (await area(follower)).page).toBe(id);
 }
 
 /** The id of the page drawio's tabs mark as shown, read from the frame itself. */

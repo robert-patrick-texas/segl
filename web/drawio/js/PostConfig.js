@@ -26,7 +26,8 @@
  * follow mode and cursors (T18), where the person looks and points, and the
  * others' cursors. For T19 it also tells the page when a press starts and
  * ends, and what this browser selects; it outlines the others' selections,
- * and it keeps the page, the view, and the selection across a load.
+ * and it keeps the page, the view, and the selection across a load. Since
+ * T21 an autosave that comes from a turn to a page says so.
  */
 // null'ing of global vars need to be after init.js
 window.ICONSEARCH_PATH = null;
@@ -52,13 +53,32 @@ window.ICON_SERVICE_PATH = null;
 // drawio names the page only by its place in the list. The page keeps a
 // person's view and page when it loads the whole diagram again to put a
 // drifted copy right.
+//
+// An autosave that drawio sends while it turns to a page says so: `turn`.
+// A turn changes no shape, but drawio writes the shown page's settings from
+// this frame's view, `dx` and `dy` among them, which differ from frame to
+// frame. A page that a patch changed is written again, without them, when
+// it is left. So a turn can change the diagram's text, and drawio then sends
+// it with no patch. The page sends nothing for that (D2-041). A turn also
+// closes a label still open: that autosave has a patch, and goes.
 (function () {
+	var turning = 0;
+	var selectPage = EditorUi.prototype.selectPage;
+	EditorUi.prototype.selectPage = function () {
+		turning += 1;
+		try {
+			return selectPage.apply(this, arguments);
+		} finally {
+			turning -= 1;
+		}
+	};
 	var createLoadMessage = EditorUi.prototype.createLoadMessage;
 	EditorUi.prototype.createLoadMessage = function () {
 		var message = createLoadMessage.apply(this, arguments);
 		var container = this.editor.graph.container;
 		message.scroll = { left: container.scrollLeft, top: container.scrollTop };
 		message.pageId = this.currentPage != null ? this.currentPage.getId() : null;
+		if (turning > 0) message.turn = true;
 		return message;
 	};
 })();
@@ -150,6 +170,12 @@ window.ICON_SERVICE_PATH = null;
 		place();
 	}
 
+	// drawio moves the view once more after it says the page changed: back
+	// on a page it showed at another frame size, it fits the page's view to
+	// the frame and says nothing, and the scroll often stays. So the view of
+	// a turn is told once the turn is done.
+	var viewChangedSoon = soon(viewChanged);
+
 	function looked() {
 		wanted = null;
 		tell({ event: 'looked' });
@@ -169,9 +195,8 @@ window.ICON_SERVICE_PATH = null;
 		if (typeof view.page === 'string' && view.page !== pageId()) {
 			var page = ui.getPageById(view.page);
 			if (page == null) return;
-			// Quiet: no undo step. drawio's autosave sends no patch for a page
-			// change, but the first turn to a page after a load sends the whole
-			// diagram once: drawio then writes the page's settings into it.
+			// Quiet: no undo step. The page sends nothing for the turn's
+			// autosave when it has no patch (see createLoadMessage).
 			ui.selectPage(page, true);
 		}
 		var container = graph.container;
@@ -416,9 +441,8 @@ window.ICON_SERVICE_PATH = null;
 	// load's scale and scroll. Turn here, quietly, to the page of the view
 	// kept, or of the view this browser follows: the turn is part of the
 	// load, so it sends no autosave, and drawio then sets the scale and the
-	// point on that page. A turn after the load would send one: drawio
-	// writes a page's settings into the diagram the first time it shows it.
-	// A page another browser deleted leaves this one on the first page.
+	// point on that page. A page another browser deleted leaves this one on
+	// the first page.
 	function turnBack() {
 		var target = null;
 		if (wanted != null && typeof wanted.page === 'string') target = wanted.page;
@@ -512,7 +536,7 @@ window.ICON_SERVICE_PATH = null;
 		graph.view.addListener(mxEvent.SCALE, viewChanged);
 		graph.view.addListener(mxEvent.TRANSLATE, viewChanged);
 		graph.view.addListener(mxEvent.SCALE_AND_TRANSLATE, viewChanged);
-		ui.editor.addListener('pageSelected', viewChanged);
+		ui.editor.addListener('pageSelected', viewChangedSoon);
 		ui.editor.addListener('pageSelected', tellSelection);
 		ui.editor.addListener('pageSelected', drawOutlinesSoon);
 		graph.getSelectionModel().addListener(mxEvent.CHANGE, tellSelection);

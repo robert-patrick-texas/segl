@@ -17,8 +17,10 @@
  * One browser selects two shapes. The other's editor holds them as that
  * person's `selectedElementIds` (`window.SEGL_CANVAS.peers()`), and draws
  * their outline: dashed, in the color the editor gives that person's
- * connection id, the cursor's. segl sets no color. A viewer is in
- * `access.spec.ts`, and slot 9's selections in `diagram.spec.ts`.
+ * connection id, the cursor's. segl sets no color. With three browsers
+ * (T21), each outlines the two others' selections, in two colors. A viewer
+ * is in `access.spec.ts`. Slot 9's selections are in `diagram.spec.ts`, and
+ * with three people in `selection-diagram.spec.ts`.
  *
  * The outline is pixels on the editor's interactive canvas, which holds the
  * selections and the cursors but not the shapes: the static canvas has those.
@@ -39,6 +41,7 @@ import {
 	type Rgb,
 	type SocketTap
 } from './pages.ts';
+import { arrive, editorColor, type Person } from './selection-people.ts';
 
 const SLOT = SLOTS.drawing;
 const PROJECTS = ['direct', 'root', 'board'];
@@ -144,36 +147,6 @@ function layout(at: { x: number; y: number }) {
 		] as const,
 		empty: { x: at.x + 140, y: at.y + 250 }
 	};
-}
-
-/**
- * The color the pinned editor gives a collaborator, for its cursor and its
- * selection: a hue from its id, `hsl(hue, 100%, 83%)` (`getClientColor` in
- * the editor's `clients.ts`). segl's collaborator id is the connection id.
- */
-function editorColor(id: string): Rgb {
-	let hash = 0;
-	for (let index = 0; index < id.length; index += 1) {
-		hash = (hash << 5) - hash + id.charCodeAt(index);
-	}
-	const hue = (Math.abs(hash) % 37) * 10;
-	const lightness = 0.83;
-	const chroma = 1 - Math.abs(2 * lightness - 1);
-	const second = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
-	// The hue runs to 360, which is 0 again.
-	const sector = Math.floor((hue % 360) / 60);
-	const [red, green, blue] = (
-		[
-			[chroma, second, 0],
-			[second, chroma, 0],
-			[0, chroma, second],
-			[0, second, chroma],
-			[second, 0, chroma],
-			[chroma, 0, second]
-		] as const
-	)[sector]!;
-	const channel = (part: number) => Math.round((part + lightness - chroma / 2) * 255);
-	return [channel(red), channel(green), channel(blue)];
 }
 
 /** What a page's interactive canvas paints around one element. */
@@ -351,4 +324,83 @@ test('a browser that comes later sees a selection already made, again after a re
 	await page.close();
 	await expect.poll(() => selectedBy(other, again)).toBeNull();
 	await expectOutlined(other, [first, second], editorColor(again), 'nothing');
+});
+
+test('three browsers: each outlines the two others’ selections in their colors, a later one sees each, and a change or a departure changes only that one', async ({
+	person
+}) => {
+	// T-031, with three people (T21).
+	const at = region(2);
+	const middle = { x: at.x + 340, y: at.y + 25 };
+	const open = async (page: Page) => {
+		await joinSlot(page, SLOT);
+		await lookAt(page, middle.x, middle.y);
+	};
+	const ada = await arrive(person, 'Ada', open, []);
+	// Four shapes in a row, with 120 between each two.
+	const shapes: Element[] = [];
+	for (let n = 0; n < 4; n += 1) shapes.push(await drawAt(ada.page, at.x + n * 200, at.y));
+	const [first, second, third, fourth] = shapes as [Element, Element, Element, Element];
+	const bea = await arrive(person, 'Bea', open, [ada]);
+	// Each person selects one shape, by a box round it alone, and then puts
+	// the pointer below the shapes, at a place of their own: a cursor is
+	// drawn in the same color as a selection.
+	const select = async (who: Person, shape: Element, place: number) => {
+		await selectBox(
+			who.page,
+			{ x: shape.x - 40, y: shape.y - 40 },
+			{ x: shape.x + 120, y: shape.y + 90 }
+		);
+		await pointAt(who.page, at.x + place * 300, at.y + 250);
+	};
+	/** Wait until a page holds a person's selection as this shape, and outlines it in their color. */
+	const expectSees = async (viewer: Person, who: Person, shape: Element) => {
+		await expect.poll(() => selectedBy(viewer.page, who.id)).toEqual([shape.id]);
+		await expectOutlined(viewer.page, [shape], who.color, 'dashed, in their color');
+	};
+	await select(ada, first, 0);
+	await select(bea, second, 1);
+	// The server has both before the third browser comes.
+	await expectSees(bea, ada, first);
+	await expectSees(ada, bea, second);
+
+	// A browser that comes later sees each selection already made, in two colors.
+	const cy = await arrive(person, 'Cy', open, [ada, bea]);
+	await expectSees(cy, ada, first);
+	await expectSees(cy, bea, second);
+
+	// With the third's selection too, each outlines the two others', and not its own.
+	await select(cy, third, 2);
+	const selected = new Map([
+		[ada, first],
+		[bea, second],
+		[cy, third]
+	]);
+	for (const [viewer, own] of selected) {
+		for (const [who, shape] of selected) {
+			if (who !== viewer) await expectSees(viewer, who, shape);
+		}
+		// Its own is not among the others', and has no outline in its own color.
+		expect(await selectedBy(viewer.page, viewer.id), `${viewer.name}'s own`).toBeNull();
+		const paint = await paintRound(viewer.page, own, viewer.color);
+		expect(paint.inColor, `${viewer.name}'s own color`).toBe(0);
+	}
+
+	// Bea selects another shape: her outline moves to it, and the others' stay.
+	await select(bea, fourth, 1);
+	for (const viewer of [ada, cy]) {
+		await expectSees(viewer, bea, fourth);
+		await expectOutlined(viewer.page, [second], bea.color, 'nothing');
+	}
+	await expectSees(ada, cy, third);
+	await expectSees(cy, ada, first);
+
+	// Bea leaves: her outline goes, and the others' stay.
+	await bea.page.close();
+	for (const viewer of [ada, cy]) {
+		await expect.poll(() => selectedBy(viewer.page, bea.id)).toBeNull();
+		await expectOutlined(viewer.page, [fourth], bea.color, 'nothing');
+	}
+	await expectSees(ada, cy, third);
+	await expectSees(cy, ada, first);
 });

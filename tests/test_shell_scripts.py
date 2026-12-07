@@ -20,33 +20,32 @@ import sys
 from pathlib import Path
 
 import pytest
+import suite
 
 ROOT = Path(__file__).resolve().parents[1]
-# Where the shell scripts are. The dev container's image has no .git, so the
-# folders are walked, not listed by git.
-FOLDERS = ("deploy", "scripts", "tests", "tools")
-SKIP_DIRS = {"__pycache__", "node_modules"}
 # A first line that runs the file with sh, bash, or dash, from any folder or through env.
 SHEBANG = re.compile(rb"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*)?(?:ba|da)?sh(?:\s|$)")
 # The pinned shellcheck, beside this environment's Python (shellcheck-py).
 SHELLCHECK = Path(sys.executable).parent / "shellcheck"
 
 
-def shell_scripts() -> list[Path]:
-    """Return every shell script under ``FOLDERS``: `.sh`, `.bash`, or a shell's `#!`."""
+def shell_scripts(root: Path) -> list[Path]:
+    """Return every shell script git tracks or would add: `.sh`, `.bash`, or a shell's `#!`.
+
+    The dev container's image has no .git: there git lists the files a new
+    repository would add (`suite.tracked_files`).
+    """
     found = []
-    for folder in FOLDERS:
-        for path in sorted((ROOT / folder).rglob("*")):
-            if not path.is_file() or SKIP_DIRS & set(path.relative_to(ROOT).parts):
-                continue
-            with path.open("rb") as file:
-                first = file.readline(100)
-            if path.suffix in (".sh", ".bash") or SHEBANG.match(first):
-                found.append(path)
+    for name in suite.tracked_files(root):
+        path = root / name
+        with path.open("rb") as file:
+            first = file.readline(100)
+        if path.suffix in (".sh", ".bash") or SHEBANG.match(first):
+            found.append(path)
     return found
 
 
-SCRIPTS = shell_scripts()
+SCRIPTS = shell_scripts(ROOT)
 
 
 @pytest.mark.parametrize(
@@ -75,6 +74,31 @@ def test_the_shell_scripts_are_found() -> None:
     assert {"deploy/debian/testlib.sh", "deploy/debian/postinst"} <= names
     assert "deploy/debian/package-test.sh" in names
     assert not any(name.endswith(".py") for name in names)
+
+
+@pytest.mark.parametrize("git", [True, False], ids=["git", "no-git"])
+def test_a_script_in_any_folder_is_found_and_what_gitignore_keeps_out_is_not(
+    tmp_path: Path, git_env: None, git: bool
+) -> None:
+    files = {
+        "new-folder/run.sh": "echo run\n",
+        "new-folder/deeper/tool": "#!/bin/sh\necho tool\n",
+        "setup.bash": "echo setup\n",
+        "notes.txt": "#!/usr/bin/env python3\n",
+        "node_modules/a/install.sh": "echo a\n",
+        "web/node_modules/b/install.sh": "echo b\n",
+        "build/out.sh": "echo out\n",
+        ".gitignore": "node_modules/\n/build/\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    if git:
+        subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+
+    found = {path.relative_to(tmp_path).as_posix() for path in shell_scripts(tmp_path)}
+
+    assert found == {"new-folder/run.sh", "new-folder/deeper/tool", "setup.bash"}
 
 
 @pytest.mark.parametrize(

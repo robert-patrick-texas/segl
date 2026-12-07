@@ -488,7 +488,9 @@ WEB_ENV = ("web/package.json", "web/package-lock.json", "web/.node-version")
 EVERY_CHANGE = ("tests/test_license_headers.py", "tests/test_shell_scripts.py")
 # Started as a process (`python -m segl`), which an import does not show.
 _RUNS_SEGL = re.compile(r"""["']-m["'],\s*["']segl["']|-m segl\b""")
-_FILE_NAME = re.compile(r"^[\w.-]+\.\w+$")
+# A file's name: one with a dot inside, `versions.toml`, or one that starts
+# with a dot, `.dockerignore`.
+_FILE_NAME = re.compile(r"^(?:[\w.-]+\.\w+|\.\w[\w.-]*)$")
 # Standing for every file the web build writes: what reads the build.
 BUILD_OUTPUT = "web/dist/index.html"
 # What the browser tests run: segl and the nginx files. `segl update` is not
@@ -653,15 +655,36 @@ def read_module(text: str, into: Module | None = None) -> Module:
 
 
 def tracked_files(root: Path) -> list[str]:
-    """Return the files git tracks or would add, as paths from ``root``."""
+    """Return the files git tracks or would add, as paths from ``root``.
+
+    The dev container's image has no .git. There git lists the files it
+    would add to a new repository (`_new_repository_files`).
+    """
     listed = _git(root, "ls-files", "--cached", "--others", "--exclude-standard")
-    if listed is not None:
-        return sorted(name for name in listed.splitlines() if (root / name).is_file())
-    return sorted(
-        path.relative_to(root).as_posix()
-        for path in root.rglob("*")
-        if path.is_file() and not {".git", "node_modules", ".venv"} & set(path.parts)
-    )
+    if listed is None:
+        listed = _new_repository_files(root)
+    return sorted(name for name in listed.splitlines() if (root / name).is_file())
+
+
+def _new_repository_files(root: Path) -> str:
+    """Return the files a new repository at ``root`` would add, one to a line.
+
+    git reads each .gitignore and leaves .git out, as in a checkout. It lists
+    files only for a repository, so an empty one in a temporary folder serves.
+    Empty when git is missing.
+    """
+    with tempfile.TemporaryDirectory(prefix="segl-suite-") as folder:
+        if _git(Path(folder), "init", "--quiet") is None:
+            return ""
+        listed = _git(
+            root,
+            f"--git-dir={folder}/.git",
+            "--work-tree=.",
+            "ls-files",
+            "--others",
+            "--exclude-per-directory=.gitignore",
+        )
+    return listed or ""
 
 
 class Graph:
@@ -999,8 +1022,8 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
     if (args.base or args.plan) and not args.changed:
         parser.error("--base and --plan go with --changed")
     runner = Runner(root)
-    # SIGTERM stops the commands as Ctrl+C does, and a second signal cannot
-    # cut that stop short.
+    # SIGTERM stops the commands as Ctrl+C does, and the script ignores a
+    # second signal while it stops them.
     with stop_once():
         if args.changed:
             failure = run_changed(runner, root, base=args.base, dry_run=args.plan)

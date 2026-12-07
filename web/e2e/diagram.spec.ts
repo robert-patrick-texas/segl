@@ -17,7 +17,9 @@
  * T-027 to T-029 (T19): a whole-diagram load that keeps the page and waits
  * for a press, History and restore, and the others' selections. T-032 (T20):
  * the pen the server frees from an idle holder. And T-024 again since T20:
- * a read-only frame's toolbar inserts nothing.
+ * a read-only frame's toolbar inserts nothing. T-027 again since T21: a turn
+ * to a page sends nothing but a label it closes, and the label editor's
+ * report after drawio's own startEditing.
  *
  * Every test draws its own rectangles and counts them, or finds them by id,
  * since the three projects share one server and the room keeps what was
@@ -64,9 +66,11 @@ import {
 	repair,
 	scaleOf,
 	selectionOf,
+	sentSince,
 	settled,
 	shapes,
 	shownPage,
+	turnBoth,
 	turnTo,
 	vertexCount,
 	vertices,
@@ -358,6 +362,144 @@ test('a shape drawn just as a load comes still takes its label', async ({ page }
 	await repair(page);
 	await expectLoads(page, reloads + 2);
 	expect((await cellOf(page, cell))?.label).toBe('Core');
+});
+
+/** What a test reaches of drawio's graph in the frame: the label editor and the cells. */
+interface DrawioCell {
+	getId(): string;
+}
+interface DrawioGraph {
+	model: { getCell(id: string): DrawioCell | null };
+	startEditingAtCell(cell: DrawioCell): void;
+	isEditing(): boolean;
+}
+type DrawioWindow = Window & {
+	EditorUi: {
+		prototype: {
+			createLoadMessage(this: { editor: { graph: DrawioGraph } }, ...args: unknown[]): unknown;
+		};
+	};
+	seglKept?: { graph: DrawioGraph; cell: DrawioCell };
+};
+
+/**
+ * Keep drawio's graph, and the cell of this id as it is now, in the frame.
+ * drawio keeps no global handle on its editor. So the test asks for an
+ * export, and takes the graph as drawio's `createLoadMessage` makes the answer.
+ */
+async function keepCell(page: Page, id: string): Promise<void> {
+	await drawio(page)
+		.locator('body')
+		.evaluate(async (_body, cellId) => {
+			const frame = window as unknown as DrawioWindow;
+			const drawioUi = frame.EditorUi.prototype;
+			const create = drawioUi.createLoadMessage;
+			const graph = await new Promise<DrawioGraph>((resolve) => {
+				drawioUi.createLoadMessage = function (...args) {
+					drawioUi.createLoadMessage = create;
+					resolve(this.editor.graph);
+					return create.apply(this, args);
+				};
+				void window.parent.SEGL_DIAGRAM!.xml();
+			});
+			frame.seglKept = { graph, cell: graph.model.getCell(cellId)! };
+		}, id);
+}
+
+/**
+ * Call drawio's own `startEditingAtCell` in the frame, as F2 does, on the
+ * cell kept. Return whether the diagram still holds that cell, and whether
+ * drawio then has a label editor open.
+ */
+async function editKept(page: Page): Promise<{ held: boolean; editing: boolean }> {
+	return drawio(page)
+		.locator('body')
+		.evaluate(() => {
+			const { graph, cell } = (window as unknown as DrawioWindow).seglKept!;
+			graph.startEditingAtCell(cell);
+			return { held: graph.model.getCell(cell.getId()) === cell, editing: graph.isEditing() };
+		});
+}
+
+/** A message from drawio's frame to the page, as `hear` keeps it. */
+interface Heard {
+	event: unknown;
+	editing?: unknown;
+	turn?: unknown;
+	/** Whether it held a patch. */
+	patch: boolean;
+}
+
+/**
+ * Keep, in the page, each message drawio's frame sends it from now on, in
+ * order. The page's own listener still takes each one.
+ */
+async function hear(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const kept: Heard[] = [];
+		(window as unknown as { seglHeard: Heard[] }).seglHeard = kept;
+		window.addEventListener('message', (message) => {
+			if (typeof message.data !== 'string') return;
+			try {
+				const { event, editing, turn, patch } = JSON.parse(message.data) as Record<string, unknown>;
+				kept.push({ event, editing, turn, patch: patch != null });
+			} catch {
+				// Not JSON: not the frame's.
+			}
+		});
+	});
+}
+
+/** The messages of this event that the page heard since `hear`. */
+async function heard(page: Page, event: string): Promise<Heard[]> {
+	return page.evaluate(
+		(name) =>
+			(window as unknown as { seglHeard: Heard[] }).seglHeard.filter((m) => m.event === name),
+		event
+	);
+}
+
+/** What the frame told the page of the label editor since `hear`: true for open. */
+async function editingTold(page: Page): Promise<unknown[]> {
+	return (await heard(page, 'editing')).map((message) => message.editing);
+}
+
+test('drawio opens no label editor for a cell the diagram no longer holds, and loads still come', async ({
+	page
+}) => {
+	// T-027 (T21). After drawio's startEditing, PostConfig.js tells the page
+	// whether a label editor opened: drawio opens none for a cell it does not
+	// show. No action of a person reaches that case since T19, which swaps a
+	// selected cell that a load replaced. So the test calls drawio's own
+	// startEditing on such a cell.
+	await openDiagram(page);
+	const cell = await drawCell(page);
+	await expectSaved(page);
+	await keepCell(page, cell);
+	const { reloads } = await diagramCounts(page);
+	await hear(page);
+
+	// On the cell the diagram holds, a label editor opens, and a load waits
+	// for it. drawio's startEditing first closes any editor, so the frame
+	// tells the page twice: closed, then open.
+	expect(await editKept(page)).toEqual({ held: true, editing: true });
+	await expect.poll(() => editingTold(page)).toEqual([false, true]);
+	await repair(page);
+	await page.waitForTimeout(600);
+	expect((await diagramCounts(page)).reloads).toBe(reloads);
+	await drawio(page).locator('.mxCellEditor').press('Escape');
+	await expectLoads(page, reloads + 1);
+
+	// The load replaced the cell: drawio opens no label editor for the one
+	// kept, and the frame tells the page so. If drawio stops before its
+	// startEditing for such a cell, no message comes, and the test fails: it
+	// no longer reaches the report.
+	const told = (await editingTold(page)).length;
+	expect(await editKept(page)).toEqual({ held: false, editing: false });
+	await expect.poll(async () => (await editingTold(page)).slice(told)).toEqual([false, false]);
+	// The page knows no label is being typed: the next load comes.
+	await repair(page);
+	await expectLoads(page, reloads + 2);
 });
 
 test('a press that ends in a cancel, a lost focus, or a move with no button lets a load come', async ({
@@ -817,4 +959,92 @@ test('while another holds the pen, the toolbar adds nothing to the diagram', asy
 	expect(await cellIds(holder)).toEqual(theirs);
 	// drawio 32.8.0 opens neither a picker nor a grid in a read-only frame.
 	expect(opened(shown)).toEqual([]);
+});
+
+test('a watcher who turns pages while the pen is held sends no copy, and no later patch loads a diagram', async ({
+	page,
+	person
+}) => {
+	// T-027 (T21). A page that sent a copy for a turn while another held the
+	// pen was refused with pen_held, and loaded the whole diagram.
+	await openDiagram(page);
+	await atLeastPages(page, 3);
+	await turnTo(page, 0);
+	const watcher = await person('Bea');
+	const tap = await tapSockets(watcher);
+	// A window of another size. drawio writes each page's settings from the
+	// frame's view as it shows the page, and they differ from frame to frame.
+	await watcher.setViewportSize({ width: 1240, height: 720 });
+	// A join loads the whole diagram, on its first page.
+	await openDiagram(watcher);
+	await page.getByRole('button', { name: 'Take pen' }).click();
+	await expect(following(watcher)).toHaveText(/Following Tester/);
+	const browsers = [page, watcher];
+	const counts = await Promise.all(browsers.map((browser) => diagramCounts(browser)));
+	const from = tap.sent.length;
+
+	// The holder turns to each other page, and the watcher with them, the
+	// first time since its load. Then the watcher turns back with the tab.
+	for (const index of [1, 2]) await turnBoth(page, watcher, index);
+	await turnTo(watcher, 0);
+
+	// The press on the tab ended the follow, and nothing else was sent.
+	expect(await sentSince(watcher, tap, from)).toEqual(['follow']);
+
+	// A patch from each browser: the holder's, then the watcher's once the pen is free.
+	for (const drawer of browsers) {
+		if (drawer === watcher) {
+			await page.getByRole('button', { name: 'Give pen back' }).click();
+			await expect(penStatus(watcher)).toContainText('Pen free');
+		}
+		const cell = await drawCell(drawer);
+		await expectSaved(drawer);
+		for (const browser of browsers) {
+			await expect.poll(async () => (await cellOf(browser, cell)) !== undefined).toBe(true);
+		}
+	}
+
+	// Each checksum matched: neither browser loaded the whole diagram. And
+	// the two diagrams are the same, and the server's too.
+	expect(await Promise.all(browsers.map((browser) => diagramCounts(browser)))).toEqual(counts);
+	const content = await contentOf(page);
+	expect(await contentOf(watcher)).toEqual(content);
+	await expect.poll(async () => contentOf(page, await headXml(page))).toEqual(content);
+});
+
+test('a label still open at a turn to another page reaches the other browser and the server', async ({
+	page,
+	person
+}) => {
+	// T-027 (T21). drawio closes the label editor as it turns to a page, so
+	// the label comes in the turn's own autosave, with a patch. The page sends
+	// that one: it drops only a turn's autosave that has no patch.
+	await openDiagram(page);
+	await atLeastPages(page, 2);
+	await turnTo(page, 0);
+	const other = await person('Bea');
+	await openDiagram(other);
+	const browsers = [page, other];
+	const cell = await drawCell(page);
+	await expectSaved(page);
+	await expect.poll(async () => (await cellOf(other, cell)) !== undefined).toBe(true);
+	await expect.poll(async () => (await selectionOf(page))?.cells).toEqual([cell]);
+	const counts = await Promise.all(browsers.map((browser) => diagramCounts(browser)));
+	await hear(page);
+
+	await drawio(page).locator('.geDiagramContainer').press('F2');
+	await expect(drawio(page).locator('.mxCellEditor')).toBeVisible();
+	await page.keyboard.type('Uplink');
+	await turnTo(page, 1);
+
+	await expect.poll(async () => (await cellOf(other, cell))?.label).toBe('Uplink');
+	await expect
+		.poll(async () => (await cellOf(page, cell, await headXml(page)))?.label)
+		.toBe('Uplink');
+	// The label came in the turn's own autosave: the test holds the case it is for.
+	expect(await heard(page, 'autosave')).toContainEqual(
+		expect.objectContaining({ turn: true, patch: true })
+	);
+	// The other browser's checksum matched: neither loaded the whole diagram.
+	expect(await Promise.all(browsers.map((browser) => diagramCounts(browser)))).toEqual(counts);
 });

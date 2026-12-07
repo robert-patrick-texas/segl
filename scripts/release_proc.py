@@ -101,43 +101,49 @@ class Runner:
         if progress is not None:
             return self._watched(argv, check, stdin, progress, cancel)
         pipe = subprocess.PIPE if capture else None
-        # At a terminal the command shares the script's process group, and so
-        # the terminal: a program such as ssh-keygen asks for a passphrase
-        # there. Elsewhere it gets a group of its own, as a watched command
+        # At a terminal the command shares the script's process group, in the
+        # foreground and in a background job: the shell's `fg` brings both
+        # back, and a program such as ssh-keygen asks for a passphrase there.
+        # A witness in the group tells whether a stop reached the command too.
+        # Elsewhere the command gets a group of its own, as a watched command
         # does, so a signal sent to the script's group does not reach it.
-        shared = _in_the_foreground()
-        try:
-            process = subprocess.Popen(
-                list(argv),
-                cwd=self.cwd,
-                stdin=subprocess.PIPE if stdin is not None else None,
-                stdout=pipe,
-                stderr=pipe,
-                text=True,
-                process_group=None if shared else 0,
-            )
-        except FileNotFoundError as exc:
-            raise CommandError(f"command not found: {argv[0]}") from exc
-        try:
-            stdout, stderr = process.communicate(stdin)
-        except BaseException as exc:
-            # Stopped as a watched command is, and waited for. Ctrl+C at the
-            # terminal reached the command too, so it is not told again. Any
-            # other stop reached the script alone, and the command is told once.
-            ctrl_c = isinstance(exc, KeyboardInterrupt) and _stopped_by != signal.SIGTERM
-            stop = _Stop(process, group=not shared, told=shared and ctrl_c)
-            stop.tell()
-            while True:
-                try:
-                    process.communicate(timeout=0.1)
-                    break
-                except subprocess.TimeoutExpired:
-                    # A child of the command can hold its output open after
-                    # the command has ended: then the wait ends here.
-                    if process.poll() is not None:
+        shared = _at_a_terminal()
+        with _Witness() if shared else contextlib.nullcontext() as witness:
+            try:
+                process = subprocess.Popen(
+                    list(argv),
+                    cwd=self.cwd,
+                    stdin=subprocess.PIPE if stdin is not None else None,
+                    stdout=pipe,
+                    stderr=pipe,
+                    text=True,
+                    process_group=None if shared else 0,
+                )
+            except FileNotFoundError as exc:
+                raise CommandError(f"command not found: {argv[0]}") from exc
+            try:
+                stdout, stderr = process.communicate(stdin)
+            except BaseException as exc:
+                # Stopped as a watched command is, and waited for. A stop that
+                # reached the script's whole group, as Ctrl+C at the terminal
+                # does, reached the command too, so it is not told again. A
+                # stop that reached the script alone is passed on once.
+                number = _stopped_by or signal.SIGINT
+                stopped = isinstance(exc, KeyboardInterrupt)
+                had = number if stopped and witness is not None and witness.saw(number) else None
+                stop = _Stop(process, group=not shared, had=had)
+                stop.tell()
+                while True:
+                    try:
+                        process.communicate(timeout=0.1)
                         break
-                    stop.tell()
-            raise
+                    except subprocess.TimeoutExpired:
+                        # A child of the command can hold its output open after
+                        # the command has ended: then the wait ends here.
+                        if process.poll() is not None:
+                            break
+                        stop.tell()
+                raise
         returncode = process.returncode
         result = Result(returncode, stdout or "", stderr or "")
         if check and returncode != 0:
@@ -260,8 +266,11 @@ def stop_once() -> Generator[None]:
     Python's own answer to SIGTERM ends the script at once, and the commands
     it started run on: each is a session of its own. Here the first SIGTERM
     or interrupt raises KeyboardInterrupt, and the script stops its commands
-    as it does on Ctrl+C. A signal after that changes nothing: it would cut
-    short the clean-up the first one started. Where interrupts are ignored
+    as it does on Ctrl+C. The script ignores a signal after that: it would
+    cut short the clean-up the first one started. At a terminal a short
+    command shares the script's group, so a second stop sent to the whole
+    group, a second Ctrl+C or ``kill %1``, reaches the command again, as it
+    would without the script. Where interrupts are ignored
     they stay so, since the commands inherit that and ``_Stop`` asks for it.
     """
     global _stopped_by
@@ -284,18 +293,62 @@ def stop_once() -> Generator[None]:
         _stopped_by = None
 
 
-def _in_the_foreground() -> bool:
-    """Report whether this process group is its terminal's foreground, which Ctrl+C reaches."""
+def _at_a_terminal() -> bool:
+    """Report whether this process has a terminal, where its process group is a shell's job."""
     try:
-        terminal = os.open("/dev/tty", os.O_RDONLY)
+        os.close(os.open("/dev/tty", os.O_RDONLY))
     except OSError:
         return False
-    try:
-        return os.tcgetpgrp(terminal) == os.getpgrp()
-    except OSError:
+    return True
+
+
+class _Witness:
+    """A process beside a plain command, in the script's group, that shows who had a stop.
+
+    Linux sends a signal meant for a process group to each process in it:
+    Ctrl+C at a terminal, `kill %1` at a shell, or kill() of the group. The
+    witness blocks SIGINT and SIGTERM, so either stays pending there, and
+    /proc shows it. A stop that reached the witness reached the command.
+    Nothing else tells: si_code is SI_KERNEL for Ctrl+C, but SI_USER for a
+    kill() of the script alone and of its whole group alike.
+    """
+
+    def __init__(self) -> None:
+        # It inherits the signals this thread blocks while it starts. Its
+        # input is a pipe from the script, so it ends when a kill ends the script.
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+        try:
+            self.process = subprocess.Popen(
+                ["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+            )
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+    def __enter__(self) -> _Witness:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.process.kill()
+        self.process.wait()
+        if self.process.stdin is not None:
+            self.process.stdin.close()
+
+    def saw(self, number: int) -> bool:
+        """Report whether signal ``number`` reached the witness.
+
+        It looks again a moment later: the kernel sends a group's signal to
+        each process in turn, and the script may have its own first.
+        """
+        for wait in (0.0, 0.05):
+            time.sleep(wait)
+            try:
+                lines = Path(f"/proc/{self.process.pid}/status").read_text().splitlines()
+            except OSError:
+                return False
+            pending = [line.split()[1] for line in lines if line.startswith("ShdPnd:")]
+            if pending and int(pending[0], 16) >> (number - 1) & 1:
+                return True
         return False
-    finally:
-        os.close(terminal)
 
 
 def _interrupts_are_ignored() -> bool:
@@ -314,18 +367,19 @@ class _Stop:
     A watched command is a session of its own, and each signal goes to its
     process group. So does a plain command's away from a terminal, where it
     has a group of its own. At a terminal a plain command shares the script's
-    process group, so each goes to the command alone. ``told`` says it had
-    its interrupt already, from Ctrl+C in the terminal.
+    process group, so each goes to the command alone. ``had`` is the signal
+    it had already, sent to the script's whole group, as Ctrl+C is.
     """
 
     def __init__(
-        self, process: subprocess.Popen[str], *, group: bool = True, told: bool = False
+        self, process: subprocess.Popen[str], *, group: bool = True, had: int | None = None
     ) -> None:
         self.process = process
         self.group = group
         # When the command was first told to stop, or None while it was not.
-        self.told: float | None = time.monotonic() if told else None
-        self._terminated = False
+        self.told: float | None = time.monotonic() if had else None
+        # A SIGTERM it had already needs none after it.
+        self._terminated = had == signal.SIGTERM
 
     def _send(self, number: int) -> None:
         if self.group:

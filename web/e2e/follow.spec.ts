@@ -17,15 +17,20 @@
  * T-025 and T-026). A person presses a name in the bar's list of who is here
  * and follows that person's view, on a whiteboard and on slot 9, where each
  * take of the pen starts the others following the holder. Following ends when
- * the follower scrolls, zooms, or clicks themselves.
+ * the follower scrolls, zooms, or clicks themselves. Since T21 a follower's
+ * turn to a page on slot 9 sends nothing.
  *
  * The two browsers of a test have the same size of window, so the follower's
- * view is the leader's, to the pixel.
+ * view is the leader's, to the pixel. The tests of a follower's turns to a
+ * page give the follower other sizes.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
 	area,
+	atLeastPages,
+	cellOf,
 	diagramCounts,
+	drawCell,
 	drawio,
 	expectLoads,
 	onDiagram,
@@ -33,11 +38,14 @@ import {
 	openDiagram,
 	overDiagram,
 	repair,
+	sentSince,
 	settled,
+	turnBoth,
+	turnTo,
 	zoomDiagram,
 	type Area
 } from './diagram.ts';
-import { joinSlot, openPeople, SLOTS, test } from './pages.ts';
+import { expectSaved, joinSlot, openPeople, SLOTS, tapSockets, test } from './pages.ts';
 
 interface BoardView {
 	scrollX: number;
@@ -294,6 +302,97 @@ test.describe('on slot 9', () => {
 		await expect(following(page)).toHaveText(/Following Bea/);
 
 		await closeLoop(page, leader, following);
+	});
+});
+
+/** Two browsers on slot 9, the second following the first, on the first page of three or more. */
+async function followOnSlot9(follower: Page, leader: Page): Promise<void> {
+	await openDiagram(leader);
+	await atLeastPages(leader, 3);
+	await turnTo(leader, 0);
+	// The follower's join loads the whole diagram, on its first page.
+	await openDiagram(follower);
+	await press(follower, 'Bea');
+	await expect(following(follower)).toHaveText(/Following Bea/);
+}
+
+test.describe('a follower’s turns to a page on slot 9', () => {
+	test('the first turn to each page after a load sends nothing', async ({ page, person }) => {
+		const leader = await person('Bea');
+		const tap = await tapSockets(page);
+		// A window of another size, as two people's often are. drawio writes
+		// each page's settings from the frame's view as it shows the page, and
+		// they then differ from those the leader wrote.
+		await page.setViewportSize({ width: 1180, height: 760 });
+		await followOnSlot9(page, leader);
+		const joined = tap.sent.length;
+
+		for (const index of [1, 2, 0]) await turnBoth(leader, page, index);
+
+		expect(await sentSince(page, tap, joined)).toEqual([]);
+
+		// Another size again, a whole-diagram load, as after a drift, and the
+		// first turns after it.
+		await page.setViewportSize({ width: 1240, height: 720 });
+		const { reloads } = await diagramCounts(page);
+		await repair(page);
+		await expectLoads(page, reloads + 1);
+		const loaded = tap.sent.length;
+		for (const index of [2, 1, 0]) await turnBoth(leader, page, index);
+
+		expect(await sentSince(page, tap, loaded)).toEqual([]);
+		// A patch from the leader after the turns. The follower's checksum
+		// matches, so its one whole-diagram load is the one the test asked for.
+		const theirs = await drawCell(leader);
+		await expect.poll(async () => (await cellOf(page, theirs)) !== undefined).toBe(true);
+		expect(await diagramCounts(page)).toEqual({ mismatches: 0, reloads: reloads + 1 });
+	});
+
+	test('turns after the leader’s patch send nothing, and an edit just after a turn goes', async ({
+		page,
+		person
+	}) => {
+		const leader = await person('Bea');
+		const tap = await tapSockets(page);
+		// A window of another size, as in the test before.
+		await page.setViewportSize({ width: 1180, height: 760 });
+		await followOnSlot9(page, leader);
+		// Before any turn or patch: each later patch's checksum must match.
+		const browsers = [page, leader];
+		const counts = await Promise.all(browsers.map((browser) => diagramCounts(browser)));
+		await turnBoth(leader, page, 1);
+		// The leader's patch, on the page both show.
+		const theirs = await drawCell(leader);
+		await expectSaved(leader);
+		await expect.poll(async () => (await cellOf(page, theirs)) !== undefined).toBe(true);
+		const patched = tap.sent.length;
+
+		// Away from the page the patch changed, and back to it.
+		for (const index of [2, 1, 0, 1]) await turnBoth(leader, page, index);
+
+		expect(await sentSince(page, tap, patched)).toEqual([]);
+
+		// Just after a turn, a setting outside the pages goes as a copy, and a
+		// shape as a patch. drawio's Ctrl+Shift+G turns the grid off.
+		await turnBoth(leader, page, 2);
+		const turned = tap.sent.length;
+		const diagram = drawio(page).locator('.geDiagramContainer');
+		await diagram.press('Control+Shift+G');
+		await expect
+			.poll(() => tap.sent.slice(turned).find((message) => message.type === 'copy')?.['xml'])
+			.toMatch(/ grid="0"/);
+		const mine = await drawCell(page);
+		await expect.poll(async () => (await cellOf(leader, mine)) !== undefined).toBe(true);
+		expect(tap.sent.slice(turned).map((message) => message.type)).toContain('patch');
+		// The grid back on, for the tests after this one.
+		const off = tap.sent.length;
+		await diagram.press('Control+Shift+G');
+		await expect
+			.poll(() => tap.sent.slice(off).some((message) => message.type === 'copy'))
+			.toBe(true);
+		// Every checksum matched, the first patch after a turn's too: neither
+		// browser loaded the whole diagram.
+		expect(await Promise.all(browsers.map((browser) => diagramCounts(browser)))).toEqual(counts);
 	});
 });
 

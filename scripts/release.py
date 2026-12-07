@@ -85,8 +85,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     runner = Runner(root)
     sources = Sources(runner)
-    # SIGTERM stops the commands as Ctrl+C does, and a second signal cannot
-    # cut that stop short.
+    # SIGTERM stops the commands as Ctrl+C does, and the script ignores a
+    # second signal while it stops them.
     with stop_once():
         if args.command == "check":
             return cmd_check(root, sources, args.gate)

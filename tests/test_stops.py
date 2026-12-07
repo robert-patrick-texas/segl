@@ -16,18 +16,24 @@
 
 A shell background job cannot be sent Ctrl+C, so its stop is SIGTERM. Each
 script, sent SIGTERM, stops the commands it started as Ctrl+C does, and waits
-for their clean-up. A second signal during that clean-up cannot cut it short
+for their clean-up. The script ignores a second signal during that clean-up
 (``release_proc.stop_once``). Each test runs the script in a process of its
 own, with a stand-in for its command that writes down each signal it gets.
+Some run it at a terminal (a pty), and some as a job of an interactive bash.
 """
 
 import contextlib
 import os
+import re
+import select
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import e2e
@@ -64,14 +70,15 @@ import signal, sys
 from pathlib import Path
 scripts, script, mode, work, command_text = sys.argv[1:]
 sys.path.insert(0, scripts)
-if mode == "terminal":
+if mode.startswith("terminal"):
     # Its standard input is a terminal: it becomes the session's own, with
     # this process group in its foreground, as a shell runs a command.
     import fcntl, termios
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 # A shell without job control starts a background job with interrupts ignored
 # (`suite.py &` in a script), and every command started from it inherits that.
-ignored = mode == "background"
+# `terminal-background` is such a job at a terminal.
+ignored = mode.endswith("background")
 signal.signal(signal.SIGINT, signal.SIG_IGN if ignored else signal.default_int_handler)
 import release_proc
 release_proc.WATCH_SECONDS = 0.1
@@ -150,9 +157,23 @@ def _lines(said: Path, count: int, errors: Path) -> list[str]:
         ("release-plain", "foreground", "ctrl-c", "SIGINT"),
         ("release-plain", "foreground", "sigint", "SIGINT"),
         ("release-plain", "foreground", "sigterm-to-the-group", "SIGINT"),
-        # At a terminal, Ctrl+C reaches a plain command too: no second one.
+        # At a terminal a plain command shares the script's group. What the
+        # whole group had, Ctrl+C among them, the command had too, and it is
+        # not told again. After a signal to the script alone, the script tells
+        # the command once, with an interrupt.
         ("release-plain", "terminal", "ctrl-c", "SIGINT"),
+        ("release-plain", "terminal", "sigint-to-the-group", "SIGINT"),
+        ("release-plain", "terminal", "sigterm-to-the-group", "SIGTERM"),
+        ("release-plain", "terminal", "sigint", "SIGINT"),
+        ("release-plain", "terminal", "sigterm", "SIGINT"),
+        # A shell script's background job at a terminal: interrupts ignored.
+        ("release-plain", "terminal-background", "sigterm", "SIGTERM"),
+        ("release-plain", "terminal-background", "sigterm-to-the-group", "SIGTERM"),
+        # A watched command is a session of its own, which Ctrl+C does not reach.
+        ("suite", "terminal", "ctrl-c", "SIGINT"),
+        ("release", "terminal", "ctrl-c", "SIGINT"),
         ("e2e", "foreground", "sigterm", "SIGINT"),
+        ("e2e", "terminal", "ctrl-c", "SIGINT"),
     ],
     ids=[
         "suite",
@@ -166,7 +187,16 @@ def _lines(said: Path, count: int, errors: Path) -> list[str]:
         "release-plain-command-after-sigint-to-the-script",
         "release-plain-command-after-sigterm-to-the-group",
         "release-plain-command-after-ctrl-c-at-a-terminal",
+        "release-plain-command-after-sigint-to-the-group-at-a-terminal",
+        "release-plain-command-after-sigterm-to-the-group-at-a-terminal",
+        "release-plain-command-after-sigint-to-the-script-at-a-terminal",
+        "release-plain-command-after-sigterm-to-the-script-at-a-terminal",
+        "release-plain-command-in-the-background-at-a-terminal",
+        "release-plain-command-in-the-background-after-sigterm-to-the-group-at-a-terminal",
+        "suite-after-ctrl-c-at-a-terminal",
+        "release-after-ctrl-c-at-a-terminal",
         "e2e",
+        "e2e-after-ctrl-c-at-a-terminal",
     ],
 )
 def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
@@ -175,8 +205,7 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
     # In the foreground the command is told with an interrupt, as on Ctrl+C.
     # In the background it ignores that, and one SIGTERM follows (SG-3). A
     # watched command is a session of its own. A plain one shares the script's
-    # process group at a terminal, which Ctrl+C reaches as a whole, and has a
-    # group of its own elsewhere.
+    # process group at a terminal, and has a group of its own elsewhere.
     said = tmp_path / "said"
     errors = tmp_path / "script.stderr"
     environment = {
@@ -191,11 +220,11 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
         environment["SEGL_TEST_GROUPS"] = "1"
         environment["SEGL_E2E_PORT"] = str(_group_base())
     driver = [sys.executable, "-c", DRIVER, str(SCRIPTS), script, mode, str(tmp_path), COMMAND]
-    terminal, its_end = os.openpty() if mode == "terminal" else (-1, -1)
+    terminal, its_end = os.openpty() if mode.startswith("terminal") else (-1, -1)
     with errors.open("w") as stderr:
         process = subprocess.Popen(
             driver,
-            stdin=its_end if mode == "terminal" else None,
+            stdin=its_end if its_end >= 0 else None,
             stdout=subprocess.DEVNULL,
             stderr=stderr,
             env=environment,
@@ -205,11 +234,11 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
     try:
         command = int(_lines(said, 1, errors)[0].split()[1])
         if script == "release-plain":
-            group = process.pid if mode == "terminal" else command
+            group = process.pid if terminal >= 0 else command
             assert os.getpgid(command) == group, "the plain command's process group"
-        if mode == "terminal":
+        if first == "ctrl-c" and terminal >= 0:
             os.write(terminal, b"\x03")  # Ctrl+C, typed at the terminal
-        elif first == "ctrl-c":
+        elif first in ("ctrl-c", "sigint-to-the-group"):
             os.killpg(process.pid, signal.SIGINT)
         elif first == "sigint":
             process.send_signal(signal.SIGINT)
@@ -236,6 +265,170 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
         for end in (terminal, its_end):
             if end >= 0:
                 os.close(end)
+
+
+# A command that asks on the terminal, as ssh-keygen asks for a passphrase: it
+# turns the echo off, which a background job may not do, and reads a line.
+ASKS = """
+import os, termios
+def write(text):
+    with open(os.environ["STAND_IN_SAID"], "a") as said:
+        said.write(text + chr(10))
+write(f"started {os.getpid()}")
+terminal = os.open("/dev/tty", os.O_RDWR)
+before = termios.tcgetattr(terminal)
+quiet = termios.tcgetattr(terminal)
+quiet[3] &= ~termios.ECHO
+termios.tcsetattr(terminal, termios.TCSANOW, quiet)
+os.write(terminal, b"passphrase: ")
+answer = os.read(terminal, 100).decode().strip()
+termios.tcsetattr(terminal, termios.TCSANOW, before)
+write(f"answered {answer}")
+"""
+
+# Makes the pty on its standard input the terminal of its session, then runs its arguments.
+SESSION = """
+import fcntl, os, sys, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+os.execvp(sys.argv[1], sys.argv[1:])
+"""
+PROMPT = b"ready> "
+
+
+class Shell:
+    """An interactive bash at a pty of its own, with job control, as a person runs one."""
+
+    def __init__(self, environment: dict[str, str], log: Path) -> None:
+        self.terminal, its_end = os.openpty()
+        self.log = log
+        bash = ["bash", "--norc", "--noprofile", "--noediting", "-i"]
+        self.process = subprocess.Popen(
+            [sys.executable, "-c", SESSION, *bash],
+            stdin=its_end,
+            stdout=its_end,
+            stderr=its_end,
+            env={**environment, "PS1": PROMPT.decode(), "HISTFILE": "/dev/null", "TERM": "dumb"},
+            start_new_session=True,
+        )
+        os.close(its_end)
+        self.seen = b""
+        self.wait_for(PROMPT)
+
+    def type(self, text: str) -> None:
+        os.write(self.terminal, text.encode())
+
+    def wait_for(self, pattern: bytes) -> re.Match[bytes]:
+        """Read what the shell prints until ``pattern`` is in it. Return the match.
+
+        What is read up to the match is used up, so a later wait looks after it.
+        """
+        deadline = time.monotonic() + 10
+        while (found := re.search(pattern, self.seen)) is None:
+            left = deadline - time.monotonic()
+            ready, _, _ = select.select([self.terminal], [], [], max(left, 0))
+            try:
+                chunk = os.read(self.terminal, 4096) if ready else b""
+            except OSError:  # the shell has ended, and the pty with it
+                chunk = b""
+            with self.log.open("ab") as log:
+                log.write(chunk)
+            if not chunk:
+                pytest.fail(f"the shell did not print {pattern!r}; see {self.log}")
+            self.seen += chunk
+        self.seen = self.seen[found.end() :]
+        return found
+
+    def foreground(self) -> int:
+        """Return the terminal's foreground process group."""
+        return os.tcgetpgrp(self.terminal)
+
+    def close(self) -> None:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait()
+        os.close(self.terminal)
+
+
+def _parent(pid: int) -> int:
+    """Return a process's parent."""
+    return int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[1])
+
+
+def _state(pid: int) -> str:
+    """Return a process's state: T while it is stopped."""
+    return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+
+
+def _until(done: Callable[[], bool], what: str) -> None:
+    """Wait up to 10 seconds for ``done()``, or fail with ``what``."""
+    deadline = time.monotonic() + 10
+    while not done():
+        if time.monotonic() > deadline:
+            pytest.fail(f"not after 10 seconds: {what}")
+        time.sleep(0.02)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="no bash here")
+@pytest.mark.parametrize(
+    "step",
+    ["asks-after-fg", "kill-%1", "ctrl-c-after-fg", "kill-%1-twice", "ctrl-c-after-fg-twice"],
+)
+def test_a_shell_job_can_ask_after_fg_and_each_stop_of_the_job_reaches_it_once(
+    tmp_path: Path, step: str
+) -> None:
+    # A plain command shares the script's process group as a background job
+    # too: the shell's job. A command that asks on the terminal stops the job,
+    # and `fg` lets it ask. `kill %1` and Ctrl+C reach the whole job, the
+    # command among them, and the script sends nothing more. So a second one
+    # reaches the command again, as it would without the script.
+    said = tmp_path / "said"
+    driver = tmp_path / "driver.py"
+    driver.write_text(DRIVER)
+    command = tmp_path / "command.py"
+    command.write_text(ASKS if step == "asks-after-fg" else COMMAND)
+    environment = {**os.environ, "STAND_IN_SAID": str(said)}
+    shell = Shell(environment, tmp_path / "shell.log")
+    started = script = 0
+    try:
+        job = [sys.executable, str(driver), str(SCRIPTS), "release-plain", "job", str(tmp_path)]
+        shell.type(f'{shlex.join(job)} "$(cat {shlex.quote(str(command))})" &\n')
+        started = int(_lines(said, 1, shell.log)[0].split()[1])
+        script = _parent(started)
+        if step == "asks-after-fg":
+            # A background job that touches the terminal is stopped, all of it.
+            _until(lambda: _state(started) == "T", "the command stopped to ask")
+            shell.type("fg\n")
+            _until(
+                lambda: shell.foreground() == os.getpgid(started) and _state(started) != "T",
+                "the command has the terminal after fg",
+            )
+            shell.type("secret\n")
+
+            assert _lines(said, 2, shell.log)[1] == "answered secret"
+            shell.type('echo "status=$?"\n')
+            assert shell.wait_for(rb"status=(\d+)")[1] == b"0"
+            return
+        stop = "kill %1\n" if step.startswith("kill-%1") else "\x03"  # Ctrl+C
+        if stop == "\x03":
+            shell.type("fg\n")
+            _until(lambda: shell.foreground() == os.getpgid(script), "the job after fg")
+        shell.type(stop)
+        _lines(said, 2, shell.log)  # the command was told, and its clean-up runs
+        told = ["SIGTERM" if stop == "kill %1\n" else "SIGINT"]
+        if step.endswith("twice"):
+            shell.type(stop)  # a second stop, to the whole job again
+            told *= 2
+        else:
+            os.kill(script, signal.SIGTERM)  # a second signal, to the script alone
+        _until(lambda: _gone(script), "the script ended")
+
+        assert said.read_text().splitlines()[1:] == [*told, "cleaned up"]
+        assert _gone(started)
+    finally:
+        for pid in (started, script):
+            if pid and not _gone(pid):
+                os.kill(pid, signal.SIGKILL)
+        shell.close()
 
 
 # A command that starts a child with its own output, as `git push` starts ssh,
@@ -285,6 +478,19 @@ def test_a_stop_ends_when_the_command_has_ended_though_its_child_holds_the_outpu
         if child and not _gone(child):
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(os.getpgid(child), signal.SIGKILL)
+
+
+def test_the_witness_shows_a_stop_signal_sent_to_it_and_ends_with_its_block() -> None:
+    with release_proc._Witness() as witness:
+        pid = witness.process.pid
+        assert not witness.saw(signal.SIGTERM)
+
+        os.kill(pid, signal.SIGTERM)
+
+        assert witness.saw(signal.SIGTERM)
+        assert not witness.saw(signal.SIGINT)
+        assert witness.process.poll() is None, "it blocks the signal, which stays pending"
+    assert _gone(pid)
 
 
 def test_the_block_puts_the_handlers_back() -> None:

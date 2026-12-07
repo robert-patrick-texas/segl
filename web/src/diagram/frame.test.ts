@@ -229,6 +229,33 @@ describe('the person’s edits', () => {
 
 		expect(edits).toEqual([]);
 	});
+
+	test('a turn to a page, with no patch, is not an edit (T21)', () => {
+		// PostConfig.js marks an autosave drawio sends while it turns to a page.
+		const { say, edits } = setUp();
+
+		say({ event: 'autosave', xml: '<mxfile>3</mxfile>', turn: true });
+
+		expect(edits).toEqual([]);
+	});
+
+	test('a turn that comes with a patch is an edit, and so is a change after it (T21)', () => {
+		const { say, edits } = setUp();
+
+		say({
+			event: 'autosave',
+			patch: { i: {} },
+			checksum: 4,
+			xml: '<mxfile>4</mxfile>',
+			turn: true
+		});
+		say({ event: 'autosave', xml: '<mxfile>5</mxfile>' });
+
+		expect(edits).toEqual([
+			{ patch: { i: {} }, checksum: 4, xml: '<mxfile>4</mxfile>' },
+			{ patch: null, checksum: null, xml: '<mxfile>5</mxfile>' }
+		]);
+	});
 });
 
 describe('the read-only view', () => {

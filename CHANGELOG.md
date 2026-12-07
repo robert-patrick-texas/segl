@@ -4,6 +4,22 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+T19's test gaps and three limits of the test tooling. Turning to a page on slot 9 sends no copy of the diagram, selections are tested with three people, and a stop at a terminal reaches each short command once.
+
+### Changed
+
+- `scripts/suite.py --changed` counts a file name that starts with a dot, such as `.dockerignore` or `.gitignore`. A change to one now runs the tests that name it: `tests/test_ignore_files.py` for both.
+- `tests/test_shell_scripts.py` runs shellcheck on every shell script that git tracks or would add, in any folder, not only under `deploy/`, `scripts/`, `tests/`, and `tools/`. In the dev image, which has no `.git`, git lists the files a new repository would add, so `.gitignore` still keeps files out.
+- Tests: selections with three people, on a whiteboard and on slot 9 on one page and on two, in pytest and in the browser. Slot 9's report of an open label editor has a browser test that reaches it through drawio's own `startEditing`.
+
+### Fixed
+
+- Slot 9: turning to a page no longer sends the whole diagram to the server as a `copy`. Before, the first turn to each page after a load sent one, and so did a turn away from and back to a page that a patch had changed. While another person held the pen, the server refused a watcher's copy, and the watcher loaded the whole diagram again: at each of its own turns by a tab, and at some turns it followed.
+- Slot 9: back on a page last shown at another window size, the frame told the page a view drawio did not show. A follower then saw the diagram shifted by the change in height. The frame now tells the view once drawio has fitted it.
+- At a terminal, a SIGINT sent to `scripts/suite.py`, `scripts/release.py`, or `scripts/e2e.py` alone now reaches the short command it runs, once. Before, the command was not told, and the script killed it after 30 seconds. A SIGTERM to the script's whole group gave such a command two signals, and now gives it one.
+- A short command of `scripts/release.py`, such as `ssh-keygen` asking for the passphrase, can ask on the terminal after `fg` when the script was started as a shell background job. Before, the command kept a process group of its own and stopped. It now shares the job's group, so the whole job waits for `fg`, as any job does. The script ignores a second stop, but a second Ctrl+C or `kill %1` still reaches such a command, as it would without the script.
+- Two browser runs at once in the dev container no longer lose each other's image. Each run gives its image a name of its own beside `segl-dev`, and removes that name after. Before, a build in another tree moved `segl-dev`, Docker's containerd image store then deleted the earlier image, and its run failed with `No such image`.
+
 ## 0.12.0 — 2026-12-06
 
 Test tooling. The browser tests run in the dev container with no setting, shellcheck joins the tests, and two drawio builds or a stop away from a terminal no longer go wrong.

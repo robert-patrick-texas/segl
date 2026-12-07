@@ -459,6 +459,69 @@ def test_outside_a_git_checkout_no_tree_is_known_good(tmp_path: Path, fake_runne
     assert suite.known_good(tmp_path, fake_runner(tmp_path)) is None
 
 
+def test_without_git_the_files_are_those_git_would_list(tmp_path: Path, git_env: None) -> None:
+    # The dev container's image has no .git, so git lists the files for a new
+    # repository, and reads .gitignore as in a checkout.
+    ignore = "*.py[cod]\nbuild/\n/web/dist/\nnotes/*.md\n!notes/keep.md\n/STATUS.md\n"
+    files = {
+        ".gitignore": ignore,
+        "keep.py": "",
+        "a.pyc": "",
+        "deep/b.pyc": "",
+        "deep/.gitignore": "local.txt\n",  # a .gitignore below the root counts too
+        "deep/local.txt": "",
+        "build/x": "",
+        "web/build/y": "",
+        "tools/build": "",  # a file: `build/` names folders only
+        "web/dist/z": "",
+        "dist.txt": "",
+        "notes/keep.md": "",
+        "notes/drop.md": "",
+        "STATUS.md": "",
+        "docs/STATUS.md": "",
+        # A git worktree's .git is a file. This one leads nowhere, so git fails.
+        ".git": "gitdir: /nonexistent\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    kept = [
+        ".gitignore",
+        "deep/.gitignore",
+        "dist.txt",
+        "docs/STATUS.md",
+        "keep.py",
+        "notes/keep.md",
+        "tools/build",
+    ]
+
+    assert suite.tracked_files(tmp_path) == kept
+
+    (tmp_path / ".git").unlink()
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    # With git, git decides: a clone's own .git/info/exclude counts too.
+    (tmp_path / ".git" / "info").mkdir(exist_ok=True)
+    (tmp_path / ".git" / "info" / "exclude").write_text("/private.txt\n")
+    (tmp_path / "private.txt").write_text("")
+    assert suite.tracked_files(tmp_path) == kept, "git's own answer"
+
+
+def test_without_git_the_files_are_those_git_lists_here() -> None:
+    # Without git, a tracked file that .gitignore names would be missed. git
+    # is asked with .gitignore alone, as without git: not a clone's
+    # .git/info/exclude, nor a person's own ignore file.
+    listed = suite._git(
+        ROOT, "ls-files", "--cached", "--others", "--exclude-per-directory=.gitignore"
+    )
+    if listed is None:
+        pytest.skip("not a git checkout, so git cannot list the files")
+
+    def files(listed: str) -> list[str]:
+        return sorted(name for name in listed.splitlines() if (ROOT / name).is_file())
+
+    assert files(suite._new_repository_files(ROOT)) == files(listed)
+
+
 def test_a_pass_of_the_whole_suite_is_kept_against_its_tree(checkout: Path, fake_runner) -> None:
     runner = fake_runner(checkout, {(sys.executable,): ""})
 
@@ -762,7 +825,8 @@ CASES: list[tuple[str, set[str], set[str], set[str]]] = [
     ("deploy/nginx/segl-board.conf", {E2E, INSTALL}, set(), {"tests/test_mount.py"}),
     # The browser tests run in the image these two make (scripts/e2e.py).
     ("deploy/Containerfile", {E2E, BUILD}, {INSTALL}, {"tests/test_dev_container.py"}),
-    (".dockerignore", {E2E, BUILD}, {INSTALL}, set()),
+    (".dockerignore", {E2E, BUILD}, {INSTALL}, {"tests/test_ignore_files.py"}),
+    (".gitignore", set(), {E2E, INSTALL}, {"tests/test_ignore_files.py"}),
     ("uv.lock", {"uv sync", "uv run pytest"}, {E2E}, {"all"}),
     (
         "web/package-lock.json",
@@ -902,6 +966,22 @@ def test_a_test_that_names_a_file_runs_when_it_changes(
     files = {"tests/test_a.py": source}
     chosen = chosen_for(tmp_path, files, "deploy/nginx/segl.conf")
     assert chosen == ({"tests/test_a.py"} if reads else set())
+
+
+@pytest.mark.parametrize(
+    ("source", "changed"),
+    [
+        ('NAME = ".dockerignore"\n', ".dockerignore"),
+        ('PATH = ROOT / ".gitignore"\n', ".gitignore"),
+        ('PIN = (WEB / ".node-version").read_text()\n', "web/.node-version"),
+    ],
+    ids=["file-name", "chain", "chain-from-a-name"],
+)
+def test_a_test_that_names_a_file_that_starts_with_a_dot_runs_when_it_changes(
+    tmp_path: Path, source: str, changed: str
+) -> None:
+    files = {"tests/test_a.py": source}
+    assert chosen_for(tmp_path, files, changed) == {"tests/test_a.py"}
 
 
 def test_a_browser_test_that_reads_a_file_runs_alone_and_a_helper_runs_them_all(

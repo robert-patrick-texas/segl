@@ -215,6 +215,47 @@ def test_a_selection_goes_with_its_connection(room: DiagramRoom) -> None:
     assert selections(Browser(room)) == []
 
 
+# Three people (T21).
+
+
+def test_with_three_each_selection_reaches_the_two_others_and_a_departure_clears_only_its_own(
+    room: DiagramRoom,
+) -> None:
+    trio = alpha, bravo, charlie = crowd(room, 3)
+    # Two on one page, and one on another.
+    picked = {
+        alpha.id: {"page": "segl-page-1", "cells": ["2", "3"]},
+        bravo.id: {"page": "segl-page-1", "cells": ["4"]},
+        charlie.id: {"page": "segl-page-2", "cells": ["5"]},
+    }
+
+    for browser in trio:
+        select(browser, picked[browser.id])
+
+    # Each is sent the two others' selections, in the order they were made.
+    for browser in trio:
+        assert selections(browser) == [
+            (other.id, picked[other.id]) for other in trio if other is not browser
+        ]
+
+    # One changes its selection: the two others are sent that, and nothing else.
+    picked[bravo.id] = {"page": "segl-page-2", "cells": ["6"]}
+    select(bravo, picked[bravo.id])
+    told = [{"type": "selection", "connectionId": bravo.id, "selection": picked[bravo.id]}]
+    assert (alpha.take(), bravo.take(), charlie.take()) == (told, [], told)
+
+    room.leave(bravo.connection)
+
+    # The two others are told only that it left.
+    gone = [{"type": "presence-end", "connectionId": bravo.id}]
+    assert (alpha.take(), charlie.take()) == (gone, gone)
+    # Their selections stay: a browser that joins now is sent each of them.
+    assert selections(Browser(room)) == [
+        (alpha.id, picked[alpha.id]),
+        (charlie.id, picked[charlie.id]),
+    ]
+
+
 # The socket.
 
 

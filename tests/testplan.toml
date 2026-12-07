@@ -212,6 +212,9 @@ browser = [
     "follow.spec.ts > on slot 9 > the bar’s stop ends a follow",
     "follow.spec.ts > on a whiteboard > a follow that would close a loop is refused, and the bar says why",
     "follow.spec.ts > on slot 9 > a follow that would close a loop is refused, and the bar says why",
+    "follow.spec.ts > a follower’s turns to a page on slot 9 > the first turn to each page after a load sends nothing",
+    "follow.spec.ts > a follower’s turns to a page on slot 9 > turns after the leader’s patch send nothing, and an edit just after a turn goes",
+    "selection-diagram.spec.ts > the frame reports the view drawio shows after a turn back to a page it showed at another size",
 ]
 
 [rows.T-026]
@@ -235,6 +238,9 @@ browser = [
     "diagram.spec.ts > an empty page keeps its view across a whole-diagram load",
     "diagram.spec.ts > a shape drawn just as a load comes still takes its label",
     "diagram.spec.ts > a press that ends in a cancel, a lost focus, or a move with no button lets a load come",
+    "diagram.spec.ts > a watcher who turns pages while the pen is held sends no copy, and no later patch loads a diagram",
+    "diagram.spec.ts > a label still open at a turn to another page reaches the other browser and the server",
+    "diagram.spec.ts > drawio opens no label editor for a cell the diagram no longer holds, and loads still come",
 ]
 
 [rows.T-028]
@@ -252,6 +258,8 @@ pytest = ["tests/test_selection.py"]
 browser = [
     "diagram.spec.ts > each browser sees the other’s selection outlined, on its page and not on another",
     "diagram.spec.ts > the outline follows a moved shape, and goes when the other selects nothing",
+    "selection-diagram.spec.ts > three on one page of slot 9: each outlines the two others’ selections in their colors, a later one sees each, and a change or a departure changes only that one",
+    "selection-diagram.spec.ts > three on two pages of slot 9: each outlines only the selections on the page it shows",
 ]
 
 [rows.T-030]
@@ -267,6 +275,7 @@ browser = [
     "selection.spec.ts > one browser selects two shapes, and the other outlines them in its color until it selects nothing",
     "selection.spec.ts > a browser that comes later sees a selection already made, again after a reconnect, and not once its browser leaves",
     "access.spec.ts > a browser without a pass selects on a whiteboard only by the context menu, and the editor sees it",
+    "selection.spec.ts > three browsers: each outlines the two others’ selections in their colors, a later one sees each, and a change or a departure changes only that one",
 ]
 
 [rows.T-032]

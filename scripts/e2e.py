@@ -81,6 +81,8 @@ CONTAINER_SETTING = "SEGL_E2E_CONTAINER"
 # The dev image, and where it keeps the tree (deploy/Containerfile).
 CONTAINERFILE = "deploy/Containerfile"
 IMAGE = "segl-dev"
+# What `_docker` returns when this host has no `docker` command, as a shell does.
+NO_DOCKER = 127
 IMAGE_TREE = "/work"
 # Where the run inside writes the report that `--report` copies out.
 IMAGE_REPORT = "/tmp/segl-e2e-report.json"
@@ -223,15 +225,18 @@ def _docker(*arguments: str, quiet: bool = False) -> int:
         done = Runner(ROOT).run(["docker", *arguments], check=False, capture=quiet)
     except CommandError:
         print(f"e2e: no docker here. Install Docker, or set {CONTAINER_SETTING}=0 to run here")
-        return 127
+        return NO_DOCKER
     return done.returncode
 
 
 def run_in_container(args: argparse.Namespace) -> int:
     """Run this script in the dev container, with the same arguments. Return its exit status.
 
-    The image is built from the tree as it is, less what .dockerignore names,
-    and the container is one of that build, whatever the tag names by then.
+    The image is built from the tree as it is, less what .dockerignore names.
+    It has a name of its own for the run, beside `segl-dev`, and loses that
+    name after it. Another tree's build moves `segl-dev`, and Docker's
+    containerd image store then deletes an image with no name left, which a
+    run by the image's id would then not find.
     It has no network but its own loopback (`--network=none`): the tests'
     servers and the browser are all inside. So it adds no interface to the
     host, and other work's browser tests on the host are not upset by it.
@@ -243,13 +248,23 @@ def run_in_container(args: argparse.Namespace) -> int:
         f"e2e: in the dev container, built from this tree ({CONTAINER_SETTING}=0 runs here)",
         flush=True,
     )
-    with tempfile.TemporaryDirectory(prefix="segl-e2e-image-") as folder:
-        built = Path(folder) / "id"
-        if _docker("build", "--file", CONTAINERFILE, "--tag", IMAGE, "--iidfile", str(built), "."):
+    name = f"segl-e2e-{os.getpid()}"
+    image = f"{IMAGE}:{name}"
+    built = None
+    try:
+        built = _docker("build", "--file", CONTAINERFILE, "--tag", IMAGE, "--tag", image, ".")
+        if built:
             print(f"e2e: the dev image did not build ({CONTAINERFILE})")
             return 1
-        image = built.read_text(encoding="utf-8").strip()
-    name = f"segl-e2e-{os.getpid()}"
+        return _run(args, name, image)
+    finally:
+        # A host with no docker was told so once, by the build.
+        if built != NO_DOCKER:
+            _docker("image", "rm", image, quiet=True)
+
+
+def _run(args: argparse.Namespace, name: str, image: str) -> int:
+    """Run the tests in a container ``name`` of ``image``, and remove the container."""
     # The settings the run inside reads. The ports are the container's own.
     settings = [
         f"--env={setting}"
@@ -343,6 +358,6 @@ if __name__ == "__main__":
     # waited for. The suite's stop is SIGTERM where interrupts are ignored, in
     # a shell background job (scripts/release_proc.py), and Python's own
     # answer to SIGTERM would end this script and leave the groups running.
-    # A second signal cannot cut that wait short.
+    # The script ignores a second signal during that wait.
     with stop_once():
         sys.exit(main())

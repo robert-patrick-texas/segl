@@ -371,6 +371,8 @@ export class DiagramFrame implements DiagramFrameLike {
 		const { patch, checksum, xml } = reply;
 		if (typeof xml !== 'string') return;
 		const hasPatch = typeof patch === 'object' && patch !== null && !Array.isArray(patch);
+		// A turn to a page: drawio wrote the page's settings, and no shape changed.
+		if (!hasPatch && reply['turn'] === true) return;
 		this.options.onEdit({
 			patch: hasPatch ? (patch as DrawioPatch) : null,
 			checksum: Number.isInteger(checksum) ? (checksum as number) : null,

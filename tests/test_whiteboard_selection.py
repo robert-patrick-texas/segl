@@ -232,6 +232,46 @@ def test_a_whiteboard_selection_goes_with_its_connection(room: Room) -> None:
     assert Browser(room).selections() == []
 
 
+# Three people (T21).
+
+
+def test_three_on_a_whiteboard_each_selection_reaches_both_others_and_leaving_clears_only_its_own(
+    room: Room,
+) -> None:
+    trio = alpha, bravo, charlie = crowd(room, 3)
+    picked = {
+        alpha.id: {"elementIds": ["a1", "a2"]},
+        bravo.id: {"elementIds": ["b1"]},
+        charlie.id: {"elementIds": ["c1"]},
+    }
+
+    for browser in trio:
+        browser.select(picked[browser.id])
+
+    # Each is sent the two others' selections, in the order they were made.
+    for browser in trio:
+        assert browser.selections() == [
+            (other.id, picked[other.id]) for other in trio if other is not browser
+        ]
+
+    # One changes its selection: the two others are sent that, and nothing else.
+    picked[bravo.id] = {"elementIds": ["b2"]}
+    bravo.select(picked[bravo.id])
+    told = [{"type": "selection", "connectionId": bravo.id, "selection": picked[bravo.id]}]
+    assert (alpha.take(), bravo.take(), charlie.take()) == (told, [], told)
+
+    room.leave(bravo.connection)
+
+    # The two others are told only that it left.
+    gone = [{"type": "presence-end", "connectionId": bravo.id}]
+    assert (alpha.take(), charlie.take()) == (gone, gone)
+    # Their selections stay: a browser that joins now is sent each of them.
+    assert Browser(room).selections() == [
+        (alpha.id, picked[alpha.id]),
+        (charlie.id, picked[charlie.id]),
+    ]
+
+
 # The socket.
 
 

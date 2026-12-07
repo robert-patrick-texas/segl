@@ -263,8 +263,8 @@ def docker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     def stand_in(*arguments: str, quiet: bool = False) -> int:
         said["calls"].append(arguments)
         if arguments[0] == "build":
-            built = Path(arguments[arguments.index("--iidfile") + 1])
-            built.write_text("sha256:0123abcd\n")
+            if isinstance(said["build"], BaseException):
+                raise said["build"]
             return said["build"]
         if arguments[0] == "run":
             if isinstance(said["run"], BaseException):
@@ -304,19 +304,24 @@ def test_in_the_container_the_tree_is_built_and_the_run_is_this_script_there(
 
     assert e2e.main(["--", "slot.spec.ts", "--project", "board"]) == 0
 
-    build, run, remove = docker["calls"]
-    assert build[:5] == ("build", "--file", "deploy/Containerfile", "--tag", "segl-dev")
-    assert build[-1] == "."
+    build, run, remove, untag = docker["calls"]
     name = f"segl-e2e-{os.getpid()}"
-    # The image of this build, by its id: another tree may move the tag meanwhile.
-    # No network: no port, and no interface on the host. The setting for the
+    image = f"segl-dev:{name}"
+    assert build == (
+        *("build", "--file", "deploy/Containerfile", "--tag", "segl-dev", "--tag", image, "."),
+    )
+    # The image of this build, by a name of its own: another tree's build moves
+    # segl-dev, and Docker may then delete the image this run built. No
+    # network: no port, and no interface on the host. The setting for the
     # groups goes in with the run.
     assert run == (
         *("run", "--init", "--network=none", f"--name={name}"),
-        *("--env=SEGL_TEST_GROUPS", "sha256:0123abcd"),
+        *("--env=SEGL_TEST_GROUPS", image),
         *("uv", "run", "python", "scripts/e2e.py", "--", "slot.spec.ts", "--project", "board"),
     )
     assert remove == ("rm", "--force", name)
+    # The run's own name goes: segl-dev stays, as the next build's cache.
+    assert untag == ("image", "rm", image)
     said = capfd.readouterr().out
     assert "e2e: in the dev container, built from this tree (SEGL_E2E_CONTAINER=0" in said
 
@@ -334,6 +339,7 @@ def test_a_failure_in_the_container_fails_the_run_and_its_traces_come_out(
     assert docker["calls"][2:] == [
         ("cp", f"{name}:/work/web/test-results", str(tmp_path)),
         ("rm", "--force", name),
+        ("image", "rm", f"segl-dev:{name}"),
     ]
     # Only this run's traces are there afterwards.
     assert not stale.exists()
@@ -347,8 +353,21 @@ def test_an_image_that_does_not_build_fails_the_run_and_starts_no_container(
 
     assert e2e.main([]) == 1
 
-    assert [call[0] for call in docker["calls"]] == ["build"]
+    assert [call[0] for call in docker["calls"]] == ["build", "image"]
     assert "the dev image did not build (deploy/Containerfile)" in capfd.readouterr().out
+
+
+def test_a_build_stopped_by_ctrl_c_starts_no_container_and_its_name_goes(
+    docker: dict[str, Any],
+) -> None:
+    docker["build"] = KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        e2e.main([])
+
+    name = f"segl-e2e-{os.getpid()}"
+    assert [call[0] for call in docker["calls"]] == ["build", "image"]
+    assert docker["calls"][-1] == ("image", "rm", f"segl-dev:{name}")
 
 
 def test_a_stopped_run_in_the_container_leaves_no_container(docker: dict[str, Any]) -> None:
@@ -357,7 +376,8 @@ def test_a_stopped_run_in_the_container_leaves_no_container(docker: dict[str, An
     with pytest.raises(KeyboardInterrupt):
         e2e.main([])
 
-    assert docker["calls"][-1] == ("rm", "--force", f"segl-e2e-{os.getpid()}")
+    name = f"segl-e2e-{os.getpid()}"
+    assert docker["calls"][-2:] == [("rm", "--force", name), ("image", "rm", f"segl-dev:{name}")]
 
 
 @pytest.mark.parametrize("status", [0, 1])
@@ -380,7 +400,7 @@ def test_the_report_and_the_part_from_the_container_come_out(
     )
     # A failed run's report comes out too: it says which tests failed.
     assert docker["calls"][2] == ("cp", f"{name}:/tmp/segl-e2e-report.json", str(report))
-    assert docker["calls"][-1] == ("rm", "--force", name)
+    assert docker["calls"][-2:] == [("rm", "--force", name), ("image", "rm", f"segl-dev:{name}")]
 
 
 def test_a_host_with_no_docker_is_told_what_to_do(
@@ -392,6 +412,19 @@ def test_a_host_with_no_docker_is_told_what_to_do(
 
     said = capsys.readouterr().out
     assert "no docker here. Install Docker, or set SEGL_E2E_CONTAINER=0 to run here" in said
+
+
+def test_a_run_with_no_docker_says_so_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("SEGL_E2E_CONTAINER")
+
+    assert e2e.main([]) == 1
+
+    said = capsys.readouterr().out
+    assert said.count("no docker here.") == 1
+    assert "the dev image did not build" in said
 
 
 # What stands in for `npx playwright test` when the script itself is run: a
