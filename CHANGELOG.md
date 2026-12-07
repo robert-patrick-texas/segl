@@ -10,6 +10,7 @@ Test tooling. The browser tests run in the dev container with no setting, shellc
 
 - `scripts/e2e.py` runs the browser tests in the dev container by default, and so do `scripts/suite.py`, `scripts/release.py upgrade` and `cut`, and `scripts/testplan.py` on a host. `SEGL_E2E_CONTAINER=1` is no longer needed. `SEGL_E2E_CONTAINER=0` runs them on the host, and CI and the dev container set it. `--report` now works with the container: the report is copied out, so `scripts/testplan.py` runs on a host too. A host with no `docker` command is told to install Docker or set `SEGL_E2E_CONTAINER=0` (`docs/DEVELOPMENT.md`, the browser tests in the dev container).
 - `tests/test_shell_scripts.py` runs shellcheck 0.11.0 on every shell script, so pytest, the suite, and CI keep them clean. It comes from `shellcheck-py` 0.11.0.1, a new dev dependency pinned in `versions.toml`.
+- `scripts/e2e.py` runs its container with no network (`--network=none`). The tests need none, and such a container adds no interface to the host, so it no longer upsets browser tests that other work runs there.
 - `scripts/suite.py --changed` runs every browser test for a change to `deploy/Containerfile` or `.dockerignore`: the browser tests run in the image they make.
 - pytest runs 11 workers at most for an `-n` on the command line too (`--maxprocesses` in `pyproject.toml`). No more have ports of their own.
 

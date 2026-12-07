@@ -232,7 +232,9 @@ def run_in_container(args: argparse.Namespace) -> int:
 
     The image is built from the tree as it is, less what .dockerignore names,
     and the container is one of that build, whatever the tag names by then.
-    It publishes no port: the tests' servers and the browser are all inside.
+    It has no network but its own loopback (`--network=none`): the tests'
+    servers and the browser are all inside. So it adds no interface to the
+    host, and other work's browser tests on the host are not upset by it.
     After a failure the traces are copied out to web/test-results, where a run
     on the host leaves them. The report of `--report` is copied out to the file
     named. The container is removed, after Ctrl+C too.
@@ -262,7 +264,9 @@ def run_in_container(args: argparse.Namespace) -> int:
     if args.playwright:
         inside += ["--", *args.playwright]
     try:
-        status = _docker("run", "--init", f"--name={name}", *settings, image, *inside)
+        status = _docker(
+            "run", "--init", "--network=none", f"--name={name}", *settings, image, *inside
+        )
         if args.report is not None:
             # The run inside leaves no report when a group left none, as here.
             _docker("cp", f"{name}:{IMAGE_REPORT}", str(args.report.resolve()), quiet=True)

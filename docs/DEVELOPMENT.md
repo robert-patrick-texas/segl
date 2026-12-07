@@ -106,7 +106,7 @@ SEGL_E2E_CONTAINER=0 python3 scripts/e2e.py   # every browser test, on this host
 
 `scripts/e2e.py` builds the dev image from the tree as it is (`deploy/Containerfile`, tagged `segl-dev`) and runs itself in a container of that build, with the same arguments. A container has a network of its own, which the host's other containers do not change.
 
-- The container publishes no port. The tests' servers and the browser are all inside it, so `SEGL_E2E_PORT` does not matter there, and two trees can run at once.
+- The container has no network but its own loopback (`--network=none`). The tests' servers and the browser are all inside it, so `SEGL_E2E_PORT` does not matter there, and two trees can run at once. It adds no network interface to the host, so it does not upset browser tests that other work runs on the host.
 - `SEGL_TEST_GROUPS` and `SEGL_TEST_WAIT` go in with the run.
 - After a failure, the container's traces are copied to `web/test-results/`, in place of what was there.
 - The container is removed when the run ends, and after a stop.

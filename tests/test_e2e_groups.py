@@ -309,9 +309,11 @@ def test_in_the_container_the_tree_is_built_and_the_run_is_this_script_there(
     assert build[-1] == "."
     name = f"segl-e2e-{os.getpid()}"
     # The image of this build, by its id: another tree may move the tag meanwhile.
-    # No port is published, and the setting for the groups goes in with the run.
+    # No network: no port, and no interface on the host. The setting for the
+    # groups goes in with the run.
     assert run == (
-        *("run", "--init", f"--name={name}", "--env=SEGL_TEST_GROUPS", "sha256:0123abcd"),
+        *("run", "--init", "--network=none", f"--name={name}"),
+        *("--env=SEGL_TEST_GROUPS", "sha256:0123abcd"),
         *("uv", "run", "python", "scripts/e2e.py", "--", "slot.spec.ts", "--project", "board"),
     )
     assert remove == ("rm", "--force", name)
