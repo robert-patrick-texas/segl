@@ -85,10 +85,10 @@ WEB_E2E: tuple[str, ...] = (sys.executable, "scripts/e2e.py")
 # The browser of the pinned Playwright, fetched into the user's cache before
 # the browser tests. Each Playwright release has a browser build of its own,
 # so a moved pin needs a new one, and the command is quick when the build is
-# there. CI fetches its own (`--with-deps`). Not when PW_WS_ENDPOINT names a
-# browser running elsewhere, or SEGL_E2E_CONTAINER runs the browser tests in
-# the dev container, which has its own (docs/DEVELOPMENT.md, browsers for the
-# tests).
+# there. CI fetches its own (`--with-deps`). Not when scripts/e2e.py runs the
+# browser tests in the dev container, which has its own, as it does unless
+# SEGL_E2E_CONTAINER=0, or when PW_WS_ENDPOINT names a browser running
+# elsewhere (docs/DEVELOPMENT.md, browsers for the tests).
 BROWSER: tuple[str, ...] = (
     *("npm", "--prefix", "web", "exec", "--"),
     *("playwright", "install", "chromium"),
@@ -134,8 +134,8 @@ def has_web(root: Path) -> bool:
 def browser_elsewhere() -> bool:
     """Report whether the browser tests use a browser that is not this host's.
 
-    `PW_WS_ENDPOINT` names one running elsewhere, and with `SEGL_E2E_CONTAINER`
-    scripts/e2e.py runs the tests in the dev container, on its browser.
+    scripts/e2e.py runs the tests in the dev container, on its browser, unless
+    `SEGL_E2E_CONTAINER=0`. `PW_WS_ENDPOINT` names one running elsewhere.
     """
     return bool(os.environ.get("PW_WS_ENDPOINT")) or e2e.wants_container()
 

@@ -274,19 +274,25 @@ def docker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
 
     monkeypatch.setattr(e2e, "_docker", stand_in)
     monkeypatch.setattr(e2e, "WEB", tmp_path)
-    monkeypatch.setenv("SEGL_E2E_CONTAINER", "1")
+    # The dev container is the default: tests/conftest.py's setting goes.
+    monkeypatch.delenv("SEGL_E2E_CONTAINER")
     monkeypatch.delenv("SEGL_TEST_GROUPS", raising=False)
     monkeypatch.delenv("SEGL_TEST_WAIT", raising=False)
     return said
 
 
-@pytest.mark.parametrize(("value", "wanted"), [("1", True), ("0", False), ("", False)])
-def test_the_container_is_asked_for_by_a_setting(
-    monkeypatch: pytest.MonkeyPatch, value: str, wanted: bool
+@pytest.mark.parametrize(
+    ("value", "wanted"), [("0", False), (" 0 ", False), ("1", True), ("", True), (None, True)]
+)
+def test_the_container_is_the_default_and_a_setting_of_0_runs_here(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, wanted: bool
 ) -> None:
-    assert not e2e.wants_container()  # tests/conftest.py takes a developer's setting away
+    assert not e2e.wants_container()  # tests/conftest.py sets 0, whatever a developer set
 
-    monkeypatch.setenv("SEGL_E2E_CONTAINER", value)
+    if value is None:
+        monkeypatch.delenv("SEGL_E2E_CONTAINER")
+    else:
+        monkeypatch.setenv("SEGL_E2E_CONTAINER", value)
 
     assert e2e.wants_container() is wanted
 
@@ -309,7 +315,8 @@ def test_in_the_container_the_tree_is_built_and_the_run_is_this_script_there(
         *("uv", "run", "python", "scripts/e2e.py", "--", "slot.spec.ts", "--project", "board"),
     )
     assert remove == ("rm", "--force", name)
-    assert "e2e: in the dev container (SEGL_E2E_CONTAINER)" in capfd.readouterr().out
+    said = capfd.readouterr().out
+    assert "e2e: in the dev container, built from this tree (SEGL_E2E_CONTAINER=0" in said
 
 
 def test_a_failure_in_the_container_fails_the_run_and_its_traces_come_out(
@@ -351,14 +358,38 @@ def test_a_stopped_run_in_the_container_leaves_no_container(docker: dict[str, An
     assert docker["calls"][-1] == ("rm", "--force", f"segl-e2e-{os.getpid()}")
 
 
-def test_a_report_does_not_go_with_the_container(
-    docker: dict[str, Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("status", [0, 1])
+def test_the_report_and_the_part_from_the_container_come_out(
+    docker: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: int
 ) -> None:
-    with pytest.raises(SystemExit):
-        e2e.main(["--report", str(tmp_path / "all.json")])
+    # scripts/testplan.py reads the report, on a host and in the dev container.
+    docker["run"] = status
+    monkeypatch.setenv("SEGL_TEST_GROUPS", "3")
+    report = tmp_path / "all.json"
 
-    assert "--report does not go with SEGL_E2E_CONTAINER" in capsys.readouterr().err
-    assert docker["calls"] == []
+    arguments = ["--part", "2/2", "--report", str(report), "--", "--project", "board"]
+    assert e2e.main(arguments) == status
+
+    name = f"segl-e2e-{os.getpid()}"
+    run = docker["calls"][1]
+    assert run[-6:] == (
+        *("scripts/e2e.py", "--part=2/2", "--report=/tmp/segl-e2e-report.json"),
+        *("--", "--project", "board"),
+    )
+    # A failed run's report comes out too: it says which tests failed.
+    assert docker["calls"][2] == ("cp", f"{name}:/tmp/segl-e2e-report.json", str(report))
+    assert docker["calls"][-1] == ("rm", "--force", name)
+
+
+def test_a_host_with_no_docker_is_told_what_to_do(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    assert e2e._docker("version") == 127
+
+    said = capsys.readouterr().out
+    assert "no docker here. Install Docker, or set SEGL_E2E_CONTAINER=0 to run here" in said
 
 
 # What stands in for `npx playwright test` when the script itself is run: a
@@ -470,3 +501,13 @@ def test_spec_files_named_get_no_more_groups_than_there_are(
     out = capfd.readouterr().out
     assert "e2e: 1 group(s), one for each spec file named" in out
     assert "group 1 of 1" in out
+
+
+def test_ci_and_the_dev_container_run_the_browser_tests_where_they_are() -> None:
+    # A CI runner has no other work to change its network, and the dev container
+    # is the place itself. Without the setting each would build the image again.
+    containerfile = (ROOT / "deploy" / "Containerfile").read_text(encoding="utf-8")
+    lines = re.sub(r"\\\n\s*", " ", containerfile).splitlines()
+    assert any(line.startswith("ENV ") and "SEGL_E2E_CONTAINER=0" in line.split() for line in lines)
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert ci.count("run: python3 scripts/e2e.py") == ci.count('SEGL_E2E_CONTAINER: "0"') == 1

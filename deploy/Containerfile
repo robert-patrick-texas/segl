@@ -68,11 +68,13 @@ COPY --from=uv /uv /uvx /usr/local/bin/
 WORKDIR /work
 # SEGL_REQUIRE_NGINX: here the tests through nginx fail, not skip, without nginx.
 # SEGL_DEV_CONTAINER: scripts/testplan.py judges T-018 where this is set.
+# SEGL_E2E_CONTAINER=0: here scripts/e2e.py runs the browser tests itself.
 ENV UV_LINK_MODE=copy \
     UV_PYTHON_PREFERENCE=only-managed \
     UV_COMPILE_BYTECODE=0 \
     SEGL_REQUIRE_NGINX=1 \
     SEGL_DEV_CONTAINER=1 \
+    SEGL_E2E_CONTAINER=0 \
     npm_config_update_notifier=false
 
 # Python and the locked packages first, so a source change reuses this layer.

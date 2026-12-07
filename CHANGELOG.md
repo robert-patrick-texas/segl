@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Test tooling: the browser tests run in the dev container with no setting.
+
+### Changed
+
+- `scripts/e2e.py` runs the browser tests in the dev container by default, and so do `scripts/suite.py`, `scripts/release.py upgrade` and `cut`, and `scripts/testplan.py` on a host. `SEGL_E2E_CONTAINER=1` is no longer needed. `SEGL_E2E_CONTAINER=0` runs them on the host, and CI and the dev container set it. `--report` now works with the container: the report is copied out, so `scripts/testplan.py` runs on a host too. A host with no `docker` command is told to install Docker or set `SEGL_E2E_CONTAINER=0` (`docs/DEVELOPMENT.md`, the browser tests in the dev container).
+
 ## 0.11.0 — 2026-12-06
 
 Test and release tooling, and drawio 32.8.2 on slot 9. The browser tests can run in the dev container, which now builds faster after a version move, and SIGTERM stops the suite and its commands. `upgrade` refreshes the lock files and keeps its pass, pytest workers no longer share ports, and seven components move to their newest releases.

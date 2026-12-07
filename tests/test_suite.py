@@ -124,10 +124,11 @@ def test_a_browser_running_elsewhere_is_not_fetched(
 
 def test_the_dev_containers_browser_is_not_fetched_here(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PW_WS_ENDPOINT", raising=False)
+    # tests/conftest.py sets SEGL_E2E_CONTAINER=0: the browser tests run here.
     assert suite.BROWSER in suite.whole_suite(ROOT)
 
-    # scripts/e2e.py then runs the browser tests in the dev container.
-    monkeypatch.setenv("SEGL_E2E_CONTAINER", "1")
+    # The default: scripts/e2e.py runs the browser tests in the dev container.
+    monkeypatch.delenv("SEGL_E2E_CONTAINER")
 
     assert suite.BROWSER not in suite.whole_suite(ROOT)
     assert suite.WEB_E2E in suite.whole_suite(ROOT)

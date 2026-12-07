@@ -43,6 +43,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import e2e
+
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / "tests" / "testplan.toml"
 
@@ -237,7 +239,12 @@ def environment() -> list[str]:
         for browser in json.loads(browsers.read_text(encoding="utf-8"))["browsers"]:
             if browser["name"] == "chromium":
                 chromium = browser["browserVersion"]
-    where = "through PW_WS_ENDPOINT" if os.environ.get("PW_WS_ENDPOINT") else "run here"
+    if e2e.wants_container():
+        where = "in the dev container"
+    elif os.environ.get("PW_WS_ENDPOINT"):
+        where = "through PW_WS_ENDPOINT"
+    else:
+        where = "run here"
     place = "in" if os.environ.get(CONTAINER_MARK) else "not in"
     return [
         f"segl {versions['project']['version']}, revision: {revision}, {place} the dev container",

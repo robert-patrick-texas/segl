@@ -540,3 +540,16 @@ def test_the_environment_lines_name_what_an_evidence_block_needs() -> None:
     assert f"Excalidraw {excalidraw.group(1)}" in lines
     assert "revision: " in lines
     assert "Node " in lines
+
+
+def test_the_environment_lines_say_where_the_browser_ran(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PW_WS_ENDPOINT", raising=False)
+    # tests/conftest.py sets SEGL_E2E_CONTAINER=0, as the dev container does.
+    assert testplan.environment()[-1].endswith(", run here")
+
+    monkeypatch.setenv("PW_WS_ENDPOINT", "ws://127.0.0.1:3124/")
+    assert testplan.environment()[-1].endswith(", through PW_WS_ENDPOINT")
+
+    # The default on a host: scripts/e2e.py runs the browser tests in the dev container.
+    monkeypatch.delenv("SEGL_E2E_CONTAINER")
+    assert testplan.environment()[-1].endswith(", in the dev container")
