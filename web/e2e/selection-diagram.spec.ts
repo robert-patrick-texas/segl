@@ -27,7 +27,7 @@
  * person and its cell. `diagram.spec.ts` holds an outline to its cell's
  * place.
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import {
 	area,
 	type Area,
@@ -52,10 +52,25 @@ async function expectOutline(page: Page, who: Person, cell: string): Promise<voi
 	await expect(outline, `${who.name}'s outline of ${cell}`).toBeVisible();
 	await expect(outlines(page, who.id), `${who.name}'s outlines`).toHaveCount(1);
 	// The color is the stroke of the outline's node, or of a node inside it.
-	const strokes = await outline.evaluate((node) =>
-		[node, ...Array.from(node.querySelectorAll('*'))].map((each) => getComputedStyle(each).stroke)
-	);
-	expect(strokes, `${who.name}'s color`).toContain(`rgb(${who.color.join(', ')})`);
+	// The frame may draw the outline again meanwhile, and a node it removed
+	// has no style: read again until the color shows.
+	await expect
+		.poll(() => strokesOf(outline), { message: `${who.name}'s color` })
+		.toContain(`rgb(${who.color.join(', ')})`);
+}
+
+/** The strokes of an outline's node and the nodes in it, or none while it is drawn again. */
+function strokesOf(outline: Locator): Promise<string[]> {
+	return outline
+		.evaluate(
+			(node) =>
+				[node, ...Array.from(node.querySelectorAll('*'))].map(
+					(each) => getComputedStyle(each).stroke
+				),
+			undefined,
+			{ timeout: 1000 }
+		)
+		.catch(() => []);
 }
 
 /**

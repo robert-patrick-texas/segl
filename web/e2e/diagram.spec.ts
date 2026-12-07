@@ -775,10 +775,22 @@ test('each browser sees the other’s selection outlined, on its page and not on
 		.locator('svg path')
 		.last()
 		.evaluate((arrow) => getComputedStyle(arrow).fill);
-	const strokes = await theirOutline.evaluate((node) =>
-		[node, ...Array.from(node.querySelectorAll('*'))].map((el) => getComputedStyle(el).stroke)
-	);
-	expect(strokes).toContain(color);
+	// The frame may draw the outline again meanwhile, and a node it removed
+	// has no style: read again until the color shows.
+	await expect
+		.poll(() =>
+			theirOutline
+				.evaluate(
+					(node) =>
+						[node, ...Array.from(node.querySelectorAll('*'))].map(
+							(el) => getComputedStyle(el).stroke
+						),
+					undefined,
+					{ timeout: 1000 }
+				)
+				.catch(() => [])
+		)
+		.toContain(color);
 
 	// On another page the first's selection is not outlined. Back on its page, it is.
 	await turnTo(other, 1);
