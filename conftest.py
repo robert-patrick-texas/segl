@@ -27,7 +27,8 @@ runs, does not wait either: it takes the workers there is room for now, and
 one process when there is none. `-n 0` is one process for any run, and
 `SEGL_TEST_GROUPS` and `SEGL_TEST_WAIT` are read as scripts/e2e.py reads them
 (docs/DEVELOPMENT.md, checks). pytest runs 11 workers at most, whatever
-`SEGL_TEST_GROUPS` says: no more have ports of their own (tests/harness.py).
+`SEGL_TEST_GROUPS` or `-n` says: no more have ports of their own
+(tests/harness.py, and `--maxprocesses` in pyproject.toml).
 """
 
 import os

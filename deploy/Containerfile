@@ -90,7 +90,7 @@ COPY --chown=ubuntu:ubuntu . .
 # for the build to the real one. The build keeps drawio's release in its
 # cache folder (web/scripts/drawio.ts). Here that folder is a build cache, so
 # the next build fetches nothing, and the image does not hold it.
-# sharing=private: two builds at once must not unpack drawio in one folder.
+# sharing=private: each build has the cache to itself.
 RUN --mount=type=cache,target=/home/ubuntu/.cache/segl,uid=1000,gid=1000,sharing=private \
     uv sync --locked \
     && npm --prefix web run check \
@@ -98,6 +98,11 @@ RUN --mount=type=cache,target=/home/ubuntu/.cache/segl,uid=1000,gid=1000,sharing
     && npm --prefix web run format:check \
     && npm --prefix web run build \
     && uv run pytest
+
+# The environment is synced above, so a start syncs nothing and needs no
+# network. pytest's bytecode under src/ would otherwise make `uv run` build
+# segl again, and fetch hatchling for it.
+ENV UV_NO_SYNC=1
 
 # T-001 to T-016, T-019, and T-020 (docs/TEST-PLAN.md T-018).
 CMD ["uv", "run", "python", "scripts/testplan.py"]

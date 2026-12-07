@@ -483,8 +483,9 @@ IMPORT_FOLDERS = ("scripts", "tools/md2html", "tests")
 TEST_FOLDERS = ("tests", "tools/md2html")
 PYTHON_ENV = ("pyproject.toml", "uv.lock", ".python-version")
 WEB_ENV = ("web/package.json", "web/package-lock.json", "web/.node-version")
-# What every change runs: each source file must carry the license header.
-EVERY_CHANGE = ("tests/test_license_headers.py",)
+# What every change runs: each source file must carry the license header, and
+# each shell script must pass shellcheck.
+EVERY_CHANGE = ("tests/test_license_headers.py", "tests/test_shell_scripts.py")
 # Started as a process (`python -m segl`), which an import does not show.
 _RUNS_SEGL = re.compile(r"""["']-m["'],\s*["']segl["']|-m segl\b""")
 _FILE_NAME = re.compile(r"^[\w.-]+\.\w+$")
@@ -499,6 +500,9 @@ NOT_SERVED = (PACKAGE + "/update/",)
 # The dev container's recipe is not packaged.
 INSTALLS = ("deploy/", PACKAGE + "/update/", PACKAGE + "/cli.py")
 NOT_INSTALLED = ("deploy/Containerfile",)
+# The dev image's recipe and what it leaves out: scripts/e2e.py runs the
+# browser tests in the image it builds, unless SEGL_E2E_CONTAINER=0.
+DEV_IMAGE = ("deploy/Containerfile", ".dockerignore")
 
 
 def module_name(path: str) -> str | None:
@@ -799,6 +803,10 @@ def _cover(path: str, graph: Graph, web_texts: dict[str, str], needs: _Needs) ->
         needs.e2e_all = True
         needs.web_build = True
         what.append("every browser test")
+    if path in DEV_IMAGE:
+        needs.e2e_all = True
+        needs.web_build = True
+        what.append("every browser test, in the image it builds")
     if path.startswith(INSTALLS) and path not in NOT_INSTALLED and pure.suffix != ".md":
         needs.install_test = True
         what.append("the install test")

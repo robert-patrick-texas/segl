@@ -12,7 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -210,6 +219,56 @@ describe('ensureDrawio', () => {
 		await expect(
 			ensureDrawio({ version: '1.2.3', sha256: sha256(war) }, root, async () => war)
 		).rejects.toThrow(/PostConfig/);
+		// The refused build leaves no half behind.
+		expect(readdirSync(root).filter((name) => name.includes('partial'))).toEqual([]);
+	});
+
+	test('a folder another build put in place meanwhile stays, and is used', async () => {
+		const war = zip(WAR);
+		const pin = { version: '1.2.3', sha256: sha256(war) };
+		const theirs = join(root, '1.2.3');
+		// The other build finishes while this one fetches.
+		const download = async () => {
+			mkdirSync(theirs);
+			writeFileSync(join(theirs, 'theirs'), '');
+			writeFileSync(join(theirs, '.segl-sha256'), `${pin.sha256}\n`);
+			return war;
+		};
+
+		const folder = await ensureDrawio(pin, root, download);
+
+		expect(folder).toBe(theirs);
+		expect(existsSync(join(folder, 'theirs'))).toBe(true);
+		expect(readdirSync(root).sort()).toEqual(['1.2.3', 'draw-1.2.3.war']);
+	});
+
+	test('a half a stopped build left goes once it is an hour old', async () => {
+		const war = zip(WAR);
+		const hours = (count: number) => new Date(Date.now() - count * 60 * 60 * 1000);
+		for (const name of ['1.2.3.partial', '1.2.3.partial-Old123', '1.0.0.partial-Old456']) {
+			mkdirSync(join(root, name));
+			utimesSync(join(root, name), hours(2), hours(2));
+		}
+		writeFileSync(join(root, 'draw-1.2.3.war.99.partial'), 'half');
+		utimesSync(join(root, 'draw-1.2.3.war.99.partial'), hours(2), hours(2));
+		// Another build's, which is unpacking now.
+		mkdirSync(join(root, '1.2.3.partial-New789'));
+
+		await ensureDrawio({ version: '1.2.3', sha256: sha256(war) }, root, async () => war);
+
+		expect(readdirSync(root).sort()).toEqual(['1.2.3', '1.2.3.partial-New789', 'draw-1.2.3.war']);
+	});
+
+	test('a folder of another release under the same name is put right', async () => {
+		const war = zip(WAR);
+		const pin = { version: '1.2.3', sha256: sha256(war) };
+		mkdirSync(join(root, '1.2.3'));
+		writeFileSync(join(root, '1.2.3', '.segl-sha256'), `${'b'.repeat(64)}\n`);
+
+		const folder = await ensureDrawio(pin, root, async () => war);
+
+		expect(readFileSync(join(folder, '.segl-sha256'), 'utf8')).toBe(`${pin.sha256}\n`);
+		expect(existsSync(join(folder, 'js/app.min.js'))).toBe(true);
 	});
 });
 

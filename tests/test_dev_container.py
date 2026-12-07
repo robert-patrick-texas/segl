@@ -77,3 +77,13 @@ def test_drawio_stays_in_a_private_build_cache() -> None:
     assert any(DRAWIO_CACHE.items() <= mount.items() for mount in mounts), (
         f"the web build's mounts are {mounts}, and none has {DRAWIO_CACHE}"
     )
+
+
+def test_a_start_syncs_nothing_and_needs_no_network() -> None:
+    # pytest's bytecode under src/ makes uv build segl again at the start,
+    # which fetches hatchling, unless a start does not sync.
+    steps = image_steps()
+    last_run = max(index for index, step in enumerate(steps) if step.startswith("RUN "))
+    after = [step.split() for step in steps[last_run + 1 :] if step.startswith("ENV ")]
+
+    assert any("UV_NO_SYNC=1" in words for words in after), "no UV_NO_SYNC=1 after the build"

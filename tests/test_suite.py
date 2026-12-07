@@ -760,7 +760,9 @@ CASES: list[tuple[str, set[str], set[str], set[str]]] = [
     ("web/e2e/pages.ts", {E2E}, {INSTALL}, set()),
     ("deploy/debian/postinst", {INSTALL}, {E2E}, {"tests/test_package.py"}),
     ("deploy/nginx/segl-board.conf", {E2E, INSTALL}, set(), {"tests/test_mount.py"}),
-    ("deploy/Containerfile", set(), {INSTALL, E2E}, set()),
+    # The browser tests run in the image these two make (scripts/e2e.py).
+    ("deploy/Containerfile", {E2E, BUILD}, {INSTALL}, {"tests/test_dev_container.py"}),
+    (".dockerignore", {E2E, BUILD}, {INSTALL}, set()),
     ("uv.lock", {"uv sync", "uv run pytest"}, {E2E}, {"all"}),
     (
         "web/package-lock.json",

@@ -68,7 +68,7 @@ from pathlib import Path
 from typing import Any
 
 import capacity
-from release_proc import stop_once
+from release_proc import CommandError, Runner, stop_once
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
@@ -214,11 +214,14 @@ def wants_container() -> bool:
 def _docker(*arguments: str, quiet: bool = False) -> int:
     """Run one docker command from the repository root. Return its exit status.
 
-    A host with no `docker` command gets a line that says what to do, and 127.
+    A stop reaches it as it reaches the suite's commands (scripts/release_proc.py):
+    the interrupt, time to end, and the kill after 30 seconds. `docker run`
+    hands the interrupt to the run inside, which stops its groups. A host with
+    no `docker` command gets a line that says what to do, and 127.
     """
     try:
-        done = subprocess.run(["docker", *arguments], cwd=ROOT, check=False, capture_output=quiet)
-    except FileNotFoundError:
+        done = Runner(ROOT).run(["docker", *arguments], check=False, capture=quiet)
+    except CommandError:
         print(f"e2e: no docker here. Install Docker, or set {CONTAINER_SETTING}=0 to run here")
         return 127
     return done.returncode

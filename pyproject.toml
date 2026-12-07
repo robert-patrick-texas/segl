@@ -40,6 +40,8 @@ dev = [
     # how many: what scripts/capacity.py finds room for.
     "pytest-xdist==3.8.0",
     "ruff==0.17.6",
+    # shellcheck for the shell scripts (tests/test_shell_scripts.py).
+    "shellcheck-py==0.11.0.1",
     "ty==1.2.0",
 ]
 # tools/md2html's packages, so pytest and ty can resolve them. md2html keeps
@@ -97,4 +99,14 @@ testpaths = ["tests", "tools"]
 pythonpath = ["tools/md2html", "scripts", "tests"]
 # -n auto: as many worker processes as the machine has room for now, which
 # conftest.py at the root decides. `-n 0` is one process, as before.
-addopts = ["-ra", "--strict-markers", "--import-mode=importlib", "-n", "auto"]
+# --maxprocesses: no more workers than have ports of their own (tests/harness.py),
+# for `-n 12` on the command line too.
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--import-mode=importlib",
+    "-n",
+    "auto",
+    "--maxprocesses",
+    "11",
+]

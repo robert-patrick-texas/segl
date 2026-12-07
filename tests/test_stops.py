@@ -26,6 +26,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +34,7 @@ import e2e
 import harness
 import pytest
 import release_proc
+from release_progress import Progress
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -62,6 +64,11 @@ import signal, sys
 from pathlib import Path
 scripts, script, mode, work, command_text = sys.argv[1:]
 sys.path.insert(0, scripts)
+if mode == "terminal":
+    # Its standard input is a terminal: it becomes the session's own, with
+    # this process group in its foreground, as a shell runs a command.
+    import fcntl, termios
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 # A shell without job control starts a background job with interrupts ignored
 # (`suite.py &` in a script), and every command started from it inherits that.
 ignored = mode == "background"
@@ -137,8 +144,14 @@ def _lines(said: Path, count: int, errors: Path) -> list[str]:
         ("release", "foreground", "ctrl-c", "SIGINT"),
         ("release-plain", "foreground", "sigterm", "SIGINT"),
         ("release-plain", "background", "sigterm", "SIGTERM"),
-        # The terminal's interrupt reaches a plain command too: no second one.
+        # Away from a terminal a plain command has a group of its own, and the
+        # script tells it once, whoever had the signal: the script alone, as an
+        # editor's stop button sends it, or the script's whole group.
         ("release-plain", "foreground", "ctrl-c", "SIGINT"),
+        ("release-plain", "foreground", "sigint", "SIGINT"),
+        ("release-plain", "foreground", "sigterm-to-the-group", "SIGINT"),
+        # At a terminal, Ctrl+C reaches a plain command too: no second one.
+        ("release-plain", "terminal", "ctrl-c", "SIGINT"),
         ("e2e", "foreground", "sigterm", "SIGINT"),
     ],
     ids=[
@@ -149,7 +162,10 @@ def _lines(said: Path, count: int, errors: Path) -> list[str]:
         "release-after-ctrl-c",
         "release-plain-command",
         "release-plain-command-in-the-background",
-        "release-plain-command-after-ctrl-c",
+        "release-plain-command-after-sigint-to-the-group",
+        "release-plain-command-after-sigint-to-the-script",
+        "release-plain-command-after-sigterm-to-the-group",
+        "release-plain-command-after-ctrl-c-at-a-terminal",
         "e2e",
     ],
 )
@@ -158,8 +174,9 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
 ) -> None:
     # In the foreground the command is told with an interrupt, as on Ctrl+C.
     # In the background it ignores that, and one SIGTERM follows (SG-3). A
-    # watched command is a session of its own; a plain one shares the script's
-    # process group, which Ctrl+C in a terminal reaches as a whole.
+    # watched command is a session of its own. A plain one shares the script's
+    # process group at a terminal, which Ctrl+C reaches as a whole, and has a
+    # group of its own elsewhere.
     said = tmp_path / "said"
     errors = tmp_path / "script.stderr"
     environment = {
@@ -174,9 +191,11 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
         environment["SEGL_TEST_GROUPS"] = "1"
         environment["SEGL_E2E_PORT"] = str(_group_base())
     driver = [sys.executable, "-c", DRIVER, str(SCRIPTS), script, mode, str(tmp_path), COMMAND]
+    terminal, its_end = os.openpty() if mode == "terminal" else (-1, -1)
     with errors.open("w") as stderr:
         process = subprocess.Popen(
             driver,
+            stdin=its_end if mode == "terminal" else None,
             stdout=subprocess.DEVNULL,
             stderr=stderr,
             env=environment,
@@ -185,8 +204,17 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
     command = 0
     try:
         command = int(_lines(said, 1, errors)[0].split()[1])
-        if first == "ctrl-c":
+        if script == "release-plain":
+            group = process.pid if mode == "terminal" else command
+            assert os.getpgid(command) == group, "the plain command's process group"
+        if mode == "terminal":
+            os.write(terminal, b"\x03")  # Ctrl+C, typed at the terminal
+        elif first == "ctrl-c":
             os.killpg(process.pid, signal.SIGINT)
+        elif first == "sigint":
+            process.send_signal(signal.SIGINT)
+        elif first == "sigterm-to-the-group":
+            os.killpg(process.pid, signal.SIGTERM)
         else:
             process.send_signal(signal.SIGTERM)
         _lines(said, 2, errors)  # the command was told, and its clean-up runs
@@ -205,6 +233,9 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
         if command and not _gone(command):
             # Without the stop, the command outlives the script.
             os.kill(command, signal.SIGKILL)
+        for end in (terminal, its_end):
+            if end >= 0:
+                os.close(end)
 
 
 # A command that starts a child with its own output, as `git push` starts ssh,
@@ -247,12 +278,13 @@ def test_a_stop_ends_when_the_command_has_ended_though_its_child_holds_the_outpu
         assert time.monotonic() - began < 5
         assert process.returncode == -signal.SIGINT, errors.read_text()
     finally:
-        # The command and its child share the script's process group.
+        # The command and its child share a process group of their own.
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
         process.wait()
         if child and not _gone(child):
-            os.kill(child, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(os.getpgid(child), signal.SIGKILL)
 
 
 def test_the_block_puts_the_handlers_back() -> None:
@@ -263,3 +295,63 @@ def test_the_block_puts_the_handlers_back() -> None:
         assert signal.getsignal(signal.SIGTERM) != before[1]
 
     assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
+
+
+# A script run as the suite runs scripts/e2e.py: a watched command, a session
+# of its own. It runs a plain command, as e2e.py runs `docker run`, which then
+# has a process group of its own, and it waits long for that command to stop.
+NESTED = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import release_proc
+release_proc.STOP_SECONDS = 60
+release_proc.Runner(Path(sys.argv[2])).run([sys.executable, "-c", sys.argv[3]], check=False)
+"""
+# A plain command that does not stop on an interrupt, as a hung one would not.
+STUBBORN = """
+import os, signal, time
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+with open(os.environ["STAND_IN_SAID"], "a") as said:
+    said.write(f"started {os.getpid()}" + chr(10))
+time.sleep(60)
+"""
+
+
+def test_the_kill_of_a_watched_command_ends_what_it_started_in_groups_of_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(release_proc, "STOP_SECONDS", 1.0)
+    monkeypatch.setattr(release_proc, "WATCH_SECONDS", 0.1)
+    said = tmp_path / "said"
+    errors = tmp_path / "script.stderr"
+    errors.write_text("(the output goes to the runner)")
+    monkeypatch.setenv("STAND_IN_SAID", str(said))
+    cancel = threading.Event()
+    results: list[release_proc.Result] = []
+    nested = [sys.executable, "-c", NESTED, str(SCRIPTS), str(tmp_path), STUBBORN]
+    runner = release_proc.Runner(tmp_path)
+
+    def run() -> None:
+        results.append(runner.run(nested, check=False, progress=Progress(), cancel=cancel))
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    command = 0
+    try:
+        command = int(_lines(said, 1, errors)[0].split()[1])
+        assert os.getpgid(command) == command, "away from a terminal, a group of its own"
+
+        cancel.set()  # the interrupt, then the kill a second later
+        thread.join(timeout=15)
+
+        assert results and results[0].stopped
+        deadline = time.monotonic() + 5
+        while not _gone(command) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert _gone(command), "the plain command outlived the kill of its script"
+    finally:
+        cancel.set()
+        thread.join(timeout=15)
+        if command and not _gone(command):
+            os.kill(command, signal.SIGKILL)

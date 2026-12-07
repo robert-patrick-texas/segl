@@ -4,11 +4,20 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-Test tooling: the browser tests run in the dev container with no setting.
+Test tooling. The browser tests run in the dev container with no setting, shellcheck joins the tests, and two drawio builds or a stop away from a terminal no longer go wrong.
 
 ### Changed
 
 - `scripts/e2e.py` runs the browser tests in the dev container by default, and so do `scripts/suite.py`, `scripts/release.py upgrade` and `cut`, and `scripts/testplan.py` on a host. `SEGL_E2E_CONTAINER=1` is no longer needed. `SEGL_E2E_CONTAINER=0` runs them on the host, and CI and the dev container set it. `--report` now works with the container: the report is copied out, so `scripts/testplan.py` runs on a host too. A host with no `docker` command is told to install Docker or set `SEGL_E2E_CONTAINER=0` (`docs/DEVELOPMENT.md`, the browser tests in the dev container).
+- `tests/test_shell_scripts.py` runs shellcheck 0.11.0 on every shell script, so pytest, the suite, and CI keep them clean. It comes from `shellcheck-py` 0.11.0.1, a new dev dependency pinned in `versions.toml`.
+- `scripts/suite.py --changed` runs every browser test for a change to `deploy/Containerfile` or `.dockerignore`: the browser tests run in the image they make.
+- pytest runs 11 workers at most for an `-n` on the command line too (`--maxprocesses` in `pyproject.toml`). No more have ports of their own.
+
+### Fixed
+
+- Two web builds at once on one drawio cache no longer break each other. Each unpacks drawio's release into a folder of its own, and the one that finishes second keeps the first one's folder. Before, they shared one `.partial` folder: four builds at once on an empty cache failed three of four. A half that a stopped build left goes when a later build finds it an hour old.
+- The dev image starts with no network (`docker run --network none segl-dev`). A start no longer builds segl again, which fetched hatchling.
+- Away from a terminal, a short command that a script runs, such as `git push` or `uv lock`, has a process group of its own, and the script tells it to stop once. Before, a SIGINT sent to the script alone, as from an editor's stop button, did not reach the command, and the script killed it after 30 seconds. A SIGTERM to the script's whole group gave it two signals. At a terminal, Ctrl+C reaches it once, as before. `scripts/e2e.py`'s `docker build` and `docker run` now stop the same way. The suite's kill of a command ends its whole session, so a short command that it ran in a group of its own goes too.
 
 ## 0.11.0 — 2026-12-06
 

@@ -32,6 +32,8 @@ import {
 	createReadStream,
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
@@ -177,11 +179,38 @@ export function sha256(bytes: Buffer): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** How old a half that a build left is before the next build removes it: no build takes so long. */
+const HALF_LEFT_MS = 60 * 60 * 1000;
+
+/** Remove the halves in the cache that stopped builds left: unpacked folders, and wars. */
+function removeLeftHalves(cache: string): void {
+	const now = Date.now();
+	for (const name of readdirSync(cache)) {
+		if (!name.includes('.partial')) continue;
+		const path = join(cache, name);
+		try {
+			if (now - statSync(path).mtimeMs > HALF_LEFT_MS) {
+				rmSync(path, { recursive: true, force: true });
+			}
+		} catch {
+			// Another build removed or moved it meanwhile.
+		}
+	}
+}
+
+/** Report whether `folder` holds the whole release whose war has this hash. */
+function unpacked(folder: string, sha: string): boolean {
+	const done = join(folder, '.segl-sha256');
+	return existsSync(done) && readFileSync(done, 'utf8').trim() === sha;
+}
+
 /**
  * Return the folder of the pinned release's web files, fetching and
  * unpacking it first when the cache lacks it.
  *
  * A war whose hash is not the pin's is refused, and nothing is unpacked.
+ * Two builds at once may share the cache: each unpacks into a folder of its
+ * own, and the one that finishes second keeps the first one's folder.
  */
 export async function ensureDrawio(
 	pin: DrawioPin,
@@ -189,8 +218,7 @@ export async function ensureDrawio(
 	download: (url: string) => Promise<Buffer> = fetchBytes
 ): Promise<string> {
 	const folder = join(cache, pin.version);
-	const done = join(folder, '.segl-sha256');
-	if (existsSync(done) && readFileSync(done, 'utf8').trim() === pin.sha256) return folder;
+	if (unpacked(folder, pin.sha256)) return folder;
 	mkdirSync(cache, { recursive: true });
 	const war = join(cache, `draw-${pin.version}.war`);
 	let bytes: Buffer = existsSync(war) ? readFileSync(war) : Buffer.alloc(0);
@@ -201,21 +229,38 @@ export async function ensureDrawio(
 		if (found !== pin.sha256) {
 			throw new Error(`drawio ${pin.version}: the war's SHA-256 is ${found}, not ${pin.sha256}`);
 		}
-		writeFileSync(war, bytes);
+		// Written beside its place and then moved, so no build reads half of it.
+		const fetched = `${war}.${process.pid}.partial`;
+		writeFileSync(fetched, bytes);
+		renameSync(fetched, war);
 	}
-	// Unpacked beside its place and then moved, so a stopped build leaves no half.
-	const partial = `${folder}.partial`;
-	rmSync(partial, { recursive: true, force: true });
-	const count = unpackWar(bytes, partial);
-	for (const path of SETTINGS_FILES) {
-		if (!existsSync(join(partial, path))) {
-			throw new Error(`drawio ${pin.version} has no ${path}, which segl replaces`);
+	// Unpacked beside its place and then moved, so a stopped build leaves no
+	// half in its place. The folder is this build's own, so another build does
+	// not unpack into it or take it away.
+	removeLeftHalves(cache);
+	const partial = mkdtempSync(`${folder}.partial-`);
+	try {
+		const count = unpackWar(bytes, partial);
+		for (const path of SETTINGS_FILES) {
+			if (!existsSync(join(partial, path))) {
+				throw new Error(`drawio ${pin.version} has no ${path}, which segl replaces`);
+			}
 		}
+		writeFileSync(join(partial, '.segl-sha256'), `${pin.sha256}\n`);
+		try {
+			renameSync(partial, folder);
+		} catch {
+			// The folder is there. One that another build put in place meanwhile
+			// stays. One of another release, or a half, is replaced.
+			if (!unpacked(folder, pin.sha256)) {
+				rmSync(folder, { recursive: true, force: true });
+				renameSync(partial, folder);
+			}
+		}
+		console.log(`drawio: ${count} web files of ${pin.version} in ${folder}`);
+	} finally {
+		rmSync(partial, { recursive: true, force: true });
 	}
-	writeFileSync(join(partial, '.segl-sha256'), `${pin.sha256}\n`);
-	rmSync(folder, { recursive: true, force: true });
-	renameSync(partial, folder);
-	console.log(`drawio: ${count} web files of ${pin.version} in ${folder}`);
 	return folder;
 }
 

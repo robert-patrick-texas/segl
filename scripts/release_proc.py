@@ -101,9 +101,12 @@ class Runner:
         if progress is not None:
             return self._watched(argv, check, stdin, progress, cancel)
         pipe = subprocess.PIPE if capture else None
+        # At a terminal the command shares the script's process group, and so
+        # the terminal: a program such as ssh-keygen asks for a passphrase
+        # there. Elsewhere it gets a group of its own, as a watched command
+        # does, so a signal sent to the script's group does not reach it.
+        shared = _in_the_foreground()
         try:
-            # The script's own process group, and so its terminal: a program
-            # such as ssh-keygen asks for a passphrase there.
             process = subprocess.Popen(
                 list(argv),
                 cwd=self.cwd,
@@ -111,17 +114,18 @@ class Runner:
                 stdout=pipe,
                 stderr=pipe,
                 text=True,
+                process_group=None if shared else 0,
             )
         except FileNotFoundError as exc:
             raise CommandError(f"command not found: {argv[0]}") from exc
         try:
             stdout, stderr = process.communicate(stdin)
         except BaseException as exc:
-            # Stopped as a watched command is, and waited for. The terminal
-            # sends Ctrl+C to the whole process group, so the command had
-            # that interrupt already; a SIGTERM reached the script alone.
-            told = isinstance(exc, KeyboardInterrupt) and _stopped_by != signal.SIGTERM
-            stop = _Stop(process, group=False, told=told)
+            # Stopped as a watched command is, and waited for. Ctrl+C at the
+            # terminal reached the command too, so it is not told again. Any
+            # other stop reached the script alone, and the command is told once.
+            ctrl_c = isinstance(exc, KeyboardInterrupt) and _stopped_by != signal.SIGTERM
+            stop = _Stop(process, group=not shared, told=shared and ctrl_c)
             stop.tell()
             while True:
                 try:
@@ -217,9 +221,31 @@ class Runner:
 
 
 def _signal(process: subprocess.Popen[str], number: int) -> None:
-    """Send a signal to a watched command's process group."""
+    """Send a signal to a command's process group.
+
+    A kill also ends the rest of a watched command's session: what it started
+    in process groups of their own, as scripts/e2e.py starts `docker run`.
+    """
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, number)
+    if number == signal.SIGKILL:
+        for pid in _session(process.pid):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+
+
+def _session(leader: int) -> list[int]:
+    """Return the processes of the session ``leader`` leads, from /proc: none elsewhere."""
+    members = []
+    for entry in Path("/proc").glob("[0-9]*"):
+        try:
+            # After the command's name: state, parent, process group, session.
+            fields = (entry / "stat").read_text().rpartition(")")[2].split()
+        except OSError:
+            continue
+        if len(fields) > 3 and fields[3] == str(leader):
+            members.append(int(entry.name))
+    return members
 
 
 # The signal that stopped the script inside ``stop_once``, or None.
@@ -258,6 +284,20 @@ def stop_once() -> Generator[None]:
         _stopped_by = None
 
 
+def _in_the_foreground() -> bool:
+    """Report whether this process group is its terminal's foreground, which Ctrl+C reaches."""
+    try:
+        terminal = os.open("/dev/tty", os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        return os.tcgetpgrp(terminal) == os.getpgrp()
+    except OSError:
+        return False
+    finally:
+        os.close(terminal)
+
+
 def _interrupts_are_ignored() -> bool:
     """Report whether SIGINT is ignored here, and so in every command started from here.
 
@@ -272,9 +312,10 @@ class _Stop:
     """The stop of one command: Ctrl+C first, and a kill after a while.
 
     A watched command is a session of its own, and each signal goes to its
-    process group. A plain command shares the script's process group, so
-    each goes to the command alone. ``told`` says it had its interrupt
-    already, from Ctrl+C in the terminal.
+    process group. So does a plain command's away from a terminal, where it
+    has a group of its own. At a terminal a plain command shares the script's
+    process group, so each goes to the command alone. ``told`` says it had
+    its interrupt already, from Ctrl+C in the terminal.
     """
 
     def __init__(

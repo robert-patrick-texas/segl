@@ -414,6 +414,8 @@ def test_pytest_is_told_to_ask() -> None:
     options = project["tool"]["pytest"]["ini_options"]["addopts"]
 
     assert options[options.index("-n") + 1] == "auto"
+    # An `-n` on the command line gets no more workers than have ports either.
+    assert options[options.index("--maxprocesses") + 1] == str(harness.WORKERS_WITH_PORTS)
 
 
 # The ports of each worker.
