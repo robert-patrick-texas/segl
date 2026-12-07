@@ -46,6 +46,8 @@ browser = [
 browser = [
     "collab.spec.ts > a killed socket shows disconnected, and edits made meanwhile reconcile",
     "collab.spec.ts > a batch lost with its socket reaches the other browser after the reconnect",
+    "bar-steady.spec.ts > on a whiteboard at 1280 px, through an edit the status stays one line and its box no wider than its text, no part after it moves, nor the bar’s height, and the version shows whole",
+    "bar-steady.spec.ts > on slot 9 at 1280 and 1440 px, through a new page the status stays one line and its box no wider than its text, no part after it moves, nor the bar’s or drawio’s height, and the version shows the most that fits, whole at 1440",
 ]
 
 [rows.T-005]
@@ -268,6 +270,9 @@ pytest = ["tests/test_collab.py::test_welcome_carries_the_servers_version"]
 browser = [
     "slot.spec.ts > a whiteboard told of another version says segl updated, and Reload loads the page again",
     "slot.spec.ts > Diagram mode told of another version says segl updated, and Reload loads the page again",
+    "bar-steady.spec.ts > on a whiteboard from 1440 to 360 px, the version shows whole, segl, or nothing, the most that fits, adds no row, a hidden one no height, goes whole, segl, hidden as the page narrows, and hides at 390",
+    "bar-steady.spec.ts > on slot 9 from 1440 to 360 px, the version shows whole, segl, or nothing, the most that fits, adds no row, a hidden one no height, goes whole, segl, hidden as the page narrows, and hides at 390",
+    "bar-steady.spec.ts > on a whiteboard from 1440 to 1100 px, opening the title field cuts or hides the version where it no longer fits, adding no row, a hidden one no height, and closing it shows the version as before",
 ]
 
 [rows.T-031]

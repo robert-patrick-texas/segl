@@ -108,6 +108,12 @@ test('History on slot 9 offers no Restore while another connection holds the pen
 	);
 });
 
+test('the version reads segl v and the number, the number in a part of its own', () => {
+	expect(bar()).toContain(
+		'title="segl version">segl<span class="segl-bar__version-number"> v0.9.0</span></span>'
+	);
+});
+
 test('the update notice shows only when the server names another version', () => {
 	expect(bar({ serverVersion: '1.0.0' })).toContain(UPDATED);
 	expect(bar({ serverVersion: '1.0.0' })).toContain(`>${RELOAD}</button>`);

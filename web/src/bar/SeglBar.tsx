@@ -23,6 +23,7 @@
  * slot it says for a few seconds why a follow did not start, and that segl
  * was updated while the page was open, with a button that reloads it (T19).
  */
+import { useRef } from 'react';
 import { Link, NavLink } from 'react-router';
 import type { Participant } from '../collab/protocol.ts';
 import type { CameFrom } from '../access.ts';
@@ -30,6 +31,7 @@ import type { ConnectionStatus } from '../collab/session.ts';
 import type { RevisionInfo } from '../history.ts';
 import { SLOT_NUMBERS } from '../slots.ts';
 import './bar.css';
+import { useFitVersion, VERSION_TITLE } from './fitVersion.ts';
 import { HistoryControl } from './HistoryControl.tsx';
 import { ImportControl } from './ImportControl.tsx';
 import { NameControl } from './NameControl.tsx';
@@ -127,6 +129,8 @@ export function SeglBar({
 	const leader = participants.find((person) => person.connectionId === following);
 	// Slot 9's pen is someone else's: only its holder restores.
 	const penHeld = diagram !== undefined && diagram.holder !== null && !diagram.mine;
+	const versionPart = useRef<HTMLSpanElement>(null);
+	useFitVersion(versionPart);
 	return (
 		<header className="segl-bar">
 			<span className="segl-bar__brand">segl</span>
@@ -165,8 +169,11 @@ export function SeglBar({
 					{CANNOT_FOLLOW}
 				</span>
 			)}
-			<span className="segl-bar__status" data-state={status} role="status">
-				{statusLabel(status)}
+			{/* The status, and after it the room the widest of Live, Saving…, and Saved needs. */}
+			<span className="segl-bar__status-room">
+				<span className="segl-bar__status" data-state={status} role="status">
+					{statusLabel(status)}
+				</span>
 			</span>
 			{diagram !== undefined && (
 				<PenControl
@@ -231,8 +238,9 @@ export function SeglBar({
 					</button>
 				</span>
 			)}
-			<span className="segl-bar__version" title="segl version">
-				segl {version}
+			<span ref={versionPart} className="segl-bar__version" title={VERSION_TITLE}>
+				segl
+				<span className="segl-bar__version-number">{` v${version}`}</span>
 			</span>
 		</header>
 	);

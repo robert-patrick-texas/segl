@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { statusLabel } from './status.ts';
 
@@ -25,4 +26,15 @@ describe('statusLabel', () => {
 	] as const)('%s reads %s', (status, label) => {
 		expect(statusLabel(status)).toBe(label);
 	});
+});
+
+test('the room of the status in bar.css is sized for Live, Saving…, and Saved, and no other text', () => {
+	// The hidden row of the status's room holds the texts its one width must fit.
+	const css = readFileSync(new URL('./bar.css', import.meta.url), 'utf8');
+	const sizer = /\.segl-bar__status-room::after\s*\{[^}]*?content:\s*'([^']*)'/.exec(css);
+	expect(sizer, 'the content of .segl-bar__status-room::after').not.toBeNull();
+
+	expect(sizer![1]!.split(/\\A ?/)).toEqual(
+		(['live', 'saving', 'saved'] as const).map((status) => statusLabel(status))
+	);
 });

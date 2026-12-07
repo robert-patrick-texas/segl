@@ -19,6 +19,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { readProjectVersion } from '../scripts/app-version.ts';
+import { expectMostThatFits, versionPlace } from './bar-version.ts';
 import { diagramReady, openDiagram } from './diagram.ts';
 import {
 	drawRectangle,
@@ -59,7 +60,8 @@ test('a slot shows the editor under the segl bar', async ({ page }) => {
 		'page'
 	);
 	await expect(bar.getByTestId('presence')).toBeAttached();
-	await expect(bar.getByText(`segl ${VERSION}`)).toBeVisible();
+	await expect(bar.getByText(`segl v${VERSION}`)).toBeVisible();
+	expect((await versionPlace(page)).shows, 'what the version shows').toBe('whole');
 	await expect(page).toHaveTitle('Workspace 1 · segl');
 
 	// The bar is outside the canvas: the editor starts where the bar ends.
@@ -238,7 +240,9 @@ async function otherVersion(page: Page): Promise<{ welcomes: SocketMessage[]; st
 
 /**
  * The page is told of another version: the bar says so, and the page waits.
- * `Reload` loads it again, and a page told of its own version says nothing.
+ * The bar names its own version, and shows the most of it that fits beside
+ * the notice. `Reload` loads it again, and a page told of its own version
+ * says nothing.
  */
 async function noticeAndReload(
 	page: Page,
@@ -250,12 +254,14 @@ async function noticeAndReload(
 	// The server names its version, which is the one this page was built with.
 	expect(socket.welcomes.map((welcome) => welcome.version)).toEqual([VERSION]);
 	const bar = page.locator('header.segl-bar');
-	await expect(bar.getByText(`segl ${VERSION}`)).toBeVisible();
 
 	// The phrase, with its button beside it.
 	const notice = bar.getByText(/^segl updated/);
 	await expect(notice).toBeVisible();
 	await expect(notice).toHaveText(/^segl updated\s*Reload$/);
+	// Whole, segl, or nothing: which fits at 1280 pixels depends on the font.
+	await expect(bar.locator('.segl-bar__version')).toHaveText(`segl v${VERSION}`);
+	expectMostThatFits(await versionPlace(page), '1280 px, beside segl updated');
 	// It does not reload by itself: someone may be typing.
 	await page.evaluate(() => {
 		(window as { seglTest?: string }).seglTest = 'before the reload';
