@@ -4,7 +4,7 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-T19's test gaps and three limits of the test tooling. Turning to a page on slot 9 sends no copy of the diagram, selections are tested with three people, and a stop at a terminal reaches each short command once.
+T19's test gaps, and fixes to the test tooling. Turning to a page on slot 9, or undoing a turn, sends no copy of the diagram, and selections are tested with three people. A stop at a terminal reaches each short command once.
 
 ### Changed
 
@@ -16,9 +16,11 @@ T19's test gaps and three limits of the test tooling. Turning to a page on slot 
 
 - Slot 9: turning to a page no longer sends the whole diagram to the server as a `copy`. Before, the first turn to each page after a load sent one, and so did a turn away from and back to a page that a patch had changed. While another person held the pen, the server refused a watcher's copy, and the watcher loaded the whole diagram again: at each of its own turns by a tab, and at some turns it followed.
 - Slot 9: back on a page last shown at another window size, the frame told the page a view drawio did not show. A follower then saw the diagram shifted by the change in height. The frame now tells the view once drawio has fitted it.
+- Slot 9: an undo or redo of a turn to a page no longer sends the whole diagram as a `copy`. Before, Ctrl+Z, Ctrl+Y, or Ctrl+Shift+Z sent one when a patch had changed the page it turned to or from.
+- The stop tests that run `scripts/e2e.py` hold their group's ports while they run. Before, such a test sometimes found a port busy and failed: once in 18 runs, and once in 540. Either another process took the port first, or the script's own check connected to itself. Both failures fit the second cause, which was not proven.
 - At a terminal, a SIGINT sent to `scripts/suite.py`, `scripts/release.py`, or `scripts/e2e.py` alone now reaches the short command it runs, once. Before, the command was not told, and the script killed it after 30 seconds. A SIGTERM to the script's whole group gave such a command two signals, and now gives it one.
 - A short command of `scripts/release.py`, such as `ssh-keygen` asking for the passphrase, can ask on the terminal after `fg` when the script was started as a shell background job. Before, the command kept a process group of its own and stopped. It now shares the job's group, so the whole job waits for `fg`, as any job does. The script ignores a second stop, but a second Ctrl+C or `kill %1` still reaches such a command, as it would without the script.
-- Two browser runs at once in the dev container no longer lose each other's image. Each run gives its image a name of its own beside `segl-dev`, and removes that name after. Before, a build in another tree moved `segl-dev`, Docker's containerd image store then deleted the earlier image, and its run failed with `No such image`.
+- Two browser runs at once in the dev container no longer lose each other's image. Each run gives its image a name of its own beside `segl-dev`, and removes that name after. Before, a build in another tree moved `segl-dev`, Docker's containerd image store then deleted the earlier image, and its run failed with `No such image`. A run killed before its end left its name and its container, which kept its image: hundreds of megabytes of its own. After its build, each run now removes the name, and the stopped container, of a run whose process is gone.
 
 ## 0.12.0 — 2026-12-06
 

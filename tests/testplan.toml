@@ -241,6 +241,7 @@ browser = [
     "diagram.spec.ts > a watcher who turns pages while the pen is held sends no copy, and no later patch loads a diagram",
     "diagram.spec.ts > a label still open at a turn to another page reaches the other browser and the server",
     "diagram.spec.ts > drawio opens no label editor for a cell the diagram no longer holds, and loads still come",
+    "diagram.spec.ts > an undo or redo of a turn to a page another browser changed sends no copy, a shape’s undo and redo send their patches, and no later patch loads a diagram",
 ]
 
 [rows.T-028]

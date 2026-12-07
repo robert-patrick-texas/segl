@@ -27,7 +27,7 @@ import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -256,9 +256,10 @@ def docker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     """Put a stand-in where docker goes. Its `calls` are the commands, in order.
 
     `build` and `run` are the exit statuses of those two commands, and `run`
-    may be an exception to raise, as Ctrl+C does.
+    may be an exception to raise, as Ctrl+C does. `images` are the tags that
+    `docker images segl-dev` lists, and `listed` counts the listings.
     """
-    said: dict[str, Any] = {"calls": [], "build": 0, "run": 0}
+    said: dict[str, Any] = {"calls": [], "build": 0, "run": 0, "images": [], "listed": 0}
 
     def stand_in(*arguments: str, quiet: bool = False) -> int:
         said["calls"].append(arguments)
@@ -272,7 +273,13 @@ def docker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
             return said["run"]
         return 0
 
+    def lines(*arguments: str) -> list[str]:
+        assert arguments == ("images", "segl-dev", "--format", "{{.Tag}}")
+        said["listed"] += 1
+        return list(said["images"])
+
     monkeypatch.setattr(e2e, "_docker", stand_in)
+    monkeypatch.setattr(e2e, "_docker_lines", lines)
     monkeypatch.setattr(e2e, "WEB", tmp_path)
     # The dev container is the default: tests/conftest.py's setting goes.
     monkeypatch.delenv("SEGL_E2E_CONTAINER")
@@ -355,6 +362,70 @@ def test_an_image_that_does_not_build_fails_the_run_and_starts_no_container(
 
     assert [call[0] for call in docker["calls"]] == ["build", "image"]
     assert "the dev image did not build (deploy/Containerfile)" in capfd.readouterr().out
+
+
+def a_process_id_that_has_ended() -> int:
+    """Return the id of a process that ran and ended."""
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])
+    ended.wait()
+    return ended.pid
+
+
+def test_a_run_removes_what_a_killed_run_left_and_keeps_the_rest(
+    docker: dict[str, Any], capfd: pytest.CaptureFixture[str]
+) -> None:
+    gone = a_process_id_that_has_ended()
+    mine, running = os.getpid(), os.getppid()
+    docker["images"] = [
+        "latest",
+        f"segl-e2e-{gone}",
+        f"segl-e2e-{mine}",
+        f"segl-e2e-{running}",
+        "segl-e2e-x",
+        "segl-e2e-0",
+        "segl-e2e-99999999999",
+        f"other-{gone}",
+    ]
+
+    assert e2e.main([]) == 0
+
+    # After the build: the leftover's container first, if it has stopped, then its tag.
+    build, container, tag, run = docker["calls"][:4]
+    assert build[0] == "build"
+    assert container == ("rm", f"segl-e2e-{gone}")
+    assert tag == ("image", "rm", f"segl-dev:segl-e2e-{gone}")
+    assert run[0] == "run"
+    # This run's own tag goes only at its end, and no other tag goes.
+    removed = [call for call in docker["calls"] if call[:2] == ("image", "rm")]
+    assert removed == [tag, ("image", "rm", f"segl-dev:segl-e2e-{mine}")]
+    said = capfd.readouterr().out
+    assert f"e2e: removed segl-dev:segl-e2e-{gone}, which a stopped run left" in said
+
+
+def test_a_leftover_is_looked_for_only_after_the_image_built(docker: dict[str, Any]) -> None:
+    docker["build"] = 1
+    docker["images"] = [f"segl-e2e-{a_process_id_that_has_ended()}"]
+
+    assert e2e.main([]) == 1
+
+    assert docker["listed"] == 0
+    assert [call[0] for call in docker["calls"]] == ["build", "image"]
+
+
+def test_a_process_that_has_ended_is_not_alive_and_this_one_is() -> None:
+    assert e2e._alive(os.getpid())
+    assert e2e._alive(1)  # another user's here, and a container's own first process there
+    assert not e2e._alive(a_process_id_that_has_ended())
+
+
+def test_with_no_docker_the_listing_is_empty_and_says_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    assert e2e._docker_lines("images", "segl-dev", "--format", "{{.Tag}}") == []
+
+    assert capsys.readouterr().out == ""
 
 
 def test_a_build_stopped_by_ctrl_c_starts_no_container_and_its_name_goes(
@@ -441,7 +512,18 @@ time.sleep(60)
 """
 
 
-def test_sigterm_stops_the_groups_as_ctrl_c_does(tmp_path: Path) -> None:
+@pytest.fixture
+def e2e_port_base() -> Iterator[int]:
+    """A port base for the script's one group. Its ports stay held while the test runs.
+
+    The script refuses to start when something listens on one of them, and
+    the stand-in for the group listens on none (held_ports in tests/harness.py).
+    """
+    with harness.held_ports(e2e.PORTS_A_GROUP) as base:
+        yield base
+
+
+def test_sigterm_stops_the_groups_as_ctrl_c_does(tmp_path: Path, e2e_port_base: int) -> None:
     # The suite's stop is SIGTERM where interrupts are ignored, in a shell
     # background job. A group is a session of its own, so only the script hears it.
     (tmp_path / "npx").write_text(STOPPABLE_GROUP.format(python=sys.executable))
@@ -452,7 +534,7 @@ def test_sigterm_stops_the_groups_as_ctrl_c_does(tmp_path: Path) -> None:
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "GROUP_SAID": str(said),
         "SEGL_TEST_GROUPS": "1",
-        "SEGL_E2E_PORT": str(harness.free_port()),
+        "SEGL_E2E_PORT": str(e2e_port_base),
     }
     script = subprocess.Popen(
         [sys.executable, str(ROOT / "scripts" / "e2e.py")],

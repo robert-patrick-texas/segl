@@ -83,6 +83,9 @@ CONTAINERFILE = "deploy/Containerfile"
 IMAGE = "segl-dev"
 # What `_docker` returns when this host has no `docker` command, as a shell does.
 NO_DOCKER = 127
+# A run's own name for its image's tag and its container: segl-e2e-<process id>.
+# Seven digits at most: Linux gives no process id past 4,194,304.
+RUN_NAME = re.compile(r"segl-e2e-([1-9][0-9]{0,6})")
 IMAGE_TREE = "/work"
 # Where the run inside writes the report that `--report` copies out.
 IMAGE_REPORT = "/tmp/segl-e2e-report.json"
@@ -256,11 +259,51 @@ def run_in_container(args: argparse.Namespace) -> int:
         if built:
             print(f"e2e: the dev image did not build ({CONTAINERFILE})")
             return 1
+        _remove_leftovers()
         return _run(args, name, image)
     finally:
         # A host with no docker was told so once, by the build.
         if built != NO_DOCKER:
             _docker("image", "rm", image, quiet=True)
+
+
+def _remove_leftovers() -> None:
+    """Remove the tags and containers that runs killed before their end left.
+
+    A run removes its own when it ends. A run killed at once, by SIGKILL or a
+    host that stopped, cannot, and its tag would keep its image: hundreds of
+    megabytes of its own. A tag whose process is gone here is such a leftover.
+    Its container goes first, and only once it has stopped: Docker keeps an
+    image that a container uses, and a container still running may be a run
+    this process cannot see, in another process namespace on the same Docker.
+    """
+    for tag in _docker_lines("images", IMAGE, "--format", "{{.Tag}}"):
+        found = RUN_NAME.fullmatch(tag)
+        if found is None or _alive(int(found.group(1))):
+            continue
+        _docker("rm", tag, quiet=True)
+        if _docker("image", "rm", f"{IMAGE}:{tag}", quiet=True) == 0:
+            print(f"e2e: removed {IMAGE}:{tag}, which a stopped run left", flush=True)
+
+
+def _docker_lines(*arguments: str) -> list[str]:
+    """Run one docker command quietly. Return its output's lines, or none when it fails."""
+    try:
+        done = Runner(ROOT).run(["docker", *arguments], check=False)
+    except CommandError:
+        return []
+    return done.stdout.splitlines() if done.returncode == 0 else []
+
+
+def _alive(pid: int) -> bool:
+    """Report whether a process with this id runs here, another user's too."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def _run(args: argparse.Namespace, name: str, image: str) -> int:

@@ -19,7 +19,8 @@
  * the pen the server frees from an idle holder. And T-024 again since T20:
  * a read-only frame's toolbar inserts nothing. T-027 again since T21: a turn
  * to a page sends nothing but a label it closes, and the label editor's
- * report after drawio's own startEditing.
+ * report after drawio's own startEditing. And T-027 again: an undo or redo
+ * of a turn sends no copy.
  *
  * Every test draws its own rectangles and counts them, or finds them by id,
  * since the three projects share one server and the room keeps what was
@@ -60,6 +61,7 @@ import {
 	outlineOff,
 	outlines,
 	overDiagram,
+	pageIds,
 	penStatus,
 	placeOf,
 	pressInserts,
@@ -88,7 +90,8 @@ import {
 	tapSockets,
 	test,
 	watchConnectionId,
-	type SocketMessage
+	type SocketMessage,
+	type SocketTap
 } from './pages.ts';
 
 async function headVertices(page: Page): Promise<number> {
@@ -1047,4 +1050,99 @@ test('a label still open at a turn to another page reaches the other browser and
 	);
 	// The other browser's checksum matched: neither loaded the whole diagram.
 	expect(await Promise.all(browsers.map((browser) => diagramCounts(browser)))).toEqual(counts);
+});
+
+/** Draw a rectangle, and wait until the other browser holds it. Return its id. */
+async function drawFor(drawer: Page, receiver: Page): Promise<string> {
+	const cell = await drawCell(drawer);
+	await expectSaved(drawer);
+	await expect.poll(async () => (await cellOf(receiver, cell)) !== undefined).toBe(true);
+	return cell;
+}
+
+/**
+ * Press keys in drawio's frame, wait until `done` says they took effect, and
+ * return the patches and copies the page sent since the press.
+ */
+async function pressSends(
+	page: Page,
+	tap: SocketTap,
+	keys: string,
+	done: () => Promise<boolean>
+): Promise<string[]> {
+	const from = tap.sent.length;
+	await drawio(page).locator('.geDiagramContainer').press(keys);
+	await expect.poll(done).toBe(true);
+	return (await sentSince(page, tap, from)).filter((type) => type === 'patch' || type === 'copy');
+}
+
+test('an undo or redo of a turn to a page another browser changed sends no copy, a shape’s undo and redo send their patches, and no later patch loads a diagram', async ({
+	page,
+	person
+}) => {
+	// T-027. drawio keeps a turn by a tab as a step to undo, and its undo and
+	// redo turn without selectPage. Before, each one sent a copy when a patch
+	// had changed a page since.
+	await openDiagram(page);
+	await atLeastPages(page, 2);
+	await turnTo(page, 0);
+	const other = await person('Bea');
+	// A window of another size: drawio writes each page's settings from the frame's view.
+	await other.setViewportSize({ width: 1180, height: 760 });
+	const tap = await tapSockets(other);
+	await openDiagram(other);
+	const browsers = [page, other];
+	const counts = await Promise.all(browsers.map((browser) => diagramCounts(browser)));
+	const [first, second] = await pageIds(other);
+	// Two steps to undo: a turn by the tab, then a shape on that page.
+	await turnTo(other, 1);
+	const mine = await drawFor(other, page);
+	// The first browser changes the page the other left.
+	await drawFor(page, other);
+	await hear(other);
+
+	const gone = async () => (await cellOf(page, mine)) === undefined;
+	const undoShape = await pressSends(other, tap, 'Control+z', gone);
+	const undoTurn = await pressSends(
+		other,
+		tap,
+		'Control+z',
+		async () => (await area(other)).page === first
+	);
+	// The first browser changes the page the redo turns to.
+	await turnTo(page, 1);
+	await drawFor(page, other);
+	const redoTurn = await pressSends(
+		other,
+		tap,
+		'Control+y',
+		async () => (await area(other)).page === second
+	);
+	const redoShape = await pressSends(other, tap, 'Control+Shift+Z', async () => !(await gone()));
+
+	expect({ undoShape, undoTurn, redoTurn, redoShape }).toEqual({
+		undoShape: ['patch'],
+		undoTurn: [],
+		redoTurn: [],
+		redoShape: ['patch']
+	});
+	// drawio sent an autosave with no patch for each turn: the test holds the
+	// case it is for. Only the turns' autosaves were marked.
+	const autosaves = await heard(other, 'autosave');
+	expect(autosaves.map(({ turn, patch }) => [turn === true, patch])).toEqual([
+		[false, true],
+		[true, false],
+		[true, false],
+		[false, true]
+	]);
+
+	// A patch from each browser after: each checksum matched, and neither
+	// browser loaded the whole diagram. The two diagrams are the same, and the
+	// server's too.
+	await drawFor(page, other);
+	await drawFor(other, page);
+	expect(await Promise.all(browsers.map((browser) => diagramCounts(browser)))).toEqual(counts);
+	const content = await contentOf(page);
+	expect(await contentOf(other)).toEqual(content);
+	await expect.poll(async () => contentOf(page, await headXml(page))).toEqual(content);
 });

@@ -33,7 +33,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import e2e
@@ -113,19 +113,15 @@ def _gone(pid: int) -> bool:
     return state == "Z"
 
 
-def _group_base() -> int:
-    """Return a port base for scripts/e2e.py's one group, with nothing on its ports.
+@pytest.fixture
+def e2e_port_base() -> Iterator[int]:
+    """A port base for scripts/e2e.py's one group. Its ports stay held while the test runs.
 
-    In a pytest worker the group's ports are all from the worker's own range,
-    which no other worker takes ports from.
+    The script refuses to start when something listens on one of them, and
+    the stand-in for the group listens on none (held_ports in tests/harness.py).
     """
-    ports = harness.worker_ports(os.environ.get("PYTEST_XDIST_WORKER", ""))
-    for _ in range(100):
-        base = harness.free_port()
-        last = base + e2e.PORTS_A_GROUP - 1
-        if (ports is None or last in ports) and not e2e.busy_ports([base]):
-            return base
-    raise RuntimeError("found no base with a free port for each of the group's servers")
+    with harness.held_ports(e2e.PORTS_A_GROUP) as base:
+        yield base
 
 
 def _lines(said: Path, count: int, errors: Path) -> list[str]:
@@ -200,7 +196,7 @@ def _lines(said: Path, count: int, errors: Path) -> list[str]:
     ],
 )
 def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
-    tmp_path: Path, script: str, mode: str, first: str, told: str
+    tmp_path: Path, request: pytest.FixtureRequest, script: str, mode: str, first: str, told: str
 ) -> None:
     # In the foreground the command is told with an interrupt, as on Ctrl+C.
     # In the background it ignores that, and one SIGTERM follows (SG-3). A
@@ -218,7 +214,7 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
         npx.chmod(0o755)
         environment["PATH"] = f"{tmp_path}{os.pathsep}{environment['PATH']}"
         environment["SEGL_TEST_GROUPS"] = "1"
-        environment["SEGL_E2E_PORT"] = str(_group_base())
+        environment["SEGL_E2E_PORT"] = str(request.getfixturevalue("e2e_port_base"))
     driver = [sys.executable, "-c", DRIVER, str(SCRIPTS), script, mode, str(tmp_path), COMMAND]
     terminal, its_end = os.openpty() if mode.startswith("terminal") else (-1, -1)
     with errors.open("w") as stderr:

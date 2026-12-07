@@ -15,6 +15,7 @@
 """scripts/capacity.py: how many groups of tests fit on the machine right now."""
 
 import importlib.util
+import itertools
 import os
 import socket
 import subprocess
@@ -24,6 +25,7 @@ import tomllib
 from pathlib import Path
 
 import capacity
+import e2e
 import harness
 import pytest
 from capacity import GROUP_BYTES, Machine, room, wait_for_room
@@ -444,8 +446,9 @@ def test_a_worker_takes_free_ports_from_its_range_in_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The spare range, which no worker has: a real worker's servers would hold
-    # ports of its own range while this test binds one.
-    spare = harness.SPARE_PORTS
+    # ports of its own range while this test binds one. Its first 900 only: a
+    # test below holds ports at its end, and the two may run at once.
+    spare = harness.SPARE_PORTS[:900]
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw3")
     monkeypatch.setattr(harness, "worker_ports", lambda name: spare if name == "gw3" else None)
 
@@ -493,6 +496,53 @@ def test_outside_a_worker_a_port_is_never_handed_out_twice(
     monkeypatch.setattr(harness.socket, "socket", Probe)
 
     assert [harness.free_port(), harness.free_port()] == [41001, 41002]
+
+
+def _server(port: int) -> socket.socket:
+    """Return a socket that tries to listen on the port, as a test server does."""
+    server = socket.socket()
+    try:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", port))
+        server.listen()
+    except OSError:
+        server.close()
+        raise
+    return server
+
+
+def test_held_ports_look_free_to_the_script_and_no_server_can_listen_on_them_until_let_go(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+
+    with harness.held_ports(e2e.PORTS_A_GROUP) as first:
+        group = range(first, first + e2e.PORTS_A_GROUP)
+        # scripts/e2e.py looks for a server on each one before it starts.
+        assert e2e.busy_ports([first]) == []
+        for port in group:
+            with pytest.raises(OSError):
+                _server(port).close()
+
+    for port in group:
+        _server(port).close()
+
+
+def test_in_a_worker_held_ports_come_from_its_range_and_pass_over_a_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A part of the spare range, which no worker has. The turn starts at
+    # ours[9], whose group would end past the range. A server listens on ours[4].
+    ours = harness.SPARE_PORTS[-20:-5]
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw3")
+    monkeypatch.setattr(harness, "worker_ports", lambda name: ours if name == "gw3" else None)
+    monkeypatch.setattr(harness, "_port_turn", itertools.count(9))
+
+    with _server(ours[4]), harness.held_ports(e2e.PORTS_A_GROUP) as first:
+        group = range(first, first + e2e.PORTS_A_GROUP)
+
+        assert group.start in ours and group[-1] in ours
+        assert ours[4] not in group
 
 
 # The workers must agree on the tests.

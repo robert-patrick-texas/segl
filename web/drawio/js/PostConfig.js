@@ -27,7 +27,8 @@
  * others' cursors. For T19 it also tells the page when a press starts and
  * ends, and what this browser selects; it outlines the others' selections,
  * and it keeps the page, the view, and the selection across a load. Since
- * T21 an autosave that comes from a turn to a page says so.
+ * T21 an autosave that comes from a turn to a page, or from an undo or redo
+ * of one, says so.
  */
 // null'ing of global vars need to be after init.js
 window.ICONSEARCH_PATH = null;
@@ -61,6 +62,11 @@ window.ICON_SERVICE_PATH = null;
 // it is left. So a turn can change the diagram's text, and drawio then sends
 // it with no patch. The page sends nothing for that (D2-041). A turn also
 // closes a label still open: that autosave has a patch, and goes.
+//
+// drawio keeps a person's turn as a step to undo. Undo and redo turn
+// through that step, not through selectPage, and drawio sends the step's
+// autosave as the step ends. So a step that holds only turns is marked too.
+// A step that adds or deletes a page (ChangePage) changes the diagram, and is not marked.
 (function () {
 	var turning = 0;
 	var selectPage = EditorUi.prototype.selectPage;
@@ -72,6 +78,26 @@ window.ICON_SERVICE_PATH = null;
 			turning -= 1;
 		}
 	};
+	function onlyTurns(edit) {
+		var changes = edit.changes;
+		if (changes == null || changes.length === 0) return false;
+		for (var i = 0; i < changes.length; i++) {
+			if (!(changes[i] instanceof SelectPage) || changes[i] instanceof ChangePage) return false;
+		}
+		return true;
+	}
+	['undo', 'redo'].forEach(function (name) {
+		var replay = mxUndoableEdit.prototype[name];
+		mxUndoableEdit.prototype[name] = function () {
+			var turn = onlyTurns(this);
+			if (turn) turning += 1;
+			try {
+				return replay.apply(this, arguments);
+			} finally {
+				if (turn) turning -= 1;
+			}
+		};
+	});
 	var createLoadMessage = EditorUi.prototype.createLoadMessage;
 	EditorUi.prototype.createLoadMessage = function () {
 		var message = createLoadMessage.apply(this, arguments);

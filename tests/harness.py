@@ -40,7 +40,7 @@ import time
 import tomllib
 import warnings
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -213,8 +213,8 @@ def make_settings(**changes: Any) -> Settings:
 WORKER_PORTS_FROM = 20000
 WORKER_PORTS_EACH = 1000
 # Only gw0 to gw10 have a range, and conftest.py at the root starts no more
-# workers than that. The range after theirs is no worker's, so the tests of
-# free_port take it. The system hands out ports from 32768, above it.
+# workers than that. The range after theirs is no worker's, so the tests that
+# stand in for a worker take it. The system hands out ports from 32768, above it.
 WORKERS_WITH_PORTS = 11
 SPARE_PORTS = range(31000, 32000)
 _port_turn = itertools.count()
@@ -263,6 +263,34 @@ def free_port() -> int:
                 continue
             return port
     raise RuntimeError(f"no free port from {ports.start} to {ports.stop - 1}")
+
+
+@contextmanager
+def held_ports(count: int) -> Generator[int]:
+    """Hold ``count`` free loopback ports in a row while the block runs. Yield the first.
+
+    This is for a script that looks for a server on its ports, as
+    scripts/e2e.py does, when nothing in the test serves on them. Each port
+    is bound and not listened on. So the script finds it free, and no other
+    process can listen on it before the script looks. A port that free_port()
+    found could be taken in that time. Nor does a connection from this host
+    take a held port as its own, so the script's look cannot connect to
+    itself there. In a pytest worker the ports all come from the worker's own range.
+    """
+    ports = worker_ports(os.environ.get("PYTEST_XDIST_WORKER", ""))
+    for _ in range(100):
+        first = free_port()
+        if ports is not None and first + count - 1 not in ports:
+            continue
+        with ExitStack() as held:
+            try:
+                for port in range(first, first + count):
+                    held.enter_context(socket.socket()).bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            yield first
+            return
+    raise RuntimeError(f"found no {count} free ports in a row")
 
 
 @dataclass(frozen=True)
