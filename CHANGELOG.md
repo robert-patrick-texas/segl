@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-06
+
 Test tooling. The browser tests run in the dev container with no setting, shellcheck joins the tests, and two drawio builds or a stop away from a terminal no longer go wrong.
 
 ### Changed
