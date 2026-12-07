@@ -947,7 +947,7 @@ As built (2026-12-02):
 
 ## T21 — T19's test gaps, and three limits of the test tooling
 
-- Status: next
+- Status: done
 - Requires: T20
 - Requirements: D-003 and S-021 (a quiet turn to a page sends nothing), D-003 (the label editor's report), D-006 and S-023 (selections with three or more people), and none for the tooling (`docs/DEVELOPMENT.md`, the suite in one command)
 - Read: the STATUS entries of T19 and T20, and that of the small tooling fixes of 2026-12-06; `docs/DECISIONS.md` D2-040 and D2-041; `docs/API.md` (`patch`, `copy`, `view`, and `selection`); `web/drawio/js/PostConfig.js`; `web/src/diagram/`; `web/e2e/diagram.spec.ts`, `follow.spec.ts`, and `selection.spec.ts`; `scripts/suite.py`; `scripts/release_proc.py`; `tests/test_stops.py` and `tests/test_shell_scripts.py`; and drawio's own code in its pinned release, before a sentence here or in a document says what drawio does
