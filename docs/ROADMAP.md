@@ -26,7 +26,9 @@ On 2026-11-27 the user queued T19, Diagram mode's polish, from T17's decision (D
 
 On 2026-12-02 the user queued T20 for the next release: every component at its newest release, drawio among them; the others' selections on the whiteboards, as on slot 9; and a pen that frees itself after its holder is idle for 10 minutes. T19's gaps wait for the release after. Built on 2026-12-02: drawio 32.8.0 and nine more components, the whiteboards' selections drawn by the pinned editor, and the pen that frees itself (D2-040, D2-041).
 
-For T21 or later: T19's gaps (the autosave a follow's turn to a page sends after a patch, a test for the editing report's fault, and selections with three or more people), and, at the user's word of 2026-11-27, segl's device and link kinds in drawio's library, with no color set by segl; Import of `.drawio` files on slot 9; a second diagram slot; and a smaller package. Then named interfaces, and then P2. T19's fourth gap, a page open across a real update, was seen on 2026-12-02: the user updated a production server from 0.9.0 to 0.10.0 with a page open, and the page said `segl updated`, with `Reload`.
+On 2026-12-06 the user queued T21: T19's gaps (the autosave a follow's turn to a page sends after a patch, a test for the editing report's fault, and selections with three or more people), and three limits of the test tooling.
+
+For T22 or later, at the user's word of 2026-11-27: segl's device and link kinds in drawio's library, with no color set by segl; Import of `.drawio` files on slot 9; a second diagram slot; and a smaller package. Then named interfaces, and then P2. T19's fourth gap, a page open across a real update, was seen on 2026-12-02: the user updated a production server from 0.9.0 to 0.10.0 with a page open, and the page said `segl updated`, with `Reload`.
 
 ## P2 — Inventory files and protected workspaces (L-002, L-004)
 

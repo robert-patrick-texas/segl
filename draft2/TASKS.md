@@ -944,3 +944,55 @@ As built (2026-12-02):
 - The browser test of the freed pen takes the pen for real, then gives it back through the holder's socket, and adds `"reason": "idle"` to the `pen` the server sends each page. So each page gets what an idle free sends, while the server really has the pen free and takes what each frame then draws. The server's timer itself is pytest's, with `PEN_IDLE_SECONDS` shortened for one test through a real socket.
 - The toolbar tests press Shapes, Table, the Insert menu, and Freehand in the read-only frame, finish what each opens, and check the frame's cells, its socket, its loads, the head, and the other browser, and that nothing opened. On drawio 32.7.7 both failed in all six projects, on the two patches sent: the frame itself was back as before after segl's reload, so only the socket and the load count tell the versions apart. On 32.8.0 both pass.
 - The outline test reads the other browser's interactive canvas round each shape: dashes in the editor's own color for the selector's connection. A probe told the right color, a wrong one, the selector's own solid outline, and none apart.
+
+## T21 — T19's test gaps, and three limits of the test tooling
+
+- Status: next
+- Requires: T20
+- Requirements: D-003 and S-021 (a quiet turn to a page sends nothing), D-003 (the label editor's report), D-006 and S-023 (selections with three or more people), and none for the tooling (`docs/DEVELOPMENT.md`, the suite in one command)
+- Read: the STATUS entries of T19 and T20, and that of the small tooling fixes of 2026-12-06; `docs/DECISIONS.md` D2-040 and D2-041; `docs/API.md` (`patch`, `copy`, `view`, and `selection`); `web/drawio/js/PostConfig.js`; `web/src/diagram/`; `web/e2e/diagram.spec.ts`, `follow.spec.ts`, and `selection.spec.ts`; `scripts/suite.py`; `scripts/release_proc.py`; `tests/test_stops.py` and `tests/test_shell_scripts.py`; and drawio's own code in its pinned release, before a sentence here or in a document says what drawio does
+
+Added on 2026-12-06 at the user's request. It closes the gaps T19 left, which T20 put off to the release after it, and three limits of the test tooling that the small tooling fixes of 2026-12-06 left and `docs/DEVELOPMENT.md` names. It adds no feature.
+
+What a person can do after it:
+
+- Follow someone on slot 9 across pages, and send nothing to the server while the view only turns.
+- Count on the tests to hold slot 9's label-editor report, and selections among three or more people.
+- Run the suite as a background job at a terminal, bring it back with `fg`, and answer a question a command asks there.
+
+A quiet turn sends nothing (D-003, S-021):
+
+- Found in T19 (D2-041): the first time drawio shows a page after a load, it writes that page's settings into the diagram. So a quiet turn to that page, a follow's among them, sends one autosave with no patch, which the page sends as a `copy`. T19 kept that after a load. A follow's quiet turn to a page after a patch still sends one.
+- Measure it first, on the code before the task: which turns send a `copy`, and what drawio writes. Read drawio's code for where it writes a page's settings when it shows the page.
+- After the task, a quiet turn to a page, a follow's and the first after a load, sends nothing on the socket. A later patch from any browser still matches every checksum, so no browser loads the whole diagram because of the turn.
+- The fix is in segl's `js/PostConfig.js` or `web/src/diagram/`, not in drawio (`draft2/AGENTS.md`, rule 6). If drawio's code leaves no such fix, the As built list says why, with the measure.
+
+The label editor's report (D-003):
+
+- `js/PostConfig.js` tells the page whether a label editor is open after drawio's `startEditing`, since drawio opens none for a cell it does not show. The page loads no whole diagram while one is open (D2-040).
+- In T19 a fault there, a report of `true` whatever drawio did, failed no browser test: once the stale selection was fixed, no action a person takes reaches it. A probe that calls drawio's `startEditing` with a cell no longer in the diagram reached it, before the fix and after.
+- Add a browser test that reaches that report, through drawio's own `startEditing`, and that fails on the fault. If the test shows the report has no job left, remove the code, as T05 and T10b removed guards that no flow could reach, and say so.
+
+Selections with three or more people (D-006, S-023):
+
+- T19 and T20 tested selections with two browsers. Test three: on a whiteboard, and on slot 9 on one page and on two. Each browser outlines each other person's selection, in that person's color, and its own selection is not outlined as another's. One person's change or departure changes only that person's outline. A browser that comes later sees each selection already made.
+- pytest: three connections on a whiteboard and on slot 9. Each selection reaches the two others, and a departure clears only its own.
+- A fault found by these tests is fixed in this task.
+
+The test tooling (`docs/DEVELOPMENT.md`):
+
+- File names that start with a dot. `scripts/suite.py --changed` finds the tests that name a changed file by its name (`_FILE_NAME`). The pattern takes no name that starts with a dot, so a change to `.dockerignore` does not pick `tests/test_ignore_files.py`, which reads it. A name such as `.dockerignore`, `.gitignore`, or `.python-version` counts, as a name with a dot inside does.
+- shellcheck everywhere. `tests/test_shell_scripts.py` checks the shell scripts under `deploy/`, `scripts/`, `tests/`, and `tools/` only. It checks every shell script git tracks, wherever it is, and still works in the dev image, which has no `.git`. A script in a new folder needs no change to the test.
+- The two stop cases `docs/DEVELOPMENT.md` leaves. At a terminal, a script cannot tell Ctrl+C from a SIGINT sent to it alone, so after such a SIGINT the command is not told, and the script waits for it, up to the kill. And a short command started while the script runs as a background job keeps a group of its own after `fg`, so it stops if it then asks something on the terminal. Fix each where the platform allows: a SIGINT to the script alone tells the command once, Ctrl+C still reaches each command once, and a command started in the background can ask on the terminal after `fg`. Read what Linux gives a process about a signal's sender before deciding (the `si_code` of `sigwaitinfo`). A case with no sound fix stays in the docs, with the reason measured.
+
+Tests:
+
+- Browser, in the dev container: the quiet turns, the label editor's report, and three browsers' selections, on a whiteboard and on slot 9.
+- pytest: three connections' selections, the file-name rule, the shellcheck finder, and each stop case at a real terminal (a pty).
+- Each new test fails on the code before the task, or on a deliberate fault, in a scratch copy.
+
+Documents: D2-041 (the quiet turn), `docs/DEVELOPMENT.md` (the stop cases and `--changed`), `docs/TEST-PLAN.md` where a row's text changes, `CHANGELOG.md`, and `README.md` only if what exists changes.
+
+Acceptance: the new tests pass, `python3 scripts/suite.py` passes whole, with the browser tests in the dev container, and ruff, ty, and the web checks pass.
+
+Out of scope, for T22 or later: segl's device and link kinds in drawio's library, Import of `.drawio` files on slot 9, a second diagram slot, and a smaller package.
