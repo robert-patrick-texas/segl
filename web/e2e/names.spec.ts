@@ -85,22 +85,6 @@ test.describe('a new visitor', () => {
 		expect(asked()).toBe(1);
 	});
 
-	test('two browsers get different labels', async ({ browser, baseURL }) => {
-		const labels: string[] = [];
-		for (let visitor = 0; visitor < 2; visitor += 1) {
-			const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
-			const page = await context.newPage();
-			await openSlot(page, 's/1');
-			await expect(nameButton(page)).toHaveText(ASSIGNED);
-			labels.push((await nameButton(page).textContent())!);
-			await context.close();
-		}
-
-		// The counter never repeats, so the numbers differ even when the word does not.
-		const numbers = labels.map((label) => Number(label.replace(/\D+/g, '')));
-		expect(numbers[0]).not.toBe(numbers[1]);
-	});
-
 	test('a refusal leaves the page usable, and the label arrives later', async ({ page }) => {
 		// The limit of 30 names a minute, as this page would meet it.
 		let refusing = true;

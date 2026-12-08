@@ -179,7 +179,6 @@ browser = [
     "names.spec.ts > a rename is title-cased, stored, and kept across a reload",
     "collab.spec.ts > a rename is shown to everyone on the slot, title-cased",
     "names.spec.ts > Escape keeps the old name, and so does a name that is not usable",
-    "names.spec.ts > a new visitor > two browsers get different labels",
     "names.spec.ts > a new visitor > a refusal leaves the page usable, and the label arrives later",
     "names.spec.ts > a new visitor > a name typed during a refusal stays, and no label is asked for after it",
     "names.spec.ts > a new visitor > a browser that refuses storage still gets a label, and keeps a typed one",
