@@ -62,6 +62,7 @@ function setUp() {
 	const pointers: Cursor[] = [];
 	const selections: (Selection | null)[] = [];
 	let looks = 0;
+	let presses = 0;
 	const frame = new DiagramFrame({
 		target: () => window,
 		origin: ORIGIN,
@@ -69,12 +70,23 @@ function setUp() {
 		onView: (view) => views.push(view),
 		onPointer: (cursor) => pointers.push(cursor),
 		onLooked: () => (looks += 1),
-		onSelection: (selection) => selections.push(selection)
+		onSelection: (selection) => selections.push(selection),
+		onPress: () => (presses += 1)
 	});
 	/** drawio said something. */
 	const say = (message: unknown, source: unknown = window, origin = ORIGIN) =>
 		frame.handle({ source, origin, data: JSON.stringify(message) });
-	return { window, edits, frame, say, views, pointers, selections, looks: () => looks };
+	return {
+		window,
+		edits,
+		frame,
+		say,
+		views,
+		pointers,
+		selections,
+		looks: () => looks,
+		presses: () => presses
+	};
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -471,6 +483,20 @@ describe('a press in the frame (T19)', () => {
 		say({ event: 'press', pressed: false });
 		await flush();
 		expect(idle).toBe(true);
+	});
+
+	test('a press that starts is told to the page; its end, a report not true, and one from another window or origin are not', () => {
+		const { say, presses } = setUp();
+
+		say({ event: 'press', pressed: true });
+		say({ event: 'press', pressed: false });
+		say({ event: 'press', pressed: 'yes' });
+		say({ event: 'press', pressed: true }, {});
+		say({ event: 'press', pressed: true }, undefined, 'https://other.example.net');
+		expect(presses()).toBe(1);
+
+		say({ event: 'press', pressed: true });
+		expect(presses()).toBe(2);
 	});
 
 	test('a press report that is not true is no press', async () => {

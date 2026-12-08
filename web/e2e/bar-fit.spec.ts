@@ -17,17 +17,27 @@
  * button. The bar has no brand, and shows no version. The menu button stays
  * on the name's row, no larger than a slot button. The notice takes one or
  * two lines, or is hidden where it needs three. The menu opens About, which
- * names segl's version.
+ * names segl's version. On slot 9, a press in drawio's frame closes About,
+ * History, and the list of who is here. About also closes when the focus
+ * moves into the frame with no press.
  *
  * A locked or refused bar here is the page's own. A route between the page
  * and this segl sets `viewOnly` in each `welcome`. This segl asks for no
  * code. A refused page also holds a pass, made up for the test.
  * access.spec.ts runs the real gate.
  */
-import { expect, type ElementHandle, type Page } from '@playwright/test';
+import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
 import { barLayout, expectBarRules, twoFrames } from './bar-fit.ts';
-import { openDiagram } from './diagram.ts';
-import { joinSlot, passKey, SLOTS, test } from './pages.ts';
+import {
+	diagramCounts,
+	drawio,
+	expectLoads,
+	expectReadOnly,
+	openDiagram,
+	repair,
+	shapes
+} from './diagram.ts';
+import { historyControl, joinSlot, passKey, SLOTS, test } from './pages.ts';
 
 /** The widths measured, widest first: 1600 to 360 pixels, 10 at a time, and 1024. */
 const WIDTHS = [...Array.from({ length: 125 }, (_, step) => 1600 - step * 10), 1024].sort(
@@ -279,4 +289,146 @@ test('a keyboard reaches the menu after the name, opens About, reaches the panel
 	await expect(menuButton(page)).toBeFocused();
 	await page.keyboard.press('Space');
 	await expectAboutOpen(page);
+});
+
+/** A list that drops down from the bar: the button that opens it, and the list. */
+interface BarList {
+	name: string;
+	button(page: Page): Locator;
+	list(page: Page): Locator;
+}
+
+/** The lists that drop down from the bar on slot 9. Import shows only on a whiteboard. */
+const SLOT_9_LISTS: readonly BarList[] = [
+	{ name: 'About', button: menuButton, list: about },
+	{
+		name: 'History',
+		button: (page) => historyControl(page).getByRole('button', { name: 'History', exact: true }),
+		list: (page) => historyControl(page).getByRole('group', { name: 'History of this slot' })
+	},
+	{
+		name: 'the list of who is here',
+		button: (page) => page.getByTestId('presence').getByRole('button', { name: /Show who$/ }),
+		list: (page) => page.getByTestId('presence').getByRole('list', { name: 'On this slot' })
+	}
+];
+
+/** Press a part of drawio's frame at its box's width less `right`, and its height less `bottom`. */
+async function pressNearEnd(part: Locator, right: number, bottom: number): Promise<void> {
+	const { width, height } = (await part.boundingBox())!;
+	await part.click({ position: { x: width - right, y: height - bottom } });
+}
+
+/**
+ * A press on a quiet spot of each part of drawio's frame, which changes
+ * nothing. The spots are the left edge of the menu bar and the toolbar, and
+ * the margin beside the shape panel's first shape. They are also the foot of
+ * the format panel, the empty end of the page tabs, and a corner of the
+ * diagram. No list of the bar covers any of them. The diagram comes last: a
+ * press on a shape there would select it, and the format panel would then
+ * show the shape's style.
+ */
+const FRAME_PARTS: readonly (readonly [string, (page: Page) => Promise<void>])[] = [
+	[
+		'menu bar',
+		(page) =>
+			drawio(page)
+				.locator('.geMenubarContainer')
+				.click({ position: { x: 2, y: 15 } })
+	],
+	[
+		'toolbar',
+		(page) =>
+			drawio(page)
+				.locator('.geToolbarContainer')
+				.click({ position: { x: 3, y: 19 } })
+	],
+	[
+		'shape panel',
+		(page) =>
+			shapes(page)
+				.first()
+				.locator('..')
+				.click({ position: { x: 4, y: 10 } })
+	],
+	['format panel', (page) => pressNearEnd(drawio(page).locator('.geFormatContainer'), 120, 20)],
+	['page tabs', (page) => pressNearEnd(drawio(page).locator('.geTabContainer'), 100, 16)],
+	[
+		'diagram',
+		(page) =>
+			drawio(page)
+				.locator('.geDiagramContainer')
+				.click({ position: { x: 20, y: 20 } })
+	]
+];
+
+/** Open each list of the bar on slot 9, press each part of drawio's frame, and see the list close. */
+async function expectEachPressCloses(page: Page): Promise<void> {
+	for (const [part, press] of FRAME_PARTS) {
+		for (const { name, button, list } of SLOT_9_LISTS) {
+			await button(page).click();
+			await expect(list(page), `${name}, open`).toBeVisible();
+			await press(page);
+			await expect(list(page), `${name}, after a press on drawio’s ${part}`).toHaveCount(0);
+			await expect(button(page)).toHaveAttribute('aria-expanded', 'false');
+		}
+	}
+}
+
+test('on slot 9, a press on six parts of drawio’s frame closes About, History, and the list of who is here', async ({
+	page
+}) => {
+	await openDiagram(page);
+	await expect(page.getByRole('note')).toHaveAttribute('data-editing', 'open');
+	await expectEachPressCloses(page);
+});
+
+test('on slot 9, locked, a press on six parts of drawio’s frame closes About, History, and the list of who is here', async ({
+	page
+}) => {
+	await lockPage(page);
+	await openDiagram(page);
+	await expect(page.getByRole('note')).toHaveAttribute('data-editing', 'locked');
+	await expectReadOnly(page);
+	await expectEachPressCloses(page);
+});
+
+test('on slot 9, a press inside About, History, or the list of who is here keeps it open; Escape or a second press closes it', async ({
+	page
+}) => {
+	await openDiagram(page);
+	for (const { name, button, list } of SLOT_9_LISTS) {
+		await button(page).click();
+		await expect(list(page)).toBeVisible();
+		await list(page).click({ position: { x: 4, y: 4 } });
+		await twoFrames(page);
+		await expect(list(page), `${name}, after a press inside`).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(list(page), `${name}, after Escape`).toHaveCount(0);
+
+		await button(page).click();
+		await expect(list(page)).toBeVisible();
+		await button(page).click();
+		await expect(list(page), `${name}, after a second press`).toHaveCount(0);
+	}
+});
+
+test('on slot 9, About closes when the focus moves into drawio’s frame with no press, and after a load of the diagram', async ({
+	page
+}) => {
+	await openDiagram(page);
+	await menuButton(page).click();
+	await expectAboutOpen(page);
+	// The test moves the focus itself, as a Tab into the frame would.
+	await drawio(page).locator('.geDiagramContainer').focus();
+	await expectAboutClosed(page);
+	expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME');
+
+	// drawio focuses its window after each load of the diagram.
+	await menuButton(page).click();
+	await expectAboutOpen(page);
+	const { reloads } = await diagramCounts(page);
+	await repair(page);
+	await expectLoads(page, reloads + 1);
+	await expectAboutClosed(page);
 });

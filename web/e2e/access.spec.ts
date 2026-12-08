@@ -1118,12 +1118,12 @@ test('the access page, opened by its address, goes back to the last slot this br
 	await expectAccessPage(page, baseURL);
 	await expect(page.getByRole('link', { name: 'Back to slot 1' })).toBeVisible();
 
-	// One that was on a slot goes back there: by the link, without a code,
-	await joinSlot(page, SLOTS.empty);
+	// One that was on another slot goes back there: by the link, without a code,
+	await joinSlot(page, SLOTS.tools);
 	await page.goto('access');
 	await expectAccessPage(page, baseURL);
-	await page.getByRole('link', { name: `Back to slot ${SLOTS.empty}` }).click();
-	await expect(page).toHaveURL(new URL(`s/${SLOTS.empty}`, baseURL).href);
+	await page.getByRole('link', { name: `Back to slot ${SLOTS.tools}` }).click();
+	await expect(page).toHaveURL(new URL(`s/${SLOTS.tools}`, baseURL).href);
 	await expectEditor(page);
 	await expectLive(page);
 	await expectLocked(page);
@@ -1131,7 +1131,7 @@ test('the access page, opened by its address, goes back to the last slot this br
 	// and with one.
 	await page.goto('access');
 	await enterCode(page, ACCESS_CODE);
-	await expect(page).toHaveURL(new URL(`s/${SLOTS.empty}`, baseURL).href);
+	await expect(page).toHaveURL(new URL(`s/${SLOTS.tools}`, baseURL).href);
 	await expectEditor(page);
 	await expectUnlocked(page);
 });

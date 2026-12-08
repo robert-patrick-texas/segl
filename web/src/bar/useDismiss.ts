@@ -14,10 +14,13 @@
 
 /** How a list that drops down from the bar is closed without choosing from it. */
 import { useEffect, useRef, type RefObject } from 'react';
+import { FRAME_PRESS } from '../diagram/press.ts';
 
 /**
  * While `open`, call `close` when the person presses Escape, or presses
- * anywhere outside `wrapper`: on the rest of the bar, or on the canvas.
+ * anywhere outside `wrapper`. Such a press may be on the rest of the bar, on
+ * a whiteboard's canvas, or anywhere in drawio's frame on slot 9. The page
+ * does not hear an Escape typed in drawio's frame.
  */
 export function useDismiss(
 	open: boolean,
@@ -32,17 +35,21 @@ export function useDismiss(
 
 	useEffect(() => {
 		if (!open) return;
-		const onPointerDown = (event: PointerEvent) => {
+		const onPress = (event: Event) => {
 			if (!wrapper.current?.contains(event.target as Node)) latest.current();
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === 'Escape') latest.current();
 		};
 		// On the way down: the canvas may keep a press to itself.
-		document.addEventListener('pointerdown', onPointerDown, true);
+		document.addEventListener('pointerdown', onPress, true);
+		// A press in drawio's frame never reaches this document. The pane fires
+		// this event at the frame's element instead.
+		document.addEventListener(FRAME_PRESS, onPress, true);
 		document.addEventListener('keydown', onKeyDown);
 		return () => {
-			document.removeEventListener('pointerdown', onPointerDown, true);
+			document.removeEventListener('pointerdown', onPress, true);
+			document.removeEventListener(FRAME_PRESS, onPress, true);
 			document.removeEventListener('keydown', onKeyDown);
 		};
 	}, [open, wrapper]);

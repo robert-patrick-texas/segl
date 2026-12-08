@@ -10,6 +10,9 @@
 # browser: "file.spec.ts" is every test of the spec.
 #          "file.spec.ts > title" is one test. A test inside a
 #          `test.describe` has the group's title first: "spec > group > title".
+#          A test whose title is built with `${...}` cannot be named here.
+#          The report has the built title, and tests/test_testplan.py looks
+#          for the title as the spec writes it.
 #
 # T-017 and T-021 (the .deb and its update, which deploy/debian/package-test.sh
 # installs and runs) and T-018 (this run, in the dev container) have no tests
@@ -90,7 +93,10 @@ browser = [
     "access.spec.ts > a browser without a pass reads the history and cannot restore, and follows a restore",
     "access.spec.ts > a browser without a pass cannot import, and follows an import",
     "access.spec.ts > a browser without a pass cannot upload, and paints the image of one that has one",
+    "access.spec.ts > a browser without a pass is still someone on the slot, with a name of its own",
+    "access.spec.ts > an address that ends in #e= and something is an address like any other",
     "slot.spec.ts > without access codes every browser edits, and the bar offers no access page",
+    "slot.spec.ts > the access page of a segl without codes says that everyone can edit",
 ]
 
 [rows.T-009]
@@ -133,7 +139,11 @@ pytest = [
 browser = [
     "mount.spec.ts",
     "slot.spec.ts > a slot shows the editor under the segl bar",
+    "slot.spec.ts > the canvas tools work",
+    "slot.spec.ts > a slot button opens that slot",
+    "slot.spec.ts > the root opens slot 1 first, and afterwards the last slot",
     "collab.spec.ts > a rectangle drawn in one browser appears in the other",
+    "access.spec.ts > the access page stays inside a narrow page, and asks for nothing outside the mount",
 ]
 
 [rows.T-014]
@@ -160,16 +170,21 @@ pytest = [
 ]
 browser = [
     "collab.spec.ts > a new title is seen by a second browser, and is still there after a reload",
+    "slot.spec.ts > a slot nobody has drawn on loads empty",
 ]
 
 [rows.T-019]
 pytest = ["tests/test_access.py"]
 browser = [
     "access.spec.ts > a viewer follows the link in the bar, enters the code, and edits",
+    "access.spec.ts > the access page goes back to the slot its link was on, whatever another tab has opened since",
+    "access.spec.ts > the access page, opened by its address, goes back to the last slot this browser used",
+    "access.spec.ts > a code entered in one tab lets the other tabs of that browser edit",
     "access.spec.ts > a wrong code is answered in words, and the right one then lets the browser edit",
     "access.spec.ts > a browser that has to wait is told for how long, and one the server cannot answer to try again",
     "access.spec.ts > a browser whose pass the server does not take is told that its access has ended",
     "access.spec.ts > a pass stamped now that no code of this segl signed is not taken",
+    "access.spec.ts > what an earlier build stored as a token is not a pass",
     "expiry.spec.ts > a pass ends: the browser stops taking edits before the server would refuse one, and a code entered again lets it edit",
 ]
 
@@ -271,6 +286,7 @@ pytest = ["tests/test_collab.py::test_welcome_carries_the_servers_version"]
 browser = [
     "slot.spec.ts > a whiteboard told of another version says segl updated, and Reload loads the page again",
     "slot.spec.ts > Diagram mode told of another version says segl updated, and Reload loads the page again",
+    "slot.spec.ts > the notice says the workspace is shared",
     "bar-fit.spec.ts > on a whiteboard, open, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
     "bar-fit.spec.ts > on a whiteboard, locked, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
     "bar-fit.spec.ts > on a whiteboard, refused, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
@@ -282,6 +298,10 @@ browser = [
     "bar-fit.spec.ts > on a whiteboard, the menu opens About, which reads segl and a version, and a second press, Escape, or a press outside closes it",
     "bar-fit.spec.ts > on slot 9, the menu opens About, which reads segl and a version, and a second press, Escape, or a press outside closes it",
     "bar-fit.spec.ts > a keyboard reaches the menu after the name, opens About, reaches the panel, and closes it with Escape",
+    "bar-fit.spec.ts > on slot 9, a press on six parts of drawio’s frame closes About, History, and the list of who is here",
+    "bar-fit.spec.ts > on slot 9, locked, a press on six parts of drawio’s frame closes About, History, and the list of who is here",
+    "bar-fit.spec.ts > on slot 9, a press inside About, History, or the list of who is here keeps it open; Escape or a second press closes it",
+    "bar-fit.spec.ts > on slot 9, About closes when the focus moves into drawio’s frame with no press, and after a load of the diagram",
 ]
 
 [rows.T-031]

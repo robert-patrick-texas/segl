@@ -142,6 +142,8 @@ export interface FrameOptions extends Partial<FrameWatcher> {
 	origin: string;
 	/** The person changed the diagram. */
 	onEdit(edit: DiagramEdit): void;
+	/** A press started in the frame, where the page's own listeners never hear it. */
+	onPress?(): void;
 }
 
 /** The URL parameters of drawio's page in Diagram mode. */
@@ -243,6 +245,7 @@ export class DiagramFrame implements DiagramFrameLike {
 				return;
 			case 'press':
 				this.pressed = reply['pressed'] === true;
+				if (this.pressed) this.options.onPress?.();
 				this.settle();
 				return;
 			case 'selection': {

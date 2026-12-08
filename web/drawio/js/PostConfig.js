@@ -66,7 +66,12 @@ window.ICON_SERVICE_PATH = null;
 // drawio keeps a person's turn as a step to undo. Undo and redo turn
 // through that step, not through selectPage, and drawio sends the step's
 // autosave as the step ends. So a step that holds only turns is marked too.
-// A step that adds or deletes a page (ChangePage) changes the diagram, and is not marked.
+// A step that adds or deletes a page (ChangePage) is not marked, nor is a
+// step that turns and changes a shape. Such a step changes the diagram, and
+// its autosave has a patch, but for one corner (D2-041). After another
+// browser deleted the step's page or shape, its undo or redo sometimes
+// only turns. When a patch changed the page shown, that autosave has no
+// patch and no mark, so the page sends a `copy`.
 (function () {
 	var turning = 0;
 	var selectPage = EditorUi.prototype.selectPage;
@@ -499,6 +504,7 @@ window.ICON_SERVICE_PATH = null;
 
 	// A press, anywhere in drawio's document: the canvas, the shape panel,
 	// a menu. The page loads nothing in the diagram's place while one is held.
+	// The segl bar closes an open list when it is told that a press started.
 	function pressChanged() {
 		var now = Object.keys(pressing).length > 0;
 		if (now === pressed) return;

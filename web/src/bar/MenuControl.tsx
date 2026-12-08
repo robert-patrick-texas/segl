@@ -33,9 +33,10 @@ export function MenuControl({ version }: { version: string }) {
 		if (wrapper.current?.contains(document.activeElement)) button.current?.focus();
 		setOpen(false);
 	});
-	// A press on slot 9's diagram lands in drawio's frame, where useDismiss never hears it.
-	// The page then loses the focus to that frame, so About closes. A turn to another
-	// window keeps it open.
+	// On slot 9, useDismiss closes About on a press in drawio's frame. The focus can
+	// also move into that frame with no press: by Tab, or as drawio focuses its window
+	// after each load. The page's window then loses the focus, and About closes. A turn
+	// to another window keeps it open.
 	useEffect(() => {
 		if (!open) return;
 		const onBlur = () => {

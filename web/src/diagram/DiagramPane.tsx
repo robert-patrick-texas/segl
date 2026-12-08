@@ -25,6 +25,7 @@ import {
 	type DiagramFrameLike,
 	type FrameWatcher
 } from './frame.ts';
+import { FRAME_PRESS } from './press.ts';
 import './diagram.css';
 
 export interface DiagramPaneProps {
@@ -61,7 +62,8 @@ export default function DiagramPane({ rootUrl, onFrame, onEdit, watcher }: Diagr
 			onView: (view) => watching.current.onView(view),
 			onPointer: (cursor) => watching.current.onPointer(cursor),
 			onLooked: () => watching.current.onLooked(),
-			onSelection: (selection) => watching.current.onSelection(selection)
+			onSelection: (selection) => watching.current.onSelection(selection),
+			onPress: () => iframe.dispatchEvent(new Event(FRAME_PRESS, { bubbles: true }))
 		});
 		const listen = (event: MessageEvent) => frame.handle(event);
 		window.addEventListener('message', listen);
