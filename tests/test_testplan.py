@@ -15,14 +15,16 @@
 """`scripts/testplan.py`: the rows of docs/TEST-PLAN.md as one command (T-018).
 
 The table, `tests/testplan.toml`, is held to the test plan and to the names
-of the tests it cites. The judging is held to made-up reports: a row passes
-only when every test it names ran and passed.
+of the tests it cites. Every browser test must have a place in it: in a row,
+or under `[outside]` with a reason. The judging is held to made-up reports: a
+row passes only when every test it names ran and passed.
 """
 
 import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -69,15 +71,122 @@ def test_every_pytest_test_the_table_names_exists() -> None:
 
 
 def test_every_browser_test_the_table_names_exists() -> None:
-    for row in testplan.load_table().rows:
-        for claim in row.browser:
-            spec, *titles = claim.split(" > ")
-            path = SPECS / spec
-            assert path.is_file(), f"{row.name}: no spec {spec}"
-            text = path.read_text(encoding="utf-8")
-            for title in titles:
-                quoted = [f"({quote}{title}{quote}," for quote in "'\"`"]
-                assert any(each in text for each in quoted), f"{row.name}: {spec} has no {title!r}"
+    table = testplan.load_table()
+    claims = [(row.name, claim) for row in table.rows for claim in row.browser]
+    claims += [("[outside]", claim) for claim in table.outside]
+    for where, claim in claims:
+        spec, *titles = claim.split(" > ")
+        path = SPECS / spec
+        assert path.is_file(), f"{where}: no spec {spec}"
+        text = path.read_text(encoding="utf-8")
+        for title in titles:
+            quoted = [f"({quote}{title}{quote}," for quote in "'\"`"]
+            assert any(each in text for each in quoted), f"{where}: {spec} has no {title!r}"
+
+
+# A browser test as a spec declares it: `test('title',`, in any of the three quotes.
+DECLARED = re.compile(
+    r"(?<![\w.$])test(?:\.(?:only|skip|fixme|fail|slow))*\(\s*(['\"`])((?:\\.|(?!\1).)*)\1\s*,",
+    flags=re.DOTALL,
+)
+# Every `test(` call declares a test, and each must be one that DECLARED reads.
+CALLED = re.compile(r"(?<![\w.$])test\(")
+# The files Playwright takes as tests: its default `testMatch`.
+SPEC_NAME = re.compile(r".+\.(spec|test)\.[cm]?[jt]sx?")
+
+
+def lost_tests(table: Table, specs: Path) -> list[str]:
+    """Return the tests the specs declare that have no place in the table."""
+    claims = {claim for row in table.rows for claim in row.browser} | set(table.outside)
+    lost = []
+    # The guard reads what it knows. Any other form fails here, in words.
+    found = sorted(each for each in specs.rglob("*") if SPEC_NAME.fullmatch(each.name))
+    assert found == sorted(specs.glob("*.spec.ts")), "a spec that is not web/e2e/*.spec.ts"
+    for path in found:
+        text = path.read_text(encoding="utf-8")
+        read = list(DECLARED.finditer(text))
+        starts = {each.start() for each in read}
+        unread = [each.start() for each in CALLED.finditer(text) if each.start() not in starts]
+        assert not unread, f"{path.name}: a test whose title is not written out"
+        declared = Counter(each.group(2) for each in read)
+        assert declared, f"{path.name}: no test found, so the pattern above is out of date"
+        if path.name in claims:
+            continue
+        # A claim ends with the test's own title. Two groups of a spec may
+        # each hold a test of one title, so the titles are counted.
+        named = Counter(
+            claim.split(" > ")[-1] for claim in claims if claim.startswith(f"{path.name} > ")
+        )
+        lost += [
+            f"{path.name} > {title}" for title, count in declared.items() if named[title] < count
+        ]
+    return lost
+
+
+def test_every_browser_test_has_a_place_in_the_table() -> None:
+    """A new browser test fails here until a row names it, or `[outside]` says why none does."""
+    lost = lost_tests(testplan.load_table(), SPECS)
+    assert not lost, "in no row, and not under [outside] in tests/testplan.toml:\n" + "\n".join(
+        lost
+    )
+
+
+def test_a_test_no_row_names_is_found_in_a_made_up_spec(tmp_path: Path) -> None:
+    (tmp_path / "a.spec.ts").write_text(
+        "test('draws', async () => {});\n"
+        "test.describe('one group', () => {\n\ttest('turns', async () => {});\n});\n"
+        "test.describe('another group', () => {\n\ttest('turns', async () => {});\n});\n"
+        "for (const size of [1, 2]) {\n\ttest(`fits a page ${size} wide`, async () => {});\n}\n"
+        'test(\n\t"is written over two lines",\n\tasync () => {}\n);\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "whole.spec.ts").write_text("test('restarts', async () => {});\n", encoding="utf-8")
+    rows = (
+        Row("T-001", browser=("a.spec.ts > draws", "a.spec.ts > one group > turns")),
+        Row("T-002", browser=("whole.spec.ts",)),
+    )
+    assert lost_tests(Table(rows, PROJECTS), tmp_path) == [
+        "a.spec.ts > turns",
+        "a.spec.ts > fits a page ${size} wide",
+        "a.spec.ts > is written over two lines",
+    ]
+    outside = {
+        "a.spec.ts > another group > turns": "why",
+        "a.spec.ts > fits a page ${size} wide": "why",
+        "a.spec.ts > is written over two lines": "why",
+    }
+    assert lost_tests(Table(rows, PROJECTS, outside), tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "said"),
+    [
+        ("b.spec.ts", "const title = 'draws';\ntest(title, async () => {});\n", "not written out"),
+        ("b.spec.ts", "test('a ' + 'b', async () => {});\n", "not written out"),
+        ("b.spec.ts", "const each = 1;\n", "no test found"),
+        ("b.test.ts", "test('draws', async () => {});\n", r"not web/e2e/\*\.spec\.ts"),
+        ("sub/b.spec.ts", "test('draws', async () => {});\n", r"not web/e2e/\*\.spec\.ts"),
+    ],
+)
+def test_a_form_the_guard_cannot_read_fails_it_in_words(
+    name: str, text: str, said: str, tmp_path: Path
+) -> None:
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    with pytest.raises(AssertionError, match=said):
+        lost_tests(Table((Row("T-001", browser=("b.spec.ts",)),), PROJECTS), tmp_path)
+
+
+def test_a_test_set_outside_has_a_reason_and_is_in_no_row() -> None:
+    table = testplan.load_table()
+    in_rows = {claim for row in table.rows for claim in row.browser}
+    for claim, reason in table.outside.items():
+        spec = claim.split(" > ")[0]
+        assert claim != spec, f"[outside] names a whole spec: {claim}"
+        assert in_rows.isdisjoint({claim, spec}), f"[outside] and a row both name {claim}"
+        assert isinstance(reason, str) and len(reason.split()) >= 3, (
+            f"[outside]: no reason for {claim}"
+        )
 
 
 def test_the_projects_of_the_table_are_those_of_the_playwright_config() -> None:
@@ -283,6 +392,51 @@ def test_a_browser_test_that_failed_or_was_skipped_in_one_project_fails_its_row(
     assert verdict.browser == 1
 
 
+def test_a_title_built_in_a_loop_stands_for_every_test_built_from_it() -> None:
+    row = Row("T-013", browser=("a.spec.ts > ${path} goes to (slot) 1?",))
+    outcomes = {
+        "a.spec.ts > s/0 goes to (slot) 1?": dict(EVERYWHERE),
+        "a.spec.ts > s/abc goes to (slot) 1?": dict(EVERYWHERE),
+        # Other tests, whose titles only look alike.
+        "a.spec.ts > s/0 goes to (slot) 1? Yes": {"direct": FAILED, "board": FAILED},
+        "a.spec.ts >  goes to (slot) 1?": {"direct": FAILED, "board": FAILED},
+        "a.spec.ts > s/0 goes to slot 1": {"direct": FAILED, "board": FAILED},
+        "a.spec.ts > group > s/0 goes to (slot) 1?": {"direct": FAILED, "board": FAILED},
+        "b.spec.ts > s/0 goes to (slot) 1?": {"direct": FAILED, "board": FAILED},
+    }
+    verdict = judge_one(row, {}, outcomes)
+    assert verdict.problems == []
+    assert verdict.browser == 4
+
+    outcomes["a.spec.ts > s/abc goes to (slot) 1?"] = {"direct": PASSED}
+    assert judge_one(row, {}, outcomes).problems == [
+        "did not run in board: a.spec.ts > s/abc goes to (slot) 1?"
+    ]
+    assert judge_one(row, {}, {"a.spec.ts > other": dict(EVERYWHERE)}).problems == [
+        "did not run: a.spec.ts > ${path} goes to (slot) 1?"
+    ]
+
+
+def test_a_browser_test_with_no_place_in_the_table_is_found() -> None:
+    rows = (Row("T-001", browser=("a.spec.ts > draws", "own.spec.ts", "a.spec.ts > ${n} wide")),)
+    outside = {"a.spec.ts > group > holds a file": "It holds a data file, and proves no row."}
+    outcomes = {
+        "a.spec.ts > draws": dict(EVERYWHERE),
+        "a.spec.ts > 390 wide": dict(EVERYWHERE),
+        "a.spec.ts > group > holds a file": dict(EVERYWHERE),
+        "own.spec.ts > group > restarts": {"restart": PASSED},
+        "a.spec.ts > draws twice": dict(EVERYWHERE),
+        "new.spec.ts > is new": dict(EVERYWHERE),
+    }
+    table = Table(rows, PROJECTS, outside)
+    assert testplan.unnamed(table, outcomes) == ["a.spec.ts > draws twice", "new.spec.ts > is new"]
+    assert testplan.unnamed(Table(rows, PROJECTS), outcomes) == [
+        "a.spec.ts > draws twice",
+        "a.spec.ts > group > holds a file",
+        "new.spec.ts > is new",
+    ]
+
+
 def test_a_browser_test_that_missed_one_of_its_projects_fails_its_row() -> None:
     row = Row("T-013", browser=("a.spec.ts > draws", "own.spec.ts > restarts"))
     verdict = judge_one(
@@ -454,6 +608,20 @@ def test_the_command_fails_when_a_named_test_was_skipped(
     assert status == 1
     assert "skipped: tests/test_mount.py::test_all" in out
     assert out.rstrip().endswith("FAILED: T-013")
+
+
+def test_the_command_fails_when_a_browser_test_has_no_place_in_the_table(
+    built: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server, browser = passing_reports()
+    browser["collab.spec.ts > a test that nobody listed"] = {"direct": PASSED}
+    status, out = run_main(Suites(server, browser), capsys)
+    assert status == 1
+    assert "  In no row, and not under [outside] (tests/testplan.toml):\n" in out
+    assert "           collab.spec.ts > a test that nobody listed\n" in out
+    assert out.rstrip().endswith("FAILED: 1 browser test(s) with no place in the table")
+    # Every row still passed.
+    assert not re.search(r"^  T-\d{3}  FAIL", out, flags=re.MULTILINE)
 
 
 @pytest.mark.parametrize("exits", [(1, 0), (0, 1)])

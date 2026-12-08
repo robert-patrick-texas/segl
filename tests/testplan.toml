@@ -5,14 +5,18 @@
 # passed. A skipped test fails its row. `tests/test_testplan.py` holds this
 # file to the test plan and to the tests' names.
 #
+# Every browser test has a place here: in a row, or under [outside] at the
+# end, with the reason it proves no row. A new test in a spec fails
+# `tests/test_testplan.py` until it has one. `scripts/testplan.py` fails for
+# a test that ran and has none.
+#
 # pytest:  "tests/file.py" is every test of the file.
 #          "tests/file.py::test_name" is one test, with all its cases.
 # browser: "file.spec.ts" is every test of the spec.
 #          "file.spec.ts > title" is one test. A test inside a
 #          `test.describe` has the group's title first: "spec > group > title".
-#          A test whose title is built with `${...}` cannot be named here.
-#          The report has the built title, and tests/test_testplan.py looks
-#          for the title as the spec writes it.
+#          A title built in a loop is named as the spec writes it, with
+#          its `${...}`. It stands for every test built from it.
 #
 # T-017 and T-021 (the .deb and its update, which deploy/debian/package-test.sh
 # installs and runs) and T-018 (this run, in the dev container) have no tests
@@ -32,7 +36,10 @@ pytest = [
     "tests/test_room.py::test_a_drawn_element_reaches_the_others_and_not_its_sender",
     "tests/test_collab.py::test_two_connections_on_a_slot_see_each_other_and_share_edits",
 ]
-browser = ["collab.spec.ts > a rectangle drawn in one browser appears in the other"]
+browser = [
+    "collab.spec.ts > a rectangle drawn in one browser appears in the other",
+    "collab.spec.ts > each browser shows the other's cursor, with its name",
+]
 
 [rows.T-002]
 pytest = ["tests/test_room.py::test_two_people_drawing_at_once_both_keep_their_elements"]
@@ -51,12 +58,16 @@ browser = [
     "collab.spec.ts > a batch lost with its socket reaches the other browser after the reconnect",
     "bar-steady.spec.ts > on a whiteboard at 1280 px, an edit leaves the status on one line, moves nothing after it, and keeps the bar’s height",
     "bar-steady.spec.ts > on slot 9 at 1280 and 1440 px, a new page leaves the status on one line, moves nothing after it, and keeps drawio’s height",
+    "collab.spec.ts > a socket that drops while another browser edits comes back, and both end with the same scene",
+    "reconcile.spec.ts > the editor keeps the copy the table says, whichever side is local",
+    "saving.spec.ts > the bar says saving and then saved, and the stored head has the drawing",
 ]
 
 [rows.T-005]
 pytest = ["tests/test_durability.py::test_a_drawing_is_there_after_everyone_left_and_came_back"]
 browser = [
     "saving.spec.ts > a drawing is still there after both browsers closed, and slot 1 is unchanged",
+    "collab.spec.ts > a drawing stays on its slot when the person goes to another",
 ]
 
 [rows.T-006]
@@ -75,6 +86,8 @@ pytest = [
 browser = [
     "images.spec.ts > an image placed in one browser shows in the other and in a later one",
     "durability.spec.ts > an image is there after the server is killed and restarted",
+    "images.spec.ts > a deleted image is gone from the other browser, and its file is not fetched again",
+    "images.spec.ts > a loaded slot shows its images although the socket never opens",
 ]
 
 [rows.T-008]
@@ -106,11 +119,17 @@ pytest = [
 ]
 browser = [
     "import.spec.ts > a drawing is exported, the slot is cleared, and the file brings it back for everyone",
+    "import.spec.ts > an image that only the file holds is stored by the server and painted everywhere",
+    "import.spec.ts > a scene file dropped on the canvas is offered for import, and the editor does not open it",
+    "import.spec.ts > a file that is not a scene is refused in words, and nothing changes",
+    "import.spec.ts > the editor's own way to open a file is gone, and its export is there",
+    "import.spec.ts > importing waits while the page is not in the room of its slot",
 ]
 
 [rows.T-010]
 browser = [
     "mount.spec.ts > a new visitor > the slot page stays inside its mount, with outbound network blocked",
+    "fonts.spec.ts > the Liberation Sans a page loads is the file segl ships, from its own mount",
 ]
 
 [rows.T-011]
@@ -120,6 +139,8 @@ pytest = [
 ]
 browser = [
     "history.spec.ts > an older version is restored in every browser, and the one it replaced comes back",
+    "history.spec.ts > the history lists who drew and when, newest first, and a restore takes two presses",
+    "history.spec.ts > a version that is no longer kept says so, and the list is read again",
 ]
 
 [rows.T-012]
@@ -144,6 +165,7 @@ browser = [
     "slot.spec.ts > the root opens slot 1 first, and afterwards the last slot",
     "collab.spec.ts > a rectangle drawn in one browser appears in the other",
     "access.spec.ts > the access page stays inside a narrow page, and asks for nothing outside the mount",
+    "slot.spec.ts > ${path} goes to slot 1",
 ]
 
 [rows.T-014]
@@ -157,11 +179,20 @@ browser = [
     "names.spec.ts > a returning visitor keeps the stored label and asks for none",
     "names.spec.ts > a rename is title-cased, stored, and kept across a reload",
     "collab.spec.ts > a rename is shown to everyone on the slot, title-cased",
+    "names.spec.ts > Escape keeps the old name, and so does a name that is not usable",
+    "names.spec.ts > a new visitor > two browsers get different labels",
+    "names.spec.ts > a new visitor > a refusal leaves the page usable, and the label arrives later",
+    "names.spec.ts > a new visitor > a name typed during a refusal stays, and no label is asked for after it",
+    "names.spec.ts > a new visitor > a browser that refuses storage still gets a label, and keeps a typed one",
+    "names.spec.ts > a label from the word file > keeps its spelling when the field is opened and closed",
 ]
 
 [rows.T-015]
 pytest = ["tests/test_collab.py::test_two_connections_on_a_slot_see_each_other_and_share_edits"]
-browser = ["collab.spec.ts > the count is the connections on this slot, and the list names them"]
+browser = [
+    "collab.spec.ts > the count is the connections on this slot, and the list names them",
+    "collab.spec.ts > two tabs of one browser are two connections with one label",
+]
 
 [rows.T-016]
 pytest = [
@@ -171,6 +202,7 @@ pytest = [
 browser = [
     "collab.spec.ts > a new title is seen by a second browser, and is still there after a reload",
     "slot.spec.ts > a slot nobody has drawn on loads empty",
+    "fixture.spec.ts > a new slot starts with the fixture, and the editor keeps it as it is",
 ]
 
 [rows.T-019]
@@ -302,6 +334,7 @@ browser = [
     "bar-fit.spec.ts > on slot 9, locked, a press on six parts of drawio’s frame closes About, History, and the list of who is here",
     "bar-fit.spec.ts > on slot 9, a press inside About, History, or the list of who is here keeps it open; Escape or a second press closes it",
     "bar-fit.spec.ts > on slot 9, About closes when the focus moves into drawio’s frame with no press, and after a load of the diagram",
+    "access.spec.ts > the notice of a locked browser, with its link, stays inside a page ${width} wide",
 ]
 
 [rows.T-031]
@@ -318,3 +351,11 @@ pytest = ["tests/test_pen_idle.py"]
 browser = [
     "diagram.spec.ts > a pen freed from an idle holder: that bar says why, the others say Pen free, and every frame is editable",
 ]
+
+# Browser tests that prove no row of the test plan, each with its reason.
+[outside]
+"collab.spec.ts > a browser that opens a slot sends none of the drawing it loaded back" = "A page sends back none of the drawing it loaded, which saves traffic. No requirement states it."
+"collab.spec.ts > a page that reloads a quiet slot is sent a socket scene with no element" = "The scene is sent once (D2-037). That is a decision about cost, and no requirement states it."
+"fixture.spec.ts > the bootstrap fixture is the editor's own empty scene" = "It holds src/segl/empty_scene.json to the pinned editor's own empty scene. No requirement asks for that."
+"history.spec.ts > the open history stays inside a narrow page" = "No requirement asks for a width. It holds the open History list inside a page 390 pixels wide."
+"import.spec.ts > the import question stays inside a narrow page" = "No requirement asks for a width. It holds the import question inside a page 390 pixels wide."

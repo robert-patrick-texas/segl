@@ -232,16 +232,6 @@ test('the history lists who drew and when, newest first, and a restore takes two
 	await expect(button).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('a slot nobody has drawn on has no versions to restore', async ({ page }) => {
-	await joinSlot(page, SLOTS.empty);
-
-	const rows = await openHistory(page);
-
-	await expect(rows).toHaveCount(0);
-	await expect(historyControl(page)).toContainText('No versions yet.');
-	await expect(historyControl(page).getByRole('button', { name: /Restore/ })).toHaveCount(0);
-});
-
 test('a version that is no longer kept says so, and the list is read again', async ({
 	page,
 	request

@@ -4,7 +4,7 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-T19's test gaps, a segl bar with a menu, shorter notices, and a steady status, and fixes to the test tooling. Turning to a page on slot 9, or undoing a turn, sends no copy of the diagram, and selections are tested with three people. A stop at a terminal reaches each short command once. On slot 9, a press in drawio's frame closes the bar's open lists.
+T19's test gaps, a segl bar with a menu, shorter notices, and a steady status, and fixes to the test tooling. Turning to a page on slot 9, or undoing a turn, sends no copy of the diagram, and selections are tested with three people. A stop at a terminal reaches each short command once. On slot 9, a press in drawio's frame closes the bar's open lists. Every browser test has a place in the test plan's table.
 
 ### Changed
 
@@ -12,7 +12,8 @@ T19's test gaps, a segl bar with a menu, shorter notices, and a steady status, a
 - The notice in the bar is shorter, one phrase for each state, such as `Shared workspace; open access.` or `Edits locked; code required.` It reads in one plain color, and only its link is amber. It takes one or two lines, and the bar hides it where it would need three. Before, it took up to five lines at some widths, with the tests' font.
 - `scripts/suite.py --changed` counts a file name that starts with a dot, such as `.dockerignore` or `.gitignore`. A change to one now runs the tests that name it: `tests/test_ignore_files.py` for both.
 - `tests/test_shell_scripts.py` runs shellcheck on every shell script that git tracks or would add, in any folder, not only under `deploy/`, `scripts/`, `tests/`, and `tools/`. In the dev image, which has no `.git`, git lists the files a new repository would add, so `.gitignore` still keeps files out.
-- Tests: selections with three people, on a whiteboard and on slot 9 on one page and on two, in pytest and in the browser. Slot 9's report of an open label editor has a browser test that reaches it through drawio's own `startEditing`. A browser test holds which of slot 9's undo steps are marked as a turn. A page added or deleted, or a turn and a label in one step, is not. The test plan lists 13 more browser tests of the slot page and the access codes: T-008, T-013, T-016, T-019, and T-030 name them. The access page's last-slot test now uses slot 2, not slot 1, so it catches a page that forgets the last slot.
+- Tests: selections with three people, on a whiteboard and on slot 9 on one page and on two, in pytest and in the browser. Slot 9's report of an open label editor has a browser test that reaches it through drawio's own `startEditing`. A browser test holds which of slot 9's undo steps are marked as a turn. A page added or deleted, or a turn and a label in one step, is not. The test plan lists 13 more browser tests of the slot page and the access codes: T-008, T-013, T-016, T-019, and T-030 name them. Then 23 more tests and two loops of tests went into rows, and 5 tests under `[outside]`. Two tests that repeated listed ones are removed, from `names.spec.ts` and `history.spec.ts`. The access page's last-slot test now uses slot 2, not slot 1, so it catches a page that forgets the last slot.
+- Every browser test now has a place in `tests/testplan.toml`: in a row, or under `[outside]` with the reason it proves no row. A new browser test fails `tests/test_testplan.py` until it has one. `scripts/testplan.py` fails for a test that ran with none, and lists it. A title built in a loop is named as the spec writes it, with its `${...}`. It stands for every test built from it.
 
 ### Fixed
 

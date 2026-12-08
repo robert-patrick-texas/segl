@@ -22,6 +22,10 @@ result from their reports. tests/testplan.toml says which tests run which
 row. A row passes when every test it names ran and passed: a skipped test, or
 one that is missing from the report, fails its row.
 
+Every browser test has a place in that table: in a row, or under `[outside]`
+with the reason it proves no row. A browser test that ran and has neither
+fails the command.
+
 The exit status is 0 when every row passed and both suites did. The browser
 tests need the build (`npm --prefix web run build`) and a browser, as
 docs/DEVELOPMENT.md says. The dev container has both, and runs this as its
@@ -33,6 +37,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -79,6 +84,8 @@ class Table:
     rows: tuple[Row, ...]
     # Spec file → the Playwright projects its tests must pass in.
     projects: Mapping[str, tuple[str, ...]]
+    # Browser tests that prove no row: `spec > title` → the reason.
+    outside: Mapping[str, str] = field(default_factory=dict)
 
     def projects_of(self, spec: str) -> tuple[str, ...]:
         return self.projects.get(spec, self.projects["default"])
@@ -105,7 +112,7 @@ def load_table(path: Path = TABLE) -> Table:
         for name, claims in doc["rows"].items()
     )
     projects = {spec: tuple(names) for spec, names in doc["projects"].items()}
-    return Table(rows, projects)
+    return Table(rows, projects, dict(doc.get("outside", {})))
 
 
 def read_pytest_report(path: Path) -> dict[str, str]:
@@ -147,6 +154,10 @@ def read_browser_report(path: Path) -> dict[str, dict[str, str]]:
     return outcomes
 
 
+# The part of a built title that each test fills in, as the spec writes it.
+_FILLED_IN = re.compile(r"\$\{[^}]*\}")
+
+
 def _pytest_matches(claim: str, outcomes: Mapping[str, str]) -> dict[str, str]:
     if "::" in claim:
         return {
@@ -160,9 +171,24 @@ def _pytest_matches(claim: str, outcomes: Mapping[str, str]) -> dict[str, str]:
 def _browser_matches(
     claim: str, outcomes: Mapping[str, Mapping[str, str]]
 ) -> dict[str, Mapping[str, str]]:
-    if " > " in claim:
-        return {claim: outcomes[claim]} if claim in outcomes else {}
-    return {test: found for test, found in outcomes.items() if test.startswith(claim + " > ")}
+    if " > " not in claim:
+        return {test: found for test, found in outcomes.items() if test.startswith(claim + " > ")}
+    if "${" in claim:
+        # A title the spec builds in a loop. The claim is the title as the
+        # spec writes it, and stands for every test built from it.
+        # The part a test fills in stays inside the title: it holds no " > ".
+        built = re.compile("(?:(?! > ).)+".join(map(re.escape, _FILLED_IN.split(claim))))
+        return {test: found for test, found in outcomes.items() if built.fullmatch(test)}
+    return {claim: outcomes[claim]} if claim in outcomes else {}
+
+
+def unnamed(table: Table, browser_outcomes: Mapping[str, Mapping[str, str]]) -> list[str]:
+    """Return the browser tests that ran and have no place in the table."""
+    claims = [claim for row in table.rows for claim in row.browser]
+    named: set[str] = set()
+    for claim in [*claims, *table.outside]:
+        named.update(_browser_matches(claim, browser_outcomes))
+    return sorted(set(browser_outcomes) - named)
 
 
 def judge(
@@ -293,6 +319,7 @@ def main(run: Run = subprocess.run) -> int:
 
     verdicts = judge(table, pytest_outcomes, browser_outcomes)
     failed = [verdict.row for verdict in verdicts if not verdict.passed]
+    lost = unnamed(table, browser_outcomes) if browser_outcomes is not None else []
 
     print()
     print("Test plan rows (docs/TEST-PLAN.md)")
@@ -321,6 +348,16 @@ def main(run: Run = subprocess.run) -> int:
             failed.append(CONTAINER_ROW)
     else:
         print(f"  {CONTAINER_ROW}  -     not judged: this is not the dev container")
+    if table.outside and browser_outcomes is not None:
+        apart = {
+            test for claim in table.outside for test in _browser_matches(claim, browser_outcomes)
+        }
+        print(f"  {len(apart)} browser test(s) prove no row: [outside] in the table")
+    if lost:
+        print("  In no row, and not under [outside] (tests/testplan.toml):")
+        for test in lost:
+            print(f"           {test}")
+        failed.append(f"{len(lost)} browser test(s) with no place in the table")
 
     print()
     if failed:
