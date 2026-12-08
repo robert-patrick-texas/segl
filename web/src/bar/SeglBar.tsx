@@ -13,15 +13,17 @@
 // limitations under the License.
 
 /**
- * The segl bar. It sits above the canvas, outside it, and holds the slot
- * buttons, the shared title (S-003), who is on the slot (S-010), the state of
- * the connection (S-013), the slot's history (S-005), JSON import (S-011),
- * this browser's display name (S-009), and the notice that the workspace is
- * shared (S-016), with the way to the access page for a browser that may not
- * edit (S-008). On slot 9, Diagram mode, it shows the pen beside History, in
- * place of Import (D2-039), and whom this browser follows (T18). On every
- * slot it says for a few seconds why a follow did not start, and that segl
- * was updated while the page was open, with a button that reloads it (T19).
+ * The segl bar. It sits above the canvas, outside it. It holds the slot
+ * buttons, the shared title (S-003), and who is on the slot (S-010). It holds
+ * the state of the connection (S-013), the slot's history (S-005), and JSON
+ * import (S-011). It holds this browser's display name (S-009), and a notice
+ * of where it stands with the edit gate (S-016). A browser that may not edit
+ * gets the way to the access page (S-008). On slot 9, Diagram mode, it shows
+ * the pen beside History, in place of Import (D2-039), and whom this browser
+ * follows (T18). On every slot it says for a few seconds why a follow did not
+ * start. It also says that segl was updated while the page was open, with a
+ * button that reloads it (T19). After the name, a menu button opens About,
+ * which names segl's version.
  */
 import { useRef } from 'react';
 import { Link, NavLink } from 'react-router';
@@ -31,9 +33,10 @@ import type { ConnectionStatus } from '../collab/session.ts';
 import type { RevisionInfo } from '../history.ts';
 import { SLOT_NUMBERS } from '../slots.ts';
 import './bar.css';
-import { useFitVersion, VERSION_TITLE } from './fitVersion.ts';
+import { useFitBar } from './fitBar.ts';
 import { HistoryControl } from './HistoryControl.tsx';
 import { ImportControl } from './ImportControl.tsx';
+import { MenuControl } from './MenuControl.tsx';
 import { NameControl } from './NameControl.tsx';
 import { PenControl } from './PenControl.tsx';
 import { ENTER_CODE, offersAccess, sharedNotice, type Editing } from './notice.ts';
@@ -86,8 +89,8 @@ export interface SeglBarProps {
 	/** Put the scene of an exported file in place of this slot's, for everyone. */
 	onImport: (file: File) => Promise<void>;
 	/**
-	 * Slot 9's pen: who holds it, by display name or null, whether this browser
-	 * does, and whether the server freed it from this browser for being idle.
+	 * Slot 9's pen: who holds it, by display name or null, and whether this
+	 * browser does. `freed`: the server freed it from this browser for being idle.
 	 */
 	diagram?: {
 		holder: string | null;
@@ -129,11 +132,10 @@ export function SeglBar({
 	const leader = participants.find((person) => person.connectionId === following);
 	// Slot 9's pen is someone else's: only its holder restores.
 	const penHeld = diagram !== undefined && diagram.holder !== null && !diagram.mine;
-	const versionPart = useRef<HTMLSpanElement>(null);
-	useFitVersion(versionPart);
+	const noticePart = useRef<HTMLParagraphElement>(null);
+	useFitBar(noticePart);
 	return (
 		<header className="segl-bar">
-			<span className="segl-bar__brand">segl</span>
 			<nav className="segl-bar__slots" aria-label="Slots">
 				{SLOT_NUMBERS.map((number) => {
 					const title = titles.get(number) ?? `Slot ${number}`;
@@ -209,14 +211,15 @@ export function SeglBar({
 					onImport={onImport}
 				/>
 			)}
+			{/* The menu is in the name's part, so the bar never puts it on a row of its own. */}
 			<div className="segl-bar__you">
 				{/* The button's own label says the same to a screen reader. */}
 				<span aria-hidden="true">You:</span>
 				<NameControl name={displayName} onRename={onRename} />
+				<MenuControl version={version} />
 			</div>
-			<p className="segl-bar__notice" role="note" data-editing={editing}>
-				{notice.shared}
-				{notice.editing !== '' && <span className="segl-bar__editing"> {notice.editing}</span>}
+			<p ref={noticePart} className="segl-bar__notice" role="note" data-editing={editing}>
+				{notice}
 				{offersAccess(editing) && (
 					<>
 						{' '}
@@ -238,10 +241,6 @@ export function SeglBar({
 					</button>
 				</span>
 			)}
-			<span ref={versionPart} className="segl-bar__version" title={VERSION_TITLE}>
-				segl
-				<span className="segl-bar__version-number">{` v${version}`}</span>
-			</span>
 		</header>
 	);
 }

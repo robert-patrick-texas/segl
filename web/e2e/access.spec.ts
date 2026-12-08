@@ -113,10 +113,9 @@ const COLORS: Record<string, Rgb> = {
 	board: [160, 40, 220]
 };
 
-const SHARED = 'Shared workspace. Anyone who can open this page can see it.';
-const NEEDS_CODE = 'Editing is locked: it needs an access code.';
-const ACCESS_ENDED = 'Editing locked: access expired';
-const HAS_ACCESS = 'This browser entered an access code and can edit.';
+const NEEDS_CODE = 'Edits locked; code required.';
+const ACCESS_ENDED = 'Edits locked; access expired.';
+const HAS_ACCESS = 'Shared workspace; code accepted.';
 const WRONG_CODE = "That is not one of this segl's access codes.";
 
 function notice(page: Page) {
@@ -132,18 +131,26 @@ function accessLink(page: Page) {
 	return notice(page).getByRole('link', { name: 'Enter access code' });
 }
 
+/** A locked notice reads in the notice's plain color and weight. Only its link is amber. */
+async function expectPlainNotice(page: Page): Promise<void> {
+	await expect(notice(page)).toHaveCSS('color', 'rgb(217, 228, 236)');
+	await expect(notice(page)).toHaveCSS('font-weight', '400');
+	await expect(accessLink(page)).toHaveCSS('color', 'rgb(233, 196, 106)');
+}
+
 /** This page may look and not edit, for want of a pass, and its bar says so and offers the way. */
 async function expectLocked(page: Page): Promise<void> {
 	await expect(notice(page)).toHaveAttribute('data-editing', 'locked');
-	await expect(notice(page)).toHaveText(`${SHARED} ${NEEDS_CODE} Enter access code`);
+	await expect(notice(page)).toHaveText(`${NEEDS_CODE} Enter access code`);
 	await expect(accessLink(page)).toBeVisible();
+	await expectPlainNotice(page);
 	await expect(rectangleTool(page)).toHaveCount(0);
 }
 
 /** This page may edit: the server took its pass, the bar says so, and the tools are there. */
 async function expectUnlocked(page: Page): Promise<void> {
 	await expect(notice(page)).toHaveAttribute('data-editing', 'unlocked');
-	await expect(notice(page)).toHaveText(`${SHARED} ${HAS_ACCESS}`);
+	await expect(notice(page)).toHaveText(HAS_ACCESS);
 	await expect(accessLink(page)).toHaveCount(0);
 	await expect(rectangleTool(page)).toBeVisible();
 }
@@ -151,8 +158,9 @@ async function expectUnlocked(page: Page): Promise<void> {
 /** This page has a pass the server does not take, and its bar says so and offers the way. */
 async function expectEnded(page: Page): Promise<void> {
 	await expect(notice(page)).toHaveAttribute('data-editing', 'refused');
-	await expect(notice(page)).toHaveText(`${SHARED} ${ACCESS_ENDED} Enter access code`);
+	await expect(notice(page)).toHaveText(`${ACCESS_ENDED} Enter access code`);
 	await expect(accessLink(page)).toBeVisible();
+	await expectPlainNotice(page);
 	await expect(rectangleTool(page)).toHaveCount(0);
 }
 

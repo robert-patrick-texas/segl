@@ -15,35 +15,24 @@
 import { expect, test } from 'vitest';
 import { editingState, ENTER_CODE, offersAccess, sharedNotice, type Editing } from './notice.ts';
 
-test('every slot says it is shared and open (S-016)', () => {
-	expect(sharedNotice('open')).toEqual({
-		shared: 'Shared workspace. Anyone who can open this page can see it and edit it.',
-		editing: ''
-	});
+test.each<[Editing, string]>([
+	['open', 'Shared workspace; open access.'],
+	['locked', 'Edits locked; code required.'],
+	['unlocked', 'Shared workspace; code accepted.'],
+	['refused', 'Edits locked; access expired.'],
+	['waiting', 'Shared workspace; checking code.']
+])('in the %s state, the notice reads %j (S-016)', (editing, words) => {
+	expect(sharedNotice(editing)).toBe(words);
 });
 
-test.each<[Editing, string]>([
-	['locked', 'Editing is locked: it needs an access code.'],
-	['refused', 'Editing locked: access expired'],
-	['unlocked', 'This browser entered an access code and can edit.'],
-	['waiting', 'Editing needs an access code.']
-])(
-	'with access codes, the %s state is said in words, and nobody is promised editing',
-	(editing, words) => {
-		const notice = sharedNotice(editing);
-
-		expect(notice.shared).toBe('Shared workspace. Anyone who can open this page can see it.');
-		expect(notice.shared).not.toContain('edit it');
-		expect(notice.editing).toBe(words);
+test('a view-only browser is told that edits are locked, and only such a browser (S-016)', () => {
+	for (const editing of ['locked', 'refused'] as const) {
+		expect(sharedNotice(editing)).toMatch(/^Edits locked; /);
 	}
-);
-
-test('a view-only browser is told that editing is locked (S-016)', () => {
-	expect(sharedNotice('locked').editing).toContain('Editing is locked');
-	expect(sharedNotice('refused').editing).toContain('Editing locked');
-	// And only such a browser.
-	expect(sharedNotice('unlocked').editing).not.toContain('locked');
-	expect(sharedNotice('waiting').editing).not.toContain('locked');
+	for (const editing of ['open', 'unlocked', 'waiting'] as const) {
+		expect(sharedNotice(editing)).toMatch(/^Shared workspace; /);
+		expect(sharedNotice(editing)).not.toContain('locked');
+	}
 });
 
 test.each<[boolean, boolean | null, boolean, Editing]>([
@@ -73,7 +62,7 @@ test('a pass that ended while the page was open is the refused state', () => {
 	// The server answers the next edit with `view_only`, and the session
 	// turns view-only: this browser still has the pass it had.
 	expect(editingState({ editRequired: true, viewOnly: true, hasPass: true })).toBe('refused');
-	expect(sharedNotice('refused').editing).toBe('Editing locked: access expired');
+	expect(sharedNotice('refused')).toBe('Edits locked; access expired.');
 });
 
 test.each<[Editing, boolean]>([
@@ -90,7 +79,7 @@ test.each<[Editing, boolean]>([
 
 test('the way to the access page is named for what it does, and is not a login', () => {
 	expect(ENTER_CODE).toBe('Enter access code');
-	for (const editing of ['locked', 'refused', 'unlocked', 'waiting'] as const) {
-		expect(sharedNotice(editing).editing.toLowerCase()).not.toMatch(/log ?in|sign ?in|password/);
+	for (const editing of ['open', 'locked', 'refused', 'unlocked', 'waiting'] as const) {
+		expect(sharedNotice(editing).toLowerCase()).not.toMatch(/log ?in|sign ?in|password/);
 	}
 });

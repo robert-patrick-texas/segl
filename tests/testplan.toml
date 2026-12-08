@@ -46,8 +46,8 @@ browser = [
 browser = [
     "collab.spec.ts > a killed socket shows disconnected, and edits made meanwhile reconcile",
     "collab.spec.ts > a batch lost with its socket reaches the other browser after the reconnect",
-    "bar-steady.spec.ts > on a whiteboard at 1280 px, through an edit the status stays one line and its box no wider than its text, no part after it moves, nor the bar’s height, and the version shows whole",
-    "bar-steady.spec.ts > on slot 9 at 1280 and 1440 px, through a new page the status stays one line and its box no wider than its text, no part after it moves, nor the bar’s or drawio’s height, and the version shows the most that fits, whole at 1440",
+    "bar-steady.spec.ts > on a whiteboard at 1280 px, an edit leaves the status on one line, moves nothing after it, and keeps the bar’s height",
+    "bar-steady.spec.ts > on slot 9 at 1280 and 1440 px, a new page leaves the status on one line, moves nothing after it, and keeps drawio’s height",
 ]
 
 [rows.T-005]
@@ -271,9 +271,17 @@ pytest = ["tests/test_collab.py::test_welcome_carries_the_servers_version"]
 browser = [
     "slot.spec.ts > a whiteboard told of another version says segl updated, and Reload loads the page again",
     "slot.spec.ts > Diagram mode told of another version says segl updated, and Reload loads the page again",
-    "bar-steady.spec.ts > on a whiteboard from 1440 to 360 px, the version shows whole, segl, or nothing, the most that fits, adds no row, a hidden one no height, goes whole, segl, hidden as the page narrows, and hides at 390",
-    "bar-steady.spec.ts > on slot 9 from 1440 to 360 px, the version shows whole, segl, or nothing, the most that fits, adds no row, a hidden one no height, goes whole, segl, hidden as the page narrows, and hides at 390",
-    "bar-steady.spec.ts > on a whiteboard from 1440 to 1100 px, opening the title field cuts or hides the version where it no longer fits, adding no row, a hidden one no height, and closing it shows the version as before",
+    "bar-fit.spec.ts > on a whiteboard, open, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
+    "bar-fit.spec.ts > on a whiteboard, locked, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
+    "bar-fit.spec.ts > on a whiteboard, refused, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
+    "bar-fit.spec.ts > on slot 9, open, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
+    "bar-fit.spec.ts > on slot 9, locked, from 1600 to 360 px: the menu on the name’s row, the notice on one or two lines or hidden",
+    "bar-fit.spec.ts > with a name of 40 letters, the bar keeps its rules at 390 and 1280 px, the menu on the name’s row",
+    "bar-fit.spec.ts > at 320, 340, 360, and 390 px, the menu covers no part of the name field or its hint, and the bar keeps its rules",
+    "bar-fit.spec.ts > a notice squeezed to three lines or more hides, and shows again once it fits, after a resize or a change in the bar",
+    "bar-fit.spec.ts > on a whiteboard, the menu opens About, which reads segl and a version, and a second press, Escape, or a press outside closes it",
+    "bar-fit.spec.ts > on slot 9, the menu opens About, which reads segl and a version, and a second press, Escape, or a press outside closes it",
+    "bar-fit.spec.ts > a keyboard reaches the menu after the name, opens About, reaches the panel, and closes it with Escape",
 ]
 
 [rows.T-031]

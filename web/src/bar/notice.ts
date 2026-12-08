@@ -13,10 +13,10 @@
 // limitations under the License.
 
 /**
- * What every slot states: who can see it, and who can change it (S-016).
- * A browser that may look and not edit is also told that editing is locked,
- * and whether that is for want of an access code or because its pass has
- * ended.
+ * The notice in the segl bar (S-016): whether the slot is open to edit, and
+ * what editing takes here. A browser that may look and not edit is told that
+ * edits are locked. The notice says why: it has no pass, or its pass has
+ * ended. Each notice is short, so that the bar keeps it to one or two lines.
  */
 
 /**
@@ -41,7 +41,7 @@ export interface GateFacts {
 }
 
 /**
- * The server's own answer comes first: the page's `editRequired` is from when
+ * The server's own answer comes first. The page's `editRequired` is from when
  * it loaded, and the site may have set codes, or taken them away, since.
  */
 export function editingState({ editRequired, viewOnly, hasPass }: GateFacts): Editing {
@@ -51,28 +51,26 @@ export function editingState({ editRequired, viewOnly, hasPass }: GateFacts): Ed
 	return hasPass ? 'waiting' : 'locked';
 }
 
-const SEEN = 'Shared workspace. Anyone who can open this page can see it';
-
-const EDITING: Record<Exclude<Editing, 'open'>, string> = {
-	unlocked: 'This browser entered an access code and can edit.',
-	locked: 'Editing is locked: it needs an access code.',
-	refused: 'Editing locked: access expired',
-	waiting: 'Editing needs an access code.'
+const NOTICES: Record<Editing, string> = {
+	open: 'Shared workspace; open access.',
+	locked: 'Edits locked; code required.',
+	unlocked: 'Shared workspace; code accepted.',
+	refused: 'Edits locked; access expired.',
+	waiting: 'Shared workspace; checking code.'
 };
 
-/** The notice in two parts: that the slot is shared, and what editing takes here. */
-export function sharedNotice(editing: Editing): { shared: string; editing: string } {
-	if (editing === 'open') return { shared: `${SEEN} and edit it.`, editing: '' };
-	return { shared: `${SEEN}.`, editing: EDITING[editing] };
+/** The notice for where this browser stands with the edit gate. */
+export function sharedNotice(editing: Editing): string {
+	return NOTICES[editing];
 }
 
 /** What the link to the access page says. */
 export const ENTER_CODE = 'Enter access code';
 
 /**
- * Whether the bar offers the way to the access page: to a browser that the
- * server keeps from editing, for want of a pass or because its pass ended.
- * Not while the server has yet to answer for a pass this browser has.
+ * Whether the bar offers the way to the access page. It does to a browser that
+ * the server keeps from editing: one with no pass, or whose pass ended. Not
+ * while the server has yet to answer for a pass this browser has.
  */
 export function offersAccess(editing: Editing): boolean {
 	return editing === 'locked' || editing === 'refused';

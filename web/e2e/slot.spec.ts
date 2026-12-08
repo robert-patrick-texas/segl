@@ -19,7 +19,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { readProjectVersion } from '../scripts/app-version.ts';
-import { expectMostThatFits, versionPlace } from './bar-version.ts';
+import { barLayout, expectBarRules } from './bar-fit.ts';
 import { diagramReady, openDiagram } from './diagram.ts';
 import {
 	drawRectangle,
@@ -60,8 +60,8 @@ test('a slot shows the editor under the segl bar', async ({ page }) => {
 		'page'
 	);
 	await expect(bar.getByTestId('presence')).toBeAttached();
-	await expect(bar.getByText(`segl v${VERSION}`)).toBeVisible();
-	expect((await versionPlace(page)).shows, 'what the version shows').toBe('whole');
+	await expect(bar.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+	expectBarRules(await barLayout(page), '1280 px');
 	await expect(page).toHaveTitle('Workspace 1 · segl');
 
 	// The bar is outside the canvas: the editor starts where the bar ends.
@@ -75,9 +75,7 @@ test('the notice says the workspace is shared', async ({ page }) => {
 	await openSlot(page, 's/1');
 
 	await expect(page.getByRole('note')).toBeVisible();
-	await expect(page.getByRole('note')).toHaveText(
-		'Shared workspace. Anyone who can open this page can see it and edit it.'
-	);
+	await expect(page.getByRole('note')).toHaveText('Shared workspace; open access.');
 });
 
 test('without access codes every browser edits, and the bar offers no access page', async ({
@@ -99,9 +97,7 @@ test('without access codes every browser edits, and the bar offers no access pag
 
 	for (const browser of [page, other]) {
 		await expect(browser.getByRole('note')).toHaveAttribute('data-editing', 'open');
-		await expect(browser.getByRole('note')).toHaveText(
-			'Shared workspace. Anyone who can open this page can see it and edit it.'
-		);
+		await expect(browser.getByRole('note')).toHaveText('Shared workspace; open access.');
 		await expect(browser.getByRole('link', { name: 'Enter access code' })).toHaveCount(0);
 	}
 	const mine = await drawRectangle(page, -330, 120 + row * 70);
@@ -240,9 +236,9 @@ async function otherVersion(page: Page): Promise<{ welcomes: SocketMessage[]; st
 
 /**
  * The page is told of another version: the bar says so, and the page waits.
- * The bar names its own version, and shows the most of it that fits beside
- * the notice. `Reload` loads it again, and a page told of its own version
- * says nothing.
+ * The bar keeps its rules beside the update notice, and About names the
+ * page's own version. `Reload` loads it again, and a page told of its own
+ * version says nothing.
  */
 async function noticeAndReload(
 	page: Page,
@@ -259,9 +255,12 @@ async function noticeAndReload(
 	const notice = bar.getByText(/^segl updated/);
 	await expect(notice).toBeVisible();
 	await expect(notice).toHaveText(/^segl updated\s*Reload$/);
-	// Whole, segl, or nothing: which fits at 1280 pixels depends on the font.
-	await expect(bar.locator('.segl-bar__version')).toHaveText(`segl v${VERSION}`);
-	expectMostThatFits(await versionPlace(page), '1280 px, beside segl updated');
+	expectBarRules(await barLayout(page), '1280 px, beside segl updated');
+	const menu = bar.getByRole('button', { name: 'Menu', exact: true });
+	await menu.click();
+	await expect(bar.getByRole('group', { name: 'About' })).toHaveText(`segl v${VERSION}`);
+	await menu.click();
+	await expect(bar.getByRole('group', { name: 'About' })).toHaveCount(0);
 	// It does not reload by itself: someone may be typing.
 	await page.evaluate(() => {
 		(window as { seglTest?: string }).seglTest = 'before the reload';

@@ -108,10 +108,28 @@ test('History on slot 9 offers no Restore while another connection holds the pen
 	);
 });
 
-test('the version reads segl v and the number, the number in a part of its own', () => {
-	expect(bar()).toContain(
-		'title="segl version">segl<span class="segl-bar__version-number"> v0.9.0</span></span>'
-	);
+test('the bar has no brand, and names no version while About is closed', () => {
+	for (const html of [bar(), bar({ slot: 9, diagram: DIAGRAM })]) {
+		expect(html).not.toContain('segl-bar__brand');
+		expect(html).not.toMatch(/>segl</);
+		expect(html).not.toContain('0.9.0');
+	}
+});
+
+test('the menu button comes right after the name, before the notice, with About closed', () => {
+	for (const html of [bar(), bar({ slot: 9, diagram: DIAGRAM })]) {
+		const name = html.indexOf('class="segl-bar__name"');
+		const afterName = html.slice(html.indexOf('</button>', name));
+
+		expect(name).toBeGreaterThan(0);
+		expect(afterName).toMatch(
+			/^<\/button><div class="segl-bar__menu"><button type="button" class="segl-bar__menu-button" aria-label="Menu" aria-expanded="false"/
+		);
+		expect(afterName.indexOf('segl-bar__menu-button')).toBeLessThan(
+			afterName.indexOf('class="segl-bar__notice"')
+		);
+		expect(html).not.toContain('segl-bar__about');
+	}
 });
 
 test('the update notice shows only when the server names another version', () => {
