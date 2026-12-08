@@ -10,7 +10,7 @@ T19's test gaps, a segl bar that holds still, and fixes to the test tooling. Tur
 
 - `scripts/suite.py --changed` counts a file name that starts with a dot, such as `.dockerignore` or `.gitignore`. A change to one now runs the tests that name it: `tests/test_ignore_files.py` for both.
 - `tests/test_shell_scripts.py` runs shellcheck on every shell script that git tracks or would add, in any folder, not only under `deploy/`, `scripts/`, `tests/`, and `tools/`. In the dev image, which has no `.git`, git lists the files a new repository would add, so `.gitignore` still keeps files out.
-- Tests: selections with three people, on a whiteboard and on slot 9 on one page and on two, in pytest and in the browser. Slot 9's report of an open label editor has a browser test that reaches it through drawio's own `startEditing`.
+- Tests: selections with three people, on a whiteboard and on slot 9 on one page and on two, in pytest and in the browser. Slot 9's report of an open label editor has a browser test that reaches it through drawio's own `startEditing`. A browser test holds which of slot 9's undo steps are marked as a turn. A page added or deleted, or a turn and a label in one step, is not.
 
 ### Fixed
 
@@ -23,6 +23,8 @@ T19's test gaps, a segl bar that holds still, and fixes to the test tooling. Tur
 - At a terminal, a SIGINT sent to `scripts/suite.py`, `scripts/release.py`, or `scripts/e2e.py` alone now reaches the short command it runs, once. Before, the command was not told, and the script killed it after 30 seconds. A SIGTERM to the script's whole group gave such a command two signals, and now gives it one.
 - A short command of `scripts/release.py`, such as `ssh-keygen` asking for the passphrase, can ask on the terminal after `fg` when the script was started as a shell background job. Before, the command kept a process group of its own and stopped. It now shares the job's group, so the whole job waits for `fg`, as any job does. The script ignores a second stop, but a second Ctrl+C or `kill %1` still reaches such a command, as it would without the script.
 - Two browser runs at once in the dev container no longer lose each other's image. Each run gives its image a name of its own beside `segl-dev`, and removes that name after. Before, a build in another tree moved `segl-dev`, Docker's containerd image store then deleted the earlier image, and its run failed with `No such image`. A run killed before its end left its name and its container, which kept its image: hundreds of megabytes of its own. After its build, each run now removes the name, and the stopped container, of a run whose process is gone.
+- The tests that hold ports for `scripts/e2e.py` no longer fail on a host that hands out ports up to 65535, as macOS does. Before, a first port from 65530 up made a group of seven pass 65535, and `bind` raised `OverflowError`. The harness now tries another first port.
+- A browser run in the dev container no longer fails on its container's name when a killed run had the same process id. Before, `docker run` failed on the name, and the run then removed that container by force, even a running one. The run now removes the container only if it has stopped. A running one stays, and the run does not start.
 
 ## 0.12.0 — 2026-12-06
 

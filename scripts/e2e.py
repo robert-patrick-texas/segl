@@ -271,11 +271,12 @@ def _remove_leftovers() -> None:
     """Remove the tags and containers that runs killed before their end left.
 
     A run removes its own when it ends. A run killed at once, by SIGKILL or a
-    host that stopped, cannot, and its tag would keep its image: hundreds of
+    host that stopped, cannot. Its tag would then keep its image: hundreds of
     megabytes of its own. A tag whose process is gone here is such a leftover.
-    Its container goes first, and only once it has stopped: Docker keeps an
-    image that a container uses, and a container still running may be a run
-    this process cannot see, in another process namespace on the same Docker.
+    Its container goes first, since `docker image rm` refuses an image that a
+    container uses. It goes only once it has stopped. A container still
+    running may be a run this process cannot see, in another process
+    namespace on the same Docker.
     """
     for tag in _docker_lines("images", IMAGE, "--format", "{{.Tag}}"):
         found = RUN_NAME.fullmatch(tag)
@@ -308,6 +309,18 @@ def _alive(pid: int) -> bool:
 
 def _run(args: argparse.Namespace, name: str, image: str) -> int:
     """Run the tests in a container ``name`` of ``image``, and remove the container."""
+    # A killed run may have had this run's process id, and so its name. The
+    # sweep keeps that run's container, as this run's own: the id is alive.
+    # Its image needs no removal. The build moved its tag, and Docker's
+    # containerd image store deleted it, though the container uses it.
+    state = _docker_lines("container", "inspect", "--format", "{{.State.Status}}", name)
+    if state:
+        # Plain `docker rm` removes only a stopped container. A running one
+        # may be a live run in another process namespace on the same Docker.
+        if _docker("rm", name, quiet=True) != 0:
+            print(f"e2e: container {name} is {state[0]}; is a run under way?")
+            return 1
+        print(f"e2e: removed container {name}, which a stopped run left", flush=True)
     # The settings the run inside reads. The ports are the container's own.
     settings = [
         f"--env={setting}"

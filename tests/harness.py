@@ -277,10 +277,11 @@ def held_ports(count: int) -> Generator[int]:
     take a held port as its own, so the script's look cannot connect to
     itself there. In a pytest worker the ports all come from the worker's own range.
     """
-    ports = worker_ports(os.environ.get("PYTEST_XDIST_WORKER", ""))
+    # Outside a worker, the group must still end by 65535, the last port.
+    ports = worker_ports(os.environ.get("PYTEST_XDIST_WORKER", "")) or range(65536)
     for _ in range(100):
         first = free_port()
-        if ports is not None and first + count - 1 not in ports:
+        if first + count - 1 not in ports:
             continue
         with ExitStack() as held:
             try:

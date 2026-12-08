@@ -20,7 +20,8 @@
  * a read-only frame's toolbar inserts nothing. T-027 again since T21: a turn
  * to a page sends nothing but a label it closes, and the label editor's
  * report after drawio's own startEditing. And T-027 again: an undo or redo
- * of a turn sends no copy.
+ * of a turn sends no copy. An undo or redo is marked a turn only when its
+ * step holds turns alone.
  *
  * Every test draws its own rectangles and counts them, or finds them by id,
  * since the three projects share one server and the room keeps what was
@@ -367,28 +368,46 @@ test('a shape drawn just as a load comes still takes its label', async ({ page }
 	expect((await cellOf(page, cell))?.label).toBe('Core');
 });
 
-/** What a test reaches of drawio's graph in the frame: the label editor and the cells. */
+/**
+ * What a test reaches of drawio's editor in the frame: the label editor, the
+ * cells, the pages, and a step to undo.
+ */
 interface DrawioCell {
 	getId(): string;
 }
 interface DrawioGraph {
-	model: { getCell(id: string): DrawioCell | null };
+	model: {
+		getCell(id: string): DrawioCell | null;
+		beginUpdate(): void;
+		endUpdate(): void;
+		execute(change: unknown): void;
+		setValue(cell: DrawioCell, value: string): void;
+	};
 	startEditingAtCell(cell: DrawioCell): void;
 	isEditing(): boolean;
+}
+interface DrawioUi {
+	editor: { graph: DrawioGraph };
+	pages: unknown[];
+	getPageById(id: string): unknown;
+	removePage(page: unknown): void;
 }
 type DrawioWindow = Window & {
 	EditorUi: {
 		prototype: {
-			createLoadMessage(this: { editor: { graph: DrawioGraph } }, ...args: unknown[]): unknown;
+			createLoadMessage(this: DrawioUi, ...args: unknown[]): unknown;
 		};
 	};
-	seglKept?: { graph: DrawioGraph; cell: DrawioCell };
+	/** drawio's change that turns to a page. */
+	SelectPage: new (ui: DrawioUi, page: unknown) => unknown;
+	seglKept?: { ui: DrawioUi; graph: DrawioGraph; cell: DrawioCell };
 };
 
 /**
- * Keep drawio's graph, and the cell of this id as it is now, in the frame.
- * drawio keeps no global handle on its editor. So the test asks for an
- * export, and takes the graph as drawio's `createLoadMessage` makes the answer.
+ * Keep drawio's editor and graph, and the cell of this id as it is now, in
+ * the frame. drawio keeps no global handle on its editor. So the test asks
+ * for an export, and takes the editor as drawio's `createLoadMessage` makes
+ * the answer.
  */
 async function keepCell(page: Page, id: string): Promise<void> {
 	await drawio(page)
@@ -397,15 +416,16 @@ async function keepCell(page: Page, id: string): Promise<void> {
 			const frame = window as unknown as DrawioWindow;
 			const drawioUi = frame.EditorUi.prototype;
 			const create = drawioUi.createLoadMessage;
-			const graph = await new Promise<DrawioGraph>((resolve) => {
+			const ui = await new Promise<DrawioUi>((resolve) => {
 				drawioUi.createLoadMessage = function (...args) {
 					drawioUi.createLoadMessage = create;
-					resolve(this.editor.graph);
+					resolve(this);
 					return create.apply(this, args);
 				};
 				void window.parent.SEGL_DIAGRAM!.xml();
 			});
-			frame.seglKept = { graph, cell: graph.model.getCell(cellId)! };
+			const graph = ui.editor.graph;
+			frame.seglKept = { ui, graph, cell: graph.model.getCell(cellId)! };
 		}, id);
 }
 
@@ -1157,4 +1177,84 @@ test('an undo or redo of a turn to a page another browser changed sends no copy,
 	const content = await contentOf(page);
 	expect(await contentOf(other)).toEqual(content);
 	await expect.poll(async () => contentOf(page, await headXml(page))).toEqual(content);
+});
+
+/**
+ * Make one step to undo that turns to the first page and sets the kept cell's
+ * label. drawio's Replace All also turns and labels in one step.
+ */
+async function turnAndLabel(page: Page, label: string): Promise<void> {
+	await drawio(page)
+		.locator('body')
+		.evaluate((_body, text) => {
+			const frame = window as unknown as DrawioWindow;
+			const { ui, cell } = frame.seglKept!;
+			const model = ui.editor.graph.model;
+			model.beginUpdate();
+			model.execute(new frame.SelectPage(ui, ui.pages[0]));
+			model.setValue(cell, text);
+			model.endUpdate();
+		}, label);
+}
+
+test('the undo and redo of a page added or deleted, or of a turn and a label in one step, are not marked as a turn', async ({
+	page
+}) => {
+	// T-027. PostConfig.js marks the autosave of an undo or redo whose step
+	// holds only turns. drawio adds or deletes a page with a ChangePage, which
+	// is also a SelectPage, a turn. Replace All turns and labels in one step.
+	// None of these steps is only a turn, so none is marked. The test above
+	// holds the steps of turns alone.
+	await openDiagram(page);
+	await turnTo(page, 0);
+	const cell = await drawCell(page);
+	await keepCell(page, cell);
+	await hear(page);
+	const press = (keys: string) => drawio(page).locator('.geDiagramContainer').press(keys);
+	const pages = async () => (await pageIds(page)).length;
+	const label = async () => (await cellOf(page, cell))?.label;
+	const first = await pageIds(page);
+	const before = first.length;
+
+	await drawio(page).locator('.geControlTab[title="Insert Page"]').click();
+	await expect.poll(pages).toBe(before + 1);
+	await press('Control+z');
+	await expect.poll(pages).toBe(before);
+	await press('Control+y');
+	await expect.poll(pages).toBe(before + 1);
+	// From the page added, back to the first page.
+	await turnAndLabel(page, 'Uplink');
+	await expect.poll(label).toBe('Uplink');
+	await press('Control+z');
+	await expect.poll(label).toBe('');
+	await press('Control+y');
+	await expect.poll(label).toBe('Uplink');
+	// Delete the page added, not the page shown, with drawio's removePage: the
+	// call behind its Remove Page item. The diagram ends with the pages it had.
+	const added = (await pageIds(page)).find((id) => !first.includes(id))!;
+	await drawio(page)
+		.locator('body')
+		.evaluate((_body, id) => {
+			const { ui } = (window as unknown as DrawioWindow).seglKept!;
+			ui.removePage(ui.getPageById(id));
+		}, added);
+	await expect.poll(pages).toBe(before);
+	await press('Control+z');
+	await expect.poll(pages).toBe(before + 1);
+	await press('Control+y');
+	await expect.poll(pages).toBe(before);
+
+	// Each step's autosave had a patch, and none was marked.
+	const autosaves = await heard(page, 'autosave');
+	expect(autosaves.map(({ turn, patch }) => [turn === true, patch])).toEqual([
+		[false, true],
+		[false, true],
+		[false, true],
+		[false, true],
+		[false, true],
+		[false, true],
+		[false, true],
+		[false, true],
+		[false, true]
+	]);
 });

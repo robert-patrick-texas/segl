@@ -545,6 +545,26 @@ def test_in_a_worker_held_ports_come_from_its_range_and_pass_over_a_server(
         assert ours[4] not in group
 
 
+def test_held_ports_pass_over_a_first_port_whose_group_would_end_past_65535(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Outside a worker the system picks the first port, on some hosts up to
+    # 65535. A group of seven from 65530 would end at 65536.
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    offered: list[int] = []
+    system_pick = harness.free_port
+
+    def free_port() -> int:
+        offered.append(system_pick() if offered else 65530)
+        return offered[-1]
+
+    monkeypatch.setattr(harness, "free_port", free_port)
+
+    with harness.held_ports(e2e.PORTS_A_GROUP) as first:
+        assert first == offered[-1]
+        assert first + e2e.PORTS_A_GROUP - 1 <= 65535
+
+
 # The workers must agree on the tests.
 
 

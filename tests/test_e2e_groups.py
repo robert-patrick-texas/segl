@@ -258,22 +258,48 @@ def docker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     `build` and `run` are the exit statuses of those two commands, and `run`
     may be an exception to raise, as Ctrl+C does. `images` are the tags that
     `docker images segl-dev` lists, and `listed` counts the listings.
+    `containers` gives each container's state by its name. As in Docker,
+    `run` fails on a name in use, and a plain `rm` keeps a running container.
     """
-    said: dict[str, Any] = {"calls": [], "build": 0, "run": 0, "images": [], "listed": 0}
+    said: dict[str, Any] = {
+        "calls": [],
+        "build": 0,
+        "run": 0,
+        "images": [],
+        "listed": 0,
+        "containers": {},
+    }
 
     def stand_in(*arguments: str, quiet: bool = False) -> int:
         said["calls"].append(arguments)
+        containers = said["containers"]
         if arguments[0] == "build":
             if isinstance(said["build"], BaseException):
                 raise said["build"]
             return said["build"]
         if arguments[0] == "run":
+            name = arguments[3].removeprefix("--name=")
+            if name in containers:
+                print(f'docker: Conflict. The container name "/{name}" is already in use')
+                return 125
             if isinstance(said["run"], BaseException):
+                containers[name] = "running"
                 raise said["run"]
+            containers[name] = "exited"
             return said["run"]
+        if arguments[0] == "rm":
+            name = arguments[-1]
+            stays = containers.get(name) == "running" and "--force" not in arguments
+            if name not in containers or stays:
+                return 1
+            del containers[name]
         return 0
 
     def lines(*arguments: str) -> list[str]:
+        if arguments[:2] == ("container", "inspect"):
+            assert arguments[2:4] == ("--format", "{{.State.Status}}")
+            state = said["containers"].get(arguments[4])
+            return [state] if state else []
         assert arguments == ("images", "segl-dev", "--format", "{{.Tag}}")
         said["listed"] += 1
         return list(said["images"])
@@ -400,6 +426,40 @@ def test_a_run_removes_what_a_killed_run_left_and_keeps_the_rest(
     assert removed == [tag, ("image", "rm", f"segl-dev:segl-e2e-{mine}")]
     said = capfd.readouterr().out
     assert f"e2e: removed segl-dev:segl-e2e-{gone}, which a stopped run left" in said
+
+
+def test_a_stopped_container_that_has_this_runs_name_goes_before_the_run(
+    docker: dict[str, Any], capfd: pytest.CaptureFixture[str]
+) -> None:
+    # A killed run had this process id, and left its container. The build
+    # has moved that run's tag, which the sweep keeps as this run's own.
+    name = f"segl-e2e-{os.getpid()}"
+    docker["images"] = ["latest", name]
+    docker["containers"] = {name: "exited"}
+
+    assert e2e.main([]) == 0
+
+    build, leftover, run, *_ = docker["calls"]
+    assert build[0] == "build"
+    assert leftover == ("rm", name)
+    assert run[:4] == ("run", "--init", "--network=none", f"--name={name}")
+    assert docker["containers"] == {}
+    assert f"e2e: removed container {name}, which a stopped run left" in capfd.readouterr().out
+
+
+def test_a_running_container_that_has_this_runs_name_stays_and_no_run_starts(
+    docker: dict[str, Any], capfd: pytest.CaptureFixture[str]
+) -> None:
+    # It may be a live run in another process namespace on the same Docker.
+    name = f"segl-e2e-{os.getpid()}"
+    docker["containers"] = {name: "running"}
+
+    status = e2e.main([])
+
+    assert docker["containers"] == {name: "running"}
+    assert status == 1
+    assert [call[0] for call in docker["calls"]] == ["build", "rm", "image"]
+    assert f"e2e: container {name} is running; is a run under way?" in capfd.readouterr().out
 
 
 def test_a_leftover_is_looked_for_only_after_the_image_built(docker: dict[str, Any]) -> None:
