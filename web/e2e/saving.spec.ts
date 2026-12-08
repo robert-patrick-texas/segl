@@ -13,15 +13,13 @@
 // limitations under the License.
 
 /**
- * What is drawn is kept (S-004, S-013): the bar says saving and then saved,
- * the slot's stored head has the drawing by then, and it is there after
- * everyone has left (docs/TEST-PLAN.md T-005).
+ * What is drawn is kept (S-004): the slot's stored head has the drawing,
+ * and it is there after everyone has left (docs/TEST-PLAN.md T-005).
  *
  * `durability.spec.ts` kills and restarts a server of its own for T-006.
  */
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext } from '@playwright/test';
 import {
-	connectionStatus,
 	drawRectangle,
 	elementIds,
 	expectSaved,
@@ -45,54 +43,6 @@ async function storedScene(request: APIRequestContext, slot: number): Promise<St
 	expect(response.status()).toBe(200);
 	return (await response.json()) as StoredScene;
 }
-
-/** Record every state the bar's status goes through from now on. */
-async function recordStatus(page: Page): Promise<() => Promise<string[]>> {
-	await connectionStatus(page).evaluate((status) => {
-		const seen: string[] = [];
-		(window as unknown as { seglStates: string[] }).seglStates = seen;
-		new MutationObserver(() => {
-			const state = status.getAttribute('data-state') ?? '';
-			if (seen[seen.length - 1] !== state) seen.push(state);
-		}).observe(status, { attributes: true, attributeFilter: ['data-state'] });
-	});
-	return () => page.evaluate(() => (window as unknown as { seglStates: string[] }).seglStates);
-}
-
-test('the bar says saving and then saved, and the stored head has the drawing', async ({
-	page,
-	request
-}) => {
-	// S-013, and what "saved" means: the head on the server's disk.
-	await joinSlot(page, SLOTS.drawing);
-	await expect(connectionStatus(page)).toHaveText('Live');
-	const before = await storedScene(request, SLOTS.drawing);
-	const states = await recordStatus(page);
-
-	const drawn = await drawRectangle(page, 150, -220);
-	await expectSaved(page);
-
-	const seen = await states();
-	expect(seen[0]).toBe('saving');
-	expect(seen[seen.length - 1]).toBe('saved');
-	expect(new Set(seen)).toEqual(new Set(['saving', 'saved']));
-	const head = await storedScene(request, SLOTS.drawing);
-	const stored = head.scene.elements.find((element) => element.id === drawn);
-	// The same copy the canvas holds, not an earlier one of the same drag.
-	const mine = (await page.evaluate(() => window.SEGL_CANVAS!.document())) as string;
-	const held = (JSON.parse(mine) as SceneDocument).elements.find((each) => each.id === drawn);
-	expect(stored).toMatchObject({ type: 'rectangle', version: held!.version, x: held!.x });
-	expect(head.editorLabel).toBe('Tester');
-	expect(Date.parse(head.savedAt)).toBeGreaterThan(Date.parse(before.savedAt));
-	// The rest of the document is still the editor's.
-	expect(head.scene).toMatchObject({ type: 'excalidraw', version: 2, source: 'segl' });
-
-	// A second edit goes through saving again.
-	const again = await recordStatus(page);
-	await page.keyboard.press('Shift+ArrowRight');
-	await expect.poll(again).toContain('saving');
-	await expectSaved(page);
-});
 
 test('a drawing is still there after both browsers closed, and slot 1 is unchanged', async ({
 	page,

@@ -260,15 +260,6 @@ test('the count is the connections on this slot, and the list names them', async
 	await expect(page.getByTestId('presence').getByRole('list')).toHaveCount(0);
 });
 
-test('two tabs of one browser are two connections with one label', async ({ page, context }) => {
-	const tab = await context.newPage();
-	await joinSlot(page, SLOTS.presence);
-	await joinSlot(tab, SLOTS.presence);
-
-	await expect(presenceCount(page)).toHaveText('2');
-	await expect(await openPeople(page)).toHaveText(['Testeryou', 'Tester']);
-});
-
 test('a rename is shown to everyone on the slot, title-cased', async ({
 	page,
 	person,

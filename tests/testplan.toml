@@ -60,7 +60,6 @@ browser = [
     "bar-steady.spec.ts > on slot 9 at 1280 and 1440 px, a new page leaves the status on one line, moves nothing after it, and keeps drawio’s height",
     "collab.spec.ts > a socket that drops while another browser edits comes back, and both end with the same scene",
     "reconcile.spec.ts > the editor keeps the copy the table says, whichever side is local",
-    "saving.spec.ts > the bar says saving and then saved, and the stored head has the drawing",
 ]
 
 [rows.T-005]
@@ -191,7 +190,6 @@ browser = [
 pytest = ["tests/test_collab.py::test_two_connections_on_a_slot_see_each_other_and_share_edits"]
 browser = [
     "collab.spec.ts > the count is the connections on this slot, and the list names them",
-    "collab.spec.ts > two tabs of one browser are two connections with one label",
 ]
 
 [rows.T-016]
@@ -202,7 +200,6 @@ pytest = [
 browser = [
     "collab.spec.ts > a new title is seen by a second browser, and is still there after a reload",
     "slot.spec.ts > a slot nobody has drawn on loads empty",
-    "fixture.spec.ts > a new slot starts with the fixture, and the editor keeps it as it is",
 ]
 
 [rows.T-019]

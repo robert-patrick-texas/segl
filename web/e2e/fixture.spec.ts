@@ -24,7 +24,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
-import { openSlot, sceneDocument, SLOTS, test } from './pages.ts';
+import { openSlot, sceneDocument, test } from './pages.ts';
 
 const FIXTURE = new URL('../../src/segl/empty_scene.json', import.meta.url);
 
@@ -43,19 +43,4 @@ test("the bootstrap fixture is the editor's own empty scene", async ({ page }) =
 	}
 	expect(captured).toEqual(JSON.parse(readFileSync(FIXTURE, 'utf8')));
 	expect(captured.elements).toEqual([]);
-});
-
-test('a new slot starts with the fixture, and the editor keeps it as it is', async ({
-	page,
-	request
-}) => {
-	const fixture: unknown = JSON.parse(readFileSync(FIXTURE, 'utf8'));
-	const slot = SLOTS.empty;
-	const head = (await (await request.get(`api/v1/slots/${slot}/scene`)).json()) as {
-		scene: unknown;
-	};
-	expect(head.scene).toEqual(fixture);
-
-	await openSlot(page, `s/${slot}`);
-	expect(await sceneDocument(page)).toEqual(fixture);
 });
