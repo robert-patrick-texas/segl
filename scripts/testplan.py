@@ -23,8 +23,9 @@ row. A row passes when every test it names ran and passed: a skipped test, or
 one that is missing from the report, fails its row.
 
 Every browser test has a place in that table: in a row, or under `[outside]`
-with the reason it proves no row. A browser test that ran and has neither
-fails the command.
+with the reason it proves no row. So has every pytest file: a row names a
+test of it, or `[outside]` says what it holds. A browser test or a pytest
+file that ran and has neither fails the command.
 
 The exit status is 0 when every row passed and both suites did. The browser
 tests need the build (`npm --prefix web run build`) and a browser, as
@@ -86,6 +87,8 @@ class Table:
     projects: Mapping[str, tuple[str, ...]]
     # Browser tests that prove no row: `spec > title` → the reason.
     outside: Mapping[str, str] = field(default_factory=dict)
+    # pytest files no row names a test of: `tests/file.py` → what the file holds.
+    outside_files: Mapping[str, str] = field(default_factory=dict)
 
     def projects_of(self, spec: str) -> tuple[str, ...]:
         return self.projects.get(spec, self.projects["default"])
@@ -112,14 +115,17 @@ def load_table(path: Path = TABLE) -> Table:
         for name, claims in doc["rows"].items()
     )
     projects = {spec: tuple(names) for spec, names in doc["projects"].items()}
-    return Table(rows, projects, dict(doc.get("outside", {})))
+    outside = doc.get("outside", {})
+    return Table(rows, projects, dict(outside.get("browser", {})), dict(outside.get("pytest", {})))
 
 
 def read_pytest_report(path: Path) -> dict[str, str]:
     """Read pytest's JUnit file: test id, as `tests/file.py::name[case]`, to outcome."""
     outcomes: dict[str, str] = {}
     for case in ET.parse(path).getroot().iter("testcase"):
-        file = case.get("classname", "").replace(".", "/") + ".py"
+        # A file that failed to import has no classname: its name is the module.
+        module = case.get("classname") or case.get("name", "")
+        file = module.replace(".", "/") + ".py"
         test = f"{file}::{case.get('name', '')}"
         if case.find("failure") is not None or case.find("error") is not None:
             outcome = FAILED
@@ -189,6 +195,13 @@ def unnamed(table: Table, browser_outcomes: Mapping[str, Mapping[str, str]]) -> 
     for claim in [*claims, *table.outside]:
         named.update(_browser_matches(claim, browser_outcomes))
     return sorted(set(browser_outcomes) - named)
+
+
+def unnamed_files(table: Table, pytest_outcomes: Mapping[str, str]) -> list[str]:
+    """Return the pytest files that ran and have no place in the table."""
+    named = {claim.split("::")[0] for row in table.rows for claim in row.pytest}
+    ran = {test.split("::")[0] for test in pytest_outcomes}
+    return sorted(ran - named - set(table.outside_files))
 
 
 def judge(
@@ -320,6 +333,7 @@ def main(run: Run = subprocess.run) -> int:
     verdicts = judge(table, pytest_outcomes, browser_outcomes)
     failed = [verdict.row for verdict in verdicts if not verdict.passed]
     lost = unnamed(table, browser_outcomes) if browser_outcomes is not None else []
+    lost_files = unnamed_files(table, pytest_outcomes) if pytest_outcomes is not None else []
 
     print()
     print("Test plan rows (docs/TEST-PLAN.md)")
@@ -352,12 +366,21 @@ def main(run: Run = subprocess.run) -> int:
         apart = {
             test for claim in table.outside for test in _browser_matches(claim, browser_outcomes)
         }
-        print(f"  {len(apart)} browser test(s) prove no row: [outside] in the table")
+        print(f"  {len(apart)} browser test(s) prove no row: [outside.browser] in the table")
     if lost:
-        print("  In no row, and not under [outside] (tests/testplan.toml):")
+        print("  In no row, and not under [outside.browser] (tests/testplan.toml):")
         for test in lost:
             print(f"           {test}")
         failed.append(f"{len(lost)} browser test(s) with no place in the table")
+    if table.outside_files and pytest_outcomes is not None:
+        print(
+            f"  {len(table.outside_files)} pytest file(s) have no test in a row: [outside.pytest]"
+        )
+    if lost_files:
+        print("  pytest files in no row, and not under [outside.pytest] (tests/testplan.toml):")
+        for file in lost_files:
+            print(f"           {file}")
+        failed.append(f"{len(lost_files)} pytest file(s) with no place in the table")
 
     print()
     if failed:

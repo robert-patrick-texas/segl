@@ -16,14 +16,16 @@
 
 The table, `tests/testplan.toml`, is held to the test plan and to the names
 of the tests it cites. Every browser test must have a place in it: in a row,
-or under `[outside]` with a reason. The judging is held to made-up reports: a
-row passes only when every test it names ran and passed.
+or under `[outside]` with a reason. So must every pytest file. The judging is
+held to made-up reports: a row passes only when every test it names ran and
+passed.
 """
 
 import json
 import re
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -73,7 +75,7 @@ def test_every_pytest_test_the_table_names_exists() -> None:
 def test_every_browser_test_the_table_names_exists() -> None:
     table = testplan.load_table()
     claims = [(row.name, claim) for row in table.rows for claim in row.browser]
-    claims += [("[outside]", claim) for claim in table.outside]
+    claims += [("[outside.browser]", claim) for claim in table.outside]
     for where, claim in claims:
         spec, *titles = claim.split(" > ")
         path = SPECS / spec
@@ -126,8 +128,8 @@ def lost_tests(table: Table, specs: Path) -> list[str]:
 def test_every_browser_test_has_a_place_in_the_table() -> None:
     """A new browser test fails here until a row names it, or `[outside]` says why none does."""
     lost = lost_tests(testplan.load_table(), SPECS)
-    assert not lost, "in no row, and not under [outside] in tests/testplan.toml:\n" + "\n".join(
-        lost
+    assert not lost, (
+        "in no row, and not under [outside.browser] in tests/testplan.toml:\n" + "\n".join(lost)
     )
 
 
@@ -182,10 +184,95 @@ def test_a_test_set_outside_has_a_reason_and_is_in_no_row() -> None:
     in_rows = {claim for row in table.rows for claim in row.browser}
     for claim, reason in table.outside.items():
         spec = claim.split(" > ")[0]
-        assert claim != spec, f"[outside] names a whole spec: {claim}"
-        assert in_rows.isdisjoint({claim, spec}), f"[outside] and a row both name {claim}"
+        assert claim != spec, f"[outside.browser] names a whole spec: {claim}"
+        assert in_rows.isdisjoint({claim, spec}), f"[outside.browser] and a row both name {claim}"
         assert isinstance(reason, str) and len(reason.split()) >= 3, (
-            f"[outside]: no reason for {claim}"
+            f"[outside.browser]: no reason for {claim}"
+        )
+
+
+# The folders pytest collects from, and the file names it takes as tests.
+TEST_FOLDERS = ("tests", "tools")
+TEST_FILES = ("test_*.py", "*_test.py")
+
+
+def pytest_files(root: Path) -> set[str]:
+    """Return the files under `root` that pytest takes as tests."""
+    return {
+        path.relative_to(root).as_posix()
+        for folder in TEST_FOLDERS
+        for pattern in TEST_FILES
+        for path in (root / folder).rglob(pattern)
+    }
+
+
+def lost_files(table: Table, root: Path) -> list[str]:
+    """Return the pytest files under `root` that have no place in the table."""
+    named = {claim.split("::")[0] for row in table.rows for claim in row.pytest}
+    return sorted(pytest_files(root) - named - set(table.outside_files))
+
+
+def test_every_pytest_file_has_a_place_in_the_table(pytestconfig: pytest.Config) -> None:
+    """A new pytest file fails here until a row or `[outside.pytest]` names it."""
+    # The folders and the file names this guard reads are the ones pytest is running with.
+    assert pytestconfig.getini("testpaths") == list(TEST_FOLDERS)
+    assert pytestconfig.getini("python_files") == list(TEST_FILES)
+    lost = lost_files(testplan.load_table(), ROOT)
+    assert not lost, (
+        "in no row, and not under [outside.pytest] in tests/testplan.toml:\n" + "\n".join(lost)
+    )
+
+
+def test_no_pytest_file_holds_a_test_class() -> None:
+    """scripts/testplan.py reads a JUnit classname as a file. A class would read as a folder."""
+    for file in sorted(pytest_files(ROOT)):
+        text = (ROOT / file).read_text(encoding="utf-8")
+        assert not re.search(r"^[ \t]*class Test", text, flags=re.MULTILINE), (
+            f"{file}: a test class"
+        )
+
+
+def test_outside_holds_its_two_tables_and_nothing_else() -> None:
+    doc = tomllib.loads(testplan.TABLE.read_text(encoding="utf-8"))
+    assert set(doc["outside"]) == {"browser", "pytest"}, (
+        "[outside]: only [outside.browser] and [outside.pytest]"
+    )
+
+
+def test_a_pytest_file_no_row_names_is_found_in_a_made_up_tree(tmp_path: Path) -> None:
+    for name in (
+        "tests/test_a.py",
+        "tests/test_b.py",
+        "tests/test_new.py",
+        "tests/deep/test_under.py",
+        "tests/late_test.py",
+        "tests/harness.py",
+        "tools/kit/test_kit.py",
+        "scripts/test_elsewhere.py",
+    ):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("", encoding="utf-8")
+    rows = (Row("T-001", pytest=("tests/test_a.py::test_one", "tests/test_b.py")),)
+    assert lost_files(Table(rows, PROJECTS), tmp_path) == [
+        "tests/deep/test_under.py",
+        "tests/late_test.py",
+        "tests/test_new.py",
+        "tools/kit/test_kit.py",
+    ]
+    held = dict.fromkeys(
+        ("tests/deep/test_under.py", "tests/late_test.py", "tools/kit/test_kit.py"), "why"
+    )
+    assert lost_files(Table(rows, PROJECTS, {}, held), tmp_path) == ["tests/test_new.py"]
+
+
+def test_a_file_set_outside_exists_says_what_it_holds_and_is_in_no_row() -> None:
+    table = testplan.load_table()
+    named = {claim.split("::")[0] for row in table.rows for claim in row.pytest}
+    for file, holds in table.outside_files.items():
+        assert file in pytest_files(ROOT), f"[outside.pytest]: {file} is no pytest file"
+        assert file not in named, f"[outside.pytest] and a row both name {file}"
+        assert isinstance(holds, str) and len(holds.split()) >= 3, (
+            f"[outside.pytest]: {file} says nothing"
         )
 
 
@@ -437,6 +524,28 @@ def test_a_browser_test_with_no_place_in_the_table_is_found() -> None:
     ]
 
 
+def test_a_pytest_file_with_no_place_in_the_table_is_found() -> None:
+    rows = (Row("T-001", pytest=("tests/test_a.py::test_one", "tests/test_b.py")),)
+    outcomes = {
+        "tests/test_a.py::test_one": PASSED,
+        "tests/test_a.py::test_other": PASSED,
+        "tests/test_b.py::test_x[1]": PASSED,
+        "tests/test_tool.py::test_y": PASSED,
+        "tests/test_new.py::test_z": FAILED,
+        "tools/kit/test_kit.py::test_k": PASSED,
+    }
+    held = {"tests/test_tool.py": "Tooling: it holds a script."}
+    assert testplan.unnamed_files(Table(rows, PROJECTS, {}, held), outcomes) == [
+        "tests/test_new.py",
+        "tools/kit/test_kit.py",
+    ]
+    assert testplan.unnamed_files(Table(rows, PROJECTS), outcomes) == [
+        "tests/test_new.py",
+        "tests/test_tool.py",
+        "tools/kit/test_kit.py",
+    ]
+
+
 def test_a_browser_test_that_missed_one_of_its_projects_fails_its_row() -> None:
     row = Row("T-013", browser=("a.spec.ts > draws", "own.spec.ts > restarts"))
     verdict = judge_one(
@@ -448,6 +557,18 @@ def test_a_browser_test_that_missed_one_of_its_projects_fails_its_row() -> None:
         "did not run in board: a.spec.ts > draws",
         "did not run in restart: own.spec.ts > restarts",
     ]
+
+
+def test_a_file_that_failed_to_import_is_read_by_its_module_name(tmp_path: Path) -> None:
+    path = tmp_path / "pytest.xml"
+    path.write_text(
+        '<testsuites><testsuite name="pytest">'
+        '<testcase classname="" name="tests.test_broken" time="0.0">'
+        '<error message="collection failure">trace</error></testcase>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    assert testplan.read_pytest_report(path) == {"tests/test_broken.py::tests.test_broken": FAILED}
 
 
 def test_a_suite_that_left_no_report_fails_the_rows_that_need_it() -> None:
@@ -572,6 +693,9 @@ def test_the_command_passes_when_every_row_did(
     assert "T-017  -     not run here: the .deb: deploy/debian/package-test.sh" in out
     assert "T-021  -     not run here: segl update: deploy/debian/package-test.sh" in out
     assert "T-018  -     not judged: this is not the dev container" in out
+    held = len(testplan.load_table().outside_files)
+    assert f"  {held} pytest file(s) have no test in a row: [outside.pytest]\n" in out
+    assert "  0 browser test(s) prove no row: [outside.browser] in the table\n" in out
     assert "FAIL" not in out
 
     # It ran pytest whole, and then the browser tests whole, each once, from the root.
@@ -617,10 +741,25 @@ def test_the_command_fails_when_a_browser_test_has_no_place_in_the_table(
     browser["collab.spec.ts > a test that nobody listed"] = {"direct": PASSED}
     status, out = run_main(Suites(server, browser), capsys)
     assert status == 1
-    assert "  In no row, and not under [outside] (tests/testplan.toml):\n" in out
+    assert "  In no row, and not under [outside.browser] (tests/testplan.toml):\n" in out
     assert "           collab.spec.ts > a test that nobody listed\n" in out
     assert out.rstrip().endswith("FAILED: 1 browser test(s) with no place in the table")
     # Every row still passed.
+    assert not re.search(r"^  T-\d{3}  FAIL", out, flags=re.MULTILINE)
+
+
+def test_the_command_fails_when_a_pytest_file_has_no_place_in_the_table(
+    built: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server, browser = passing_reports()
+    server["tests/test_nobody_listed.py::test_one"] = PASSED
+    status, out = run_main(Suites(server, browser), capsys)
+    assert status == 1
+    assert (
+        "  pytest files in no row, and not under [outside.pytest] (tests/testplan.toml):\n" in out
+    )
+    assert "           tests/test_nobody_listed.py\n" in out
+    assert out.rstrip().endswith("FAILED: 1 pytest file(s) with no place in the table")
     assert not re.search(r"^  T-\d{3}  FAIL", out, flags=re.MULTILINE)
 
 

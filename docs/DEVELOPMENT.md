@@ -286,13 +286,13 @@ It runs pytest whole, then the browser tests whole, and prints one line for each
 
 `tests/testplan.toml` names the tests that run each row. A row passes when every test it names ran and passed. A skipped test fails its row. So does a browser test that missed one of its projects: the three mounts, the three `access-` projects, or `restart`. A failed row lists what failed under it. The command exits 0 when every row passed and both suites did.
 
-Every browser test has a place in the table. Most are in a row. A test that proves no row is under `[outside]`, with its reason. A title that a spec builds in a loop is named as the spec writes it, with its `${...}`. It stands for every test built from it. A browser test that ran and has no place fails the command, which lists it.
+Every browser test has a place in the table. Most are in a row. A test that proves no row is under `[outside]`, with its reason. A title that a spec builds in a loop is named as the spec writes it, with its `${...}`. It stands for every test built from it. A browser test that ran and has no place fails the command, which lists it. Every pytest file has a place too: a row names a test of it, or `[outside]` says what the file holds. A pytest file that ran and has none fails the command the same way.
 
 Above the rows it prints what an evidence block needs (`TEST-PLAN.md`, evidence): the revision, the Python and where it came from, Node, nginx, Excalidraw, Playwright, and Chromium.
 
 It needs what `npm --prefix web run e2e` needs: the build and a browser. T-017 is not run here: `deploy/debian/package-test.sh` installs the `.deb` (the package, below). T-018 is judged in the dev container alone, where it passes when the other rows did, on uv's Python.
 
-`tests/test_testplan.py` holds the table to the test plan's rows and to the tests' names. A test that is renamed fails pytest until the table follows. So does a new browser test, until a row names it or `[outside]` says why none does. That check reads each spec's `test('title', ...)` calls. It fails in words for a test whose title is not written out, and for a spec outside `web/e2e/*.spec.ts`. It holds the judging to made-up reports, and the command to stand-ins for the two suites.
+`tests/test_testplan.py` holds the table to the test plan's rows and to the tests' names. A test that is renamed fails pytest until the table follows. So does a new browser test, until a row names it or `[outside]` says why none does. So does a new pytest file under `tests/` or `tools/`. That check reads each spec's `test('title', ...)` calls. It fails in words for a test whose title is not written out, and for a spec outside `web/e2e/*.spec.ts`. It holds the judging to made-up reports, and the command to stand-ins for the two suites.
 
 ## Size runs
 

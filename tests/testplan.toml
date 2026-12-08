@@ -10,6 +10,11 @@
 # `tests/test_testplan.py` until it has one. `scripts/testplan.py` fails for
 # a test that ran and has none.
 #
+# Every pytest file has a place here too: a row names a test of it, or
+# [outside] says what the file holds. The same two checks hold that.
+# [outside] has two tables and nothing else: [outside.browser] and
+# [outside.pytest].
+#
 # pytest:  "tests/file.py" is every test of the file.
 #          "tests/file.py::test_name" is one test, with all its cases.
 # browser: "file.spec.ts" is every test of the spec.
@@ -349,9 +354,51 @@ browser = [
 ]
 
 # Browser tests that prove no row of the test plan, each with its reason.
-[outside]
+[outside.browser]
 "collab.spec.ts > a browser that opens a slot sends none of the drawing it loaded back" = "A page sends back none of the drawing it loaded, which saves traffic. No requirement states it."
 "collab.spec.ts > a page that reloads a quiet slot is sent a socket scene with no element" = "The scene is sent once (D2-037). That is a decision about cost, and no requirement states it."
 "fixture.spec.ts > the bootstrap fixture is the editor's own empty scene" = "It holds src/segl/empty_scene.json to the pinned editor's own empty scene. No requirement asks for that."
 "history.spec.ts > the open history stays inside a narrow page" = "No requirement asks for a width. It holds the open History list inside a page 390 pixels wide."
 "import.spec.ts > the import question stays inside a narrow page" = "No requirement asks for a width. It holds the import question inside a page 390 pixels wide."
+
+# pytest files that no row names a test of, each with what it holds.
+[outside.pytest]
+"tests/test_assets.py" = "Server: uploaded files, their store, the upload route, and the route that serves the bytes, in process and through nginx."
+"tests/test_capacity.py" = "Tooling: scripts/capacity.py, which says how many groups of tests fit on the machine."
+"tests/test_config.py" = "Server: the settings, with every key in docs/DEPLOY.md, the defaults, and the refusals."
+"tests/test_dev_container.py" = "Tooling: the dev container's build reuses what a change does not touch."
+"tests/test_e2e_groups.py" = "Tooling: scripts/e2e.py, which runs the browser tests in groups."
+"tests/test_e2e_nginx.py" = "Tooling: the nginx that the browser tests start in front of segl."
+"tests/test_harness.py" = "Tooling: the test harness, with what it says when a server keeps a test waiting, and its TLS client."
+"tests/test_health.py" = "Server: the health route, in process and from a running segl."
+"tests/test_ignore_files.py" = "Tooling: a developer's private files stay out of git and the image."
+"tests/test_license_headers.py" = "Tooling: every first-party source file starts with the license header."
+"tests/test_marks.py" = "Server: the scene sent once (D2-037), in process, from a running segl, and through nginx."
+"tests/test_package.py" = "Package: the files the Debian package is built from. T-017 installs the package itself, and is not run here."
+"tests/test_pins.py" = "Tooling: versions.toml is the only version list, and its mirrors agree with it."
+"tests/test_proxy_headers.py" = "Server: whose X-Forwarded-For a running segl believes, by trusted_proxies."
+"tests/test_release_check.py" = "Tooling: the release script's check and its gate."
+"tests/test_release_lines.py" = "Tooling: the lines-of-code table of the release notes."
+"tests/test_release_progress.py" = "Tooling: what the release script says while a long command runs."
+"tests/test_release_publish.py" = "Tooling: the release script's notes, cut, and publish."
+"tests/test_release_upgrade.py" = "Tooling: the release script's upgrade."
+"tests/test_repository.py" = "Server: the SQLite repository, with its migrations, the nine slots, and its methods."
+"tests/test_routes.py" = "Server: the config route, the error shape, and what segl never sends."
+"tests/test_saver.py" = "Server: a room's head flushes, with when the saver writes, what it writes, and who is told."
+"tests/test_shell_scripts.py" = "Tooling: every shell script passes shellcheck."
+"tests/test_slots.py" = "Server: the slot routes over a temporary database, in process and from a running segl."
+"tests/test_stops.py" = "Tooling: a stop of the suite, release, and browser test scripts by SIGTERM."
+"tests/test_suite.py" = "Tooling: scripts/suite.py, the suite by stage, and what covers a change."
+"tests/test_testplan.py" = "Tooling: scripts/testplan.py and this table."
+"tests/test_update_backup.py" = "Update: copies of what an update changes, and putting them back. T-021 runs the update itself on an installed package, and is not run here."
+"tests/test_update_command.py" = "Update: the command line of segl check, segl config merge, and segl update, and plain serving. T-021 runs the update itself on an installed package, and is not run here."
+"tests/test_update_merge.py" = "Update: segl config merge. T-021 runs the update itself on an installed package, and is not run here."
+"tests/test_update_releases.py" = "Update: asking for a release and fetching its files. T-021 runs the update itself on an installed package, and is not run here."
+"tests/test_update_settings_merge.py" = "Update: new settings go into a site's file. T-021 runs the update itself on an installed package, and is not run here."
+"tests/test_update_updater.py" = "Update: the order of an update's steps, and going back. T-021 runs the update itself on an installed package, and is not run here."
+"tests/test_update_verify.py" = "Update: a release's signature and checksum. T-021 runs the update itself on an installed package, and is not run here."
+"tests/test_versions.py" = "Server: the two lookups of versions.toml, in a checkout and in a built wheel."
+"tests/test_web.py" = "Server: the web application as Python serves it, with the pages, the injected config, and the build's files."
+"tools/md2html/test_md2html.py" = "Tooling: md2html, which builds the documentation site."
+"tools/md2html/test_md2html_git.py" = "Tooling: md2html leaves out the files git ignores."
+"tools/md2html/test_md2html_nav.py" = "Tooling: md2html's page index and repository link."
