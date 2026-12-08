@@ -68,7 +68,10 @@ browser = [
 ]
 
 [rows.T-005]
-pytest = ["tests/test_durability.py::test_a_drawing_is_there_after_everyone_left_and_came_back"]
+pytest = [
+    "tests/test_durability.py::test_a_drawing_is_there_after_everyone_left_and_came_back",
+    "tests/test_slots.py::test_a_new_database_serves_nine_isolated_slots",
+]
 browser = [
     "saving.spec.ts > a drawing is still there after both browsers closed, and slot 1 is unchanged",
     "collab.spec.ts > a drawing stays on its slot when the person goes to another",
@@ -86,6 +89,7 @@ browser = [
 pytest = [
     "tests/test_durability.py::test_an_image_placed_in_one_browser_reaches_the_other_and_a_later_one",
     "tests/test_durability.py::test_an_image_is_there_after_the_process_is_killed_and_started",
+    "tests/test_assets.py::test_an_upload_is_answered_with_its_hash_and_can_be_fetched",
 ]
 browser = [
     "images.spec.ts > an image placed in one browser shows in the other and in a later one",
@@ -160,6 +164,7 @@ browser = ["origin.spec.ts"]
 pytest = [
     "tests/test_mount.py",
     "tests/test_collab.py::test_two_sockets_sync_through_nginx_at_board_and_at_a_host_root",
+    "tests/test_web.py::test_no_url_in_a_page_starts_at_the_host_root",
 ]
 browser = [
     "mount.spec.ts",
@@ -200,6 +205,7 @@ browser = [
 pytest = [
     "tests/test_collab.py::test_a_title_change_is_stored_and_sent_to_the_slots_room",
     "tests/test_collab.py::test_slots_still_have_no_create_or_delete_route",
+    "tests/test_slots.py::test_a_new_slots_scene_is_the_editors_empty_scene",
 ]
 browser = [
     "collab.spec.ts > a new title is seen by a second browser, and is still there after a reload",
@@ -222,7 +228,11 @@ browser = [
 ]
 
 [rows.T-020]
-pytest = ["tests/test_networks.py"]
+pytest = [
+    "tests/test_networks.py",
+    "tests/test_proxy_headers.py::test_a_trusted_proxy_names_the_client",
+    "tests/test_proxy_headers.py::test_an_untrusted_connection_cannot_name_the_client",
+]
 
 [rows.T-022]
 pytest = ["tests/test_reconcile.py::test_the_kept_element_is_the_one_that_arrived_whole"]
@@ -363,7 +373,6 @@ browser = [
 
 # pytest files that no row names a test of, each with what it holds.
 [outside.pytest]
-"tests/test_assets.py" = "Server: uploaded files, their store, the upload route, and the route that serves the bytes, in process and through nginx."
 "tests/test_capacity.py" = "Tooling: scripts/capacity.py, which says how many groups of tests fit on the machine."
 "tests/test_config.py" = "Server: the settings, with every key in docs/DEPLOY.md, the defaults, and the refusals."
 "tests/test_dev_container.py" = "Tooling: the dev container's build reuses what a change does not touch."
@@ -376,7 +385,6 @@ browser = [
 "tests/test_marks.py" = "Server: the scene sent once (D2-037), in process, from a running segl, and through nginx."
 "tests/test_package.py" = "Package: the files the Debian package is built from. T-017 installs the package itself, and is not run here."
 "tests/test_pins.py" = "Tooling: versions.toml is the only version list, and its mirrors agree with it."
-"tests/test_proxy_headers.py" = "Server: whose X-Forwarded-For a running segl believes, by trusted_proxies."
 "tests/test_release_check.py" = "Tooling: the release script's check and its gate."
 "tests/test_release_lines.py" = "Tooling: the lines-of-code table of the release notes."
 "tests/test_release_progress.py" = "Tooling: what the release script says while a long command runs."
@@ -386,7 +394,6 @@ browser = [
 "tests/test_routes.py" = "Server: the config route, the error shape, and what segl never sends."
 "tests/test_saver.py" = "Server: a room's head flushes, with when the saver writes, what it writes, and who is told."
 "tests/test_shell_scripts.py" = "Tooling: every shell script passes shellcheck."
-"tests/test_slots.py" = "Server: the slot routes over a temporary database, in process and from a running segl."
 "tests/test_stops.py" = "Tooling: a stop of the suite, release, and browser test scripts by SIGTERM."
 "tests/test_suite.py" = "Tooling: scripts/suite.py, the suite by stage, and what covers a change."
 "tests/test_testplan.py" = "Tooling: scripts/testplan.py and this table."
@@ -398,7 +405,6 @@ browser = [
 "tests/test_update_updater.py" = "Update: the order of an update's steps, and going back. T-021 runs the update itself on an installed package, and is not run here."
 "tests/test_update_verify.py" = "Update: a release's signature and checksum. T-021 runs the update itself on an installed package, and is not run here."
 "tests/test_versions.py" = "Server: the two lookups of versions.toml, in a checkout and in a built wheel."
-"tests/test_web.py" = "Server: the web application as Python serves it, with the pages, the injected config, and the build's files."
 "tools/md2html/test_md2html.py" = "Tooling: md2html, which builds the documentation site."
 "tools/md2html/test_md2html_git.py" = "Tooling: md2html leaves out the files git ignores."
 "tools/md2html/test_md2html_nav.py" = "Tooling: md2html's page index and repository link."
