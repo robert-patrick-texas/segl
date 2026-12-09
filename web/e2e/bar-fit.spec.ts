@@ -18,7 +18,7 @@
  * on the name's row, no larger than a slot button. The notice takes one or
  * two lines, or is hidden where it needs three. The menu opens About, which
  * names segl's version. On slot 9, a press in drawio's frame closes About,
- * History, and the list of who is here. About also closes when the focus
+ * History, and the list of who is here. Each stays open when the focus
  * moves into the frame with no press.
  *
  * A locked or refused bar here is the page's own. A route between the page
@@ -413,22 +413,40 @@ test('on slot 9, a press inside About, History, or the list of who is here keeps
 	}
 });
 
-test('on slot 9, About closes when the focus moves into drawio’s frame with no press, and after a load of the diagram', async ({
+/** The tag of the element that holds the page's focus: `IFRAME` while drawio's frame holds it. */
+async function focusedTag(page: Page): Promise<string | undefined> {
+	return page.evaluate(() => document.activeElement?.tagName);
+}
+
+test('on slot 9, About, History, and the list of who is here stay open when the focus moves into drawio’s frame with no press', async ({
 	page
 }) => {
 	await openDiagram(page);
-	await menuButton(page).click();
-	await expectAboutOpen(page);
-	// The test moves the focus itself, as a Tab into the frame would.
-	await drawio(page).locator('.geDiagramContainer').focus();
-	await expectAboutClosed(page);
-	expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME');
+	for (const { name, button, list } of SLOT_9_LISTS) {
+		await button(page).click();
+		await expect(list(page), `${name}, open`).toBeVisible();
 
-	// drawio focuses its window after each load of the diagram.
-	await menuButton(page).click();
-	await expectAboutOpen(page);
-	const { reloads } = await diagramCounts(page);
-	await repair(page);
-	await expectLoads(page, reloads + 1);
-	await expectAboutClosed(page);
+		// The test moves the focus itself, as a Tab into the frame would.
+		await drawio(page).locator('.geDiagramContainer').focus();
+		expect(await focusedTag(page)).toBe('IFRAME');
+		await twoFrames(page);
+		await expect(list(page), `${name}, after the focus moved into drawio’s frame`).toBeVisible();
+
+		// drawio focuses its window after each load of the diagram. The test puts the
+		// focus back on the button first, with no press, so the load moves it.
+		await button(page).focus();
+		expect(await focusedTag(page)).toBe('BUTTON');
+		const { reloads } = await diagramCounts(page);
+		await repair(page);
+		await expectLoads(page, reloads + 1);
+		await expect
+			.poll(() => focusedTag(page), { message: 'the focus after the load' })
+			.toBe('IFRAME');
+		await twoFrames(page);
+		await expect(list(page), `${name}, after a load of the diagram`).toBeVisible();
+		await expect(button(page)).toHaveAttribute('aria-expanded', 'true');
+
+		await button(page).click();
+		await expect(list(page), `${name}, after a second press`).toHaveCount(0);
+	}
 });

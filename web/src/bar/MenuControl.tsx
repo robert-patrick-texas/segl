@@ -17,7 +17,7 @@
  * button. For now it holds About: a small panel that names segl's version.
  * Its icon is three lines at every width.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useShiftIntoView } from './inView.ts';
 import { useDismiss } from './useDismiss.ts';
 
@@ -33,18 +33,6 @@ export function MenuControl({ version }: { version: string }) {
 		if (wrapper.current?.contains(document.activeElement)) button.current?.focus();
 		setOpen(false);
 	});
-	// On slot 9, useDismiss closes About on a press in drawio's frame. The focus can
-	// also move into that frame with no press: by Tab, or as drawio focuses its window
-	// after each load. The page's window then loses the focus, and About closes. A turn
-	// to another window keeps it open.
-	useEffect(() => {
-		if (!open) return;
-		const onBlur = () => {
-			if (document.activeElement instanceof HTMLIFrameElement) setOpen(false);
-		};
-		window.addEventListener('blur', onBlur);
-		return () => window.removeEventListener('blur', onBlur);
-	}, [open]);
 	// Under the button where there is room, and further left where there is not.
 	const shift = useShiftIntoView(open, wrapper, panelBox);
 

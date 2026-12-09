@@ -344,7 +344,7 @@ browser = [
     "bar-fit.spec.ts > on slot 9, a press on six parts of drawio’s frame closes About, History, and the list of who is here",
     "bar-fit.spec.ts > on slot 9, locked, a press on six parts of drawio’s frame closes About, History, and the list of who is here",
     "bar-fit.spec.ts > on slot 9, a press inside About, History, or the list of who is here keeps it open; Escape or a second press closes it",
-    "bar-fit.spec.ts > on slot 9, About closes when the focus moves into drawio’s frame with no press, and after a load of the diagram",
+    "bar-fit.spec.ts > on slot 9, About, History, and the list of who is here stay open when the focus moves into drawio’s frame with no press",
     "access.spec.ts > the notice of a locked browser, with its link, stays inside a page ${width} wide",
 ]
 
