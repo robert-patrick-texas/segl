@@ -181,6 +181,8 @@ browser = [
 pytest = [
     "tests/test_names.py::test_three_new_clients_get_guest1_staff2_guest3",
     "tests/test_names.py::test_through_nginx_31_names_from_one_address_are_limited_at_30",
+    "tests/test_names.py::test_a_trusted_proxy_names_the_client_the_limit_counts",
+    "tests/test_names.py::test_an_untrusted_connection_cannot_name_its_way_past_the_limit",
     "tests/test_room.py::test_a_rename_is_title_cased_and_sent_to_everyone",
 ]
 browser = [
@@ -232,6 +234,7 @@ pytest = [
     "tests/test_networks.py",
     "tests/test_proxy_headers.py::test_a_trusted_proxy_names_the_client",
     "tests/test_proxy_headers.py::test_an_untrusted_connection_cannot_name_the_client",
+    "tests/test_proxy_headers.py::test_a_trusted_network_names_the_client",
 ]
 
 [rows.T-022]
