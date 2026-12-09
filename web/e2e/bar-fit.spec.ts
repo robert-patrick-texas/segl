@@ -19,7 +19,8 @@
  * two lines, or is hidden where it needs three. The menu opens About, which
  * names segl's version. On slot 9, a press in drawio's frame closes About,
  * History, and the list of who is here. Each stays open when the focus
- * moves into the frame with no press.
+ * moves into the frame with no press. On a whiteboard, a move to another
+ * slot closes each.
  *
  * A locked or refused bar here is the page's own. A route between the page
  * and this segl sets `viewOnly` in each `welcome`. This segl asks for no
@@ -37,7 +38,7 @@ import {
 	repair,
 	shapes
 } from './diagram.ts';
-import { historyControl, joinSlot, passKey, SLOTS, test } from './pages.ts';
+import { expectLive, historyControl, joinSlot, passKey, SLOTS, test } from './pages.ts';
 
 /** The widths measured, widest first: 1600 to 360 pixels, 10 at a time, and 1024. */
 const WIDTHS = [...Array.from({ length: 125 }, (_, step) => 1600 - step * 10), 1024].sort(
@@ -298,8 +299,8 @@ interface BarList {
 	list(page: Page): Locator;
 }
 
-/** The lists that drop down from the bar on slot 9. Import shows only on a whiteboard. */
-const SLOT_9_LISTS: readonly BarList[] = [
+/** Three lists that drop down from the bar, on every slot. Import shows only on a whiteboard. */
+const THREE_LISTS: readonly BarList[] = [
 	{ name: 'About', button: menuButton, list: about },
 	{
 		name: 'History',
@@ -365,7 +366,7 @@ const FRAME_PARTS: readonly (readonly [string, (page: Page) => Promise<void>])[]
 /** Open each list of the bar on slot 9, press each part of drawio's frame, and see the list close. */
 async function expectEachPressCloses(page: Page): Promise<void> {
 	for (const [part, press] of FRAME_PARTS) {
-		for (const { name, button, list } of SLOT_9_LISTS) {
+		for (const { name, button, list } of THREE_LISTS) {
 			await button(page).click();
 			await expect(list(page), `${name}, open`).toBeVisible();
 			await press(page);
@@ -397,7 +398,7 @@ test('on slot 9, a press inside About, History, or the list of who is here keeps
 	page
 }) => {
 	await openDiagram(page);
-	for (const { name, button, list } of SLOT_9_LISTS) {
+	for (const { name, button, list } of THREE_LISTS) {
 		await button(page).click();
 		await expect(list(page)).toBeVisible();
 		await list(page).click({ position: { x: 4, y: 4 } });
@@ -422,7 +423,7 @@ test('on slot 9, About, History, and the list of who is here stay open when the 
 	page
 }) => {
 	await openDiagram(page);
-	for (const { name, button, list } of SLOT_9_LISTS) {
+	for (const { name, button, list } of THREE_LISTS) {
 		await button(page).click();
 		await expect(list(page), `${name}, open`).toBeVisible();
 
@@ -448,5 +449,43 @@ test('on slot 9, About, History, and the list of who is here stay open when the 
 
 		await button(page).click();
 		await expect(list(page), `${name}, after a second press`).toHaveCount(0);
+	}
+});
+
+test('on a whiteboard, Enter on a slot button or the browser’s Back closes About, History, and the list of who is here', async ({
+	page
+}) => {
+	const [here, there] = [SLOTS.empty, SLOTS.tools];
+	const slotButton = (slot: number) => page.getByRole('link', { name: `Slot ${slot}:` });
+	// The address changes before the new slot is drawn, and the bar still says Live.
+	const expectOn = async (slot: number) => {
+		await expect(page).toHaveURL(new RegExp(`/s/${slot}$`));
+		await expect(slotButton(slot)).toHaveAttribute('aria-current', 'page');
+		await expectLive(page);
+	};
+	await joinSlot(page, here);
+	for (const { name, button, list } of THREE_LISTS) {
+		await button(page).click();
+		await expect(list(page), `${name}, open on slot ${here}`).toBeVisible();
+		// The keyboard follows the link: a click event, with no pointerdown.
+		await slotButton(there).focus();
+		await expect(list(page), `${name}, with the focus on the slot ${there} button`).toBeVisible();
+		await page.keyboard.press('Enter');
+		await expectOn(there);
+		await expect(list(page), `${name}, after Enter on the slot ${there} button`).toHaveCount(0);
+		await expect(button(page), `${name}’s button, after Enter`).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
+
+		await button(page).click();
+		await expect(list(page), `${name}, open on slot ${there}`).toBeVisible();
+		await page.goBack();
+		await expectOn(here);
+		await expect(list(page), `${name}, after Back to slot ${here}`).toHaveCount(0);
+		await expect(button(page), `${name}’s button, after Back`).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
 	}
 });

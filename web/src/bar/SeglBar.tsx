@@ -216,7 +216,8 @@ export function SeglBar({
 				{/* The button's own label says the same to a screen reader. */}
 				<span aria-hidden="true">You:</span>
 				<NameControl name={displayName} onRename={onRename} />
-				<MenuControl version={version} />
+				{/* Keyed by the slot, as History and who is here are: a move to another slot closes it. */}
+				<MenuControl key={`menu-${slot}`} version={version} />
 			</div>
 			<p ref={noticePart} className="segl-bar__notice" role="note" data-editing={editing}>
 				{notice}
