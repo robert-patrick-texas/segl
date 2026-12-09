@@ -165,4 +165,4 @@ A new file in `deploy/debian/` needs a column by name, in `scripts/release_lines
 
 ## GitHub Actions
 
-`.github/workflows/ci.yml` runs ruff, ty, and pytest (T01), and the web typecheck, Vitest, Prettier, the build, and the browser tests (T04). `publish` requires those checks to pass for the release commit. CI does not publish.
+`.github/workflows/ci.yml` runs ruff, ty, and pytest (T01), and the web typecheck, Vitest, Prettier, the build, and the browser tests (T04). Its `testplan` job then judges the test plan's rows from the reports of pytest and the browser tests. `publish` requires those checks to pass for the release commit. CI does not publish.

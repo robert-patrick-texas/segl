@@ -1,7 +1,8 @@
 # The checks every change runs, on pushes to main and on pull requests. They
 # are the commands in docs/DEVELOPMENT.md, "Checks", in three jobs side by
-# side, and the browser tests in two parts of their own. This workflow
-# publishes nothing.
+# side, and the browser tests in two parts of their own. A last job judges
+# the test plan's rows from the reports of pytest and the browser tests. This
+# workflow publishes nothing.
 name: CI
 
 on:
@@ -73,9 +74,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nginx openssl openssh-client diffutils
 
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest --junitxml="$RUNNER_TEMP/pytest.xml"
         env:
           SEGL_REQUIRE_NGINX: "1"
+
+      # For the testplan job, and only after a pass. A failed job that is run
+      # again would leave a second report, and the testplan job may read the
+      # older one (actions/download-artifact#491).
+      - name: Keep the report of pytest
+        uses: actions/upload-artifact@v7
+        with:
+          name: testplan-pytest
+          path: ${{ runner.temp }}/pytest.xml
+          if-no-files-found: warn
+          retention-days: 7
 
   # The browser tests, in two parts side by side, each on a runner of its own.
   # Python serves the build, at a host root and behind nginx at /board/. Each
@@ -119,11 +131,22 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Browser tests, part ${{ matrix.part }} of 2
-        run: python3 scripts/e2e.py --part ${{ matrix.part }}/2
+        run: python3 scripts/e2e.py --part ${{ matrix.part }}/2 --report "$RUNNER_TEMP/browser-${{ matrix.part }}.json"
         env:
           SEGL_TEST_GROUPS: "3"
           # Here, on the runner: it has no other work to change its network.
           SEGL_E2E_CONTAINER: "0"
+
+      # For the testplan job, and only after a pass. A failed job that is run
+      # again would leave a second report, and the testplan job may read the
+      # older one (actions/download-artifact#491).
+      - name: Keep the report of part ${{ matrix.part }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: testplan-browser-${{ matrix.part }}
+          path: ${{ runner.temp }}/browser-${{ matrix.part }}.json
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Keep the browser traces of a failure
         if: failure()
@@ -133,6 +156,36 @@ jobs:
           path: web/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  # The test plan's rows (docs/TEST-PLAN.md), judged from the reports that
+  # pytest and the two browser parts kept. It runs no test, so it needs no
+  # build, no browser, and no nginx: only the runner's python3. A named test
+  # that skipped or did not run fails its row here. A browser test or a
+  # pytest file with no place in tests/testplan.toml fails the job. It runs
+  # only when checks and browser passed, since they keep their reports only
+  # then. A report that is missing fails the rows that need it.
+  testplan:
+    needs: [checks, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Into one folder: each artifact holds one file of its own name.
+      - name: Get the reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: testplan-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/reports
+
+      - name: Test plan rows, from the reports
+        run: >-
+          python3 scripts/testplan.py
+          --pytest-report "$RUNNER_TEMP/reports/pytest.xml"
+          --browser-report "$RUNNER_TEMP/reports/browser-1.json"
+          --browser-report "$RUNNER_TEMP/reports/browser-2.json"
 
   # The Debian package: built in a clean ubuntu:26.04 container, then installed
   # in one that boots systemd, with nginx in front (docs/TEST-PLAN.md T-017).

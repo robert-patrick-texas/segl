@@ -203,11 +203,12 @@ The build also fetches drawio's release from GitHub, the first time, and checks 
 
 `npm --prefix web run format` rewrites the files Prettier would complain about. Vitest covers the modules that need no browser: how the page finds segl's root, slot parsing and the last slot, display names, slot titles, the canvas adapter's reading of a stored scene, the collaboration session (against a socket, a canvas, and a file server the test supplies, with a clock it moves), the messages of the socket, the files of images (`web/src/collab/files.ts`, and the `data:` URL codec beside it), the stored pass (`web/src/pass.ts`), the access page's logic (`web/src/access.ts`: what the server's answer to a code means, and the words for it), the notice in the bar, and the build scripts. `tests/display_name_cases.json` is one table of typed names and what segl shows for each. Vitest and pytest both read it, so the browser's title case and the server's cannot drift apart. A test (`tests/test_pins.py`) holds `web/package.json`, `web/package-lock.json`, and `web/.node-version` to `versions.toml`.
 
-CI runs the same commands (`.github/workflows/ci.yml`), in three jobs side by side:
+CI runs the same commands (`.github/workflows/ci.yml`), in three jobs side by side, and then a fourth:
 
-- `checks`: ruff, ty, the web checks, the build, and pytest, with nginx installed and `SEGL_REQUIRE_NGINX=1`.
-- `browser`: the browser tests, in two parts, each on a runner of its own, with three groups each (`scripts/e2e.py --part`, below).
+- `checks`: ruff, ty, the web checks, the build, and pytest, with nginx installed and `SEGL_REQUIRE_NGINX=1`. It keeps pytest's JUnit report when pytest passed.
+- `browser`: the browser tests, in two parts, each on a runner of its own, with three groups each (`scripts/e2e.py --part`, below). Each part that passed keeps its report.
 - `package`: the build of the `.deb` and the install test (the package, below).
+- `testplan`: once `checks` and `browser` pass, `scripts/testplan.py` judges the test plan's rows from those three reports. It runs no test (the test plan as one command, below).
 
 ### The suite in one command
 
@@ -292,7 +293,16 @@ Above the rows it prints what an evidence block needs (`TEST-PLAN.md`, evidence)
 
 It needs what `npm --prefix web run e2e` needs: the build and a browser. T-017 is not run here: `deploy/debian/package-test.sh` installs the `.deb` (the package, below). T-018 is judged in the dev container alone, where it passes when the other rows did, on uv's Python.
 
-`tests/test_testplan.py` holds the table to the test plan's rows and to the tests' names. A test that is renamed fails pytest until the table follows. So does a new browser test, until a row names it or `[outside]` says why none does. So does a new pytest file under `tests/` or `tools/`. That check reads each spec's `test('title', ...)` calls. It fails in words for a test whose title is not written out, and for a spec outside `web/e2e/*.spec.ts`. It holds the judging to made-up reports, and the command to stand-ins for the two suites.
+Given reports, it runs no tests, and judges the rows from those files alone:
+
+```bash
+python3 scripts/testplan.py --pytest-report pytest.xml \
+  --browser-report browser-1.json --browser-report browser-2.json
+```
+
+`uv run pytest --junitxml=FILE` writes the first, and `scripts/e2e.py --report FILE` writes the others. CI's `testplan` job runs it this way, once `checks` and `browser` pass. `--browser-report` comes once for each part. A test fails when it failed in any part. A report that is missing fails every row that needs it. It needs no pytest, no build, and no browser, so any `python3` from 3.11 runs it. Above the rows it prints only the revision and the tree's pins, and says that no test ran there. It does not judge the suites' exit status: the jobs that ran them do. It exits 0 when every row passed. T-018 is not judged this way, not even in the dev container.
+
+`tests/test_testplan.py` holds the table to the test plan's rows and to the tests' names. A test that is renamed fails pytest until the table follows. So does a new browser test, until a row names it or `[outside]` says why none does. So does a new pytest file under `tests/` or `tools/`. That check reads each spec's `test('title', ...)` calls. It fails in words for a test whose title is not written out, and for a spec outside `web/e2e/*.spec.ts`. It holds the judging to made-up reports, and the command to stand-ins for the two suites. It holds the command given reports to made-up files of two parts, and CI's `testplan` job to one report for each part.
 
 ## Size runs
 

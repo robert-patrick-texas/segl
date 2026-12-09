@@ -21,6 +21,7 @@ held to made-up reports: a row passes only when every test it names ran and
 passed.
 """
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -820,6 +821,185 @@ def test_the_command_stops_without_a_web_build(
     assert status == 2
     assert out == "testplan: no web build. Run: npm --prefix web run build\n"
     assert suites.commands == []
+
+
+# The command given reports, as CI's testplan job runs it.
+
+
+def refuse(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+    """Stands in for `subprocess.run` where the command must run nothing."""
+    raise AssertionError(f"ran {command}")
+
+
+@pytest.fixture
+def reports(built: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A folder for reports, beside a root with no web build, on a Python with no pytest."""
+    (built / "web" / "dist" / "index.html").unlink()
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *rest: None if name == "pytest" else find_spec(name, *rest),
+    )
+    folder = built / "reports"
+    folder.mkdir()
+    return folder
+
+
+def in_two_parts(
+    browser: dict[str, dict[str, str]],
+) -> list[dict[str, dict[str, str]]]:
+    """Split the browser outcomes as CI's parts do: one test's projects may fall in both."""
+    parts: list[dict[str, dict[str, str]]] = [{}, {}]
+    for index, (test, by_project) in enumerate(browser.items()):
+        for number, (project, outcome) in enumerate(by_project.items()):
+            parts[(index + number) % 2].setdefault(test, {})[project] = outcome
+    return parts
+
+
+def write_reports(
+    folder: Path, server: dict[str, str], parts: list[dict[str, dict[str, str]]]
+) -> list[str]:
+    """Write the reports CI's jobs keep. Return the options that name them."""
+    (folder / "pytest.xml").write_text(Suites(server, None).junit(), encoding="utf-8")
+    options = ["--pytest-report", str(folder / "pytest.xml")]
+    for number, part in enumerate(parts, start=1):
+        path = folder / f"browser-{number}.json"
+        path.write_text(json.dumps(Suites(None, part).report()), encoding="utf-8")
+        options += ["--browser-report", str(path)]
+    return options
+
+
+def test_given_reports_the_command_merges_the_parts_judges_every_row_and_runs_nothing(
+    reports: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server, browser = passing_reports()
+    parts = in_two_parts(browser)
+    # Some test has its projects in both parts.
+    assert set(parts[0]) & set(parts[1])
+
+    status = testplan.main(write_reports(reports, server, parts), run=refuse)
+
+    out = capsys.readouterr().out
+    assert status == 0, out
+    assert "All 29 rows passed." in out
+    for row in testplan.load_table().rows:
+        assert re.search(rf"^  {row.name}  pass  \d+ pytest, \d+ browser$", out, flags=re.MULTILINE)
+    pins = r"^  Python pin [\d.]+, Excalidraw \S+, Playwright \S+$"
+    assert re.search(pins, out, flags=re.MULTILINE)
+    assert "  Read from reports: no test ran here\n" in out
+    assert f"  pytest: {len(server)} passed, 0 failed, 0 skipped (from pytest.xml)\n" in out
+    runs = sum(len(found) for found in browser.values())
+    assert (
+        f"  browser tests: {runs} passed, 0 failed, 0 skipped"
+        " (from browser-1.json, browser-2.json)\n"
+    ) in out
+    assert "T-017  -     not run here: the .deb: deploy/debian/package-test.sh" in out
+    assert "T-021  -     not run here: segl update: deploy/debian/package-test.sh" in out
+    assert "T-018  -     not judged: this is not the dev container" in out
+    assert "FAIL" not in out
+
+
+@pytest.mark.parametrize("first", [FAILED, PASSED])
+def test_given_reports_a_test_that_failed_in_either_part_fails_its_row(
+    first: str, reports: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server, browser = passing_reports()
+    test = "collab.spec.ts > both browsers draw at the same time, and both elements remain"
+    second = PASSED if first == FAILED else FAILED
+    # Each part ran the test in board: one passed, and the other failed.
+    parts = [
+        {**browser, test: {"direct": PASSED, "root": PASSED, "board": first}},
+        {test: {"board": second}},
+    ]
+
+    status = testplan.main(write_reports(reports, server, parts), run=refuse)
+
+    out = capsys.readouterr().out
+    assert status == 1
+    assert "  T-002  FAIL  1 pytest, 2 browser\n" in out
+    assert f"failed in board: {test}" in out
+    assert out.rstrip().endswith("FAILED: T-002")
+
+
+@pytest.mark.parametrize("gone", ["pytest.xml", "browser-2.json"])
+def test_given_reports_one_that_is_missing_fails_every_row_that_needs_it(
+    gone: str, reports: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server, browser = passing_reports()
+    options = write_reports(reports, server, in_two_parts(browser))
+    (reports / gone).unlink()
+
+    status = testplan.main(options, run=refuse)
+
+    out = capsys.readouterr().out
+    assert status == 1
+    assert f"no report at {reports / gone}\n" in out
+    suite = "pytest" if gone == "pytest.xml" else "browser"
+    needing = {row.name for row in testplan.load_table().rows if getattr(row, suite)}
+    assert set(re.findall(r"^  (T-\d+)  FAIL ", out, flags=re.MULTILINE)) == needing
+    if gone == "pytest.xml":
+        # T-004 names browser tests alone, and stands.
+        assert "  T-004  pass" in out
+        assert "  T-020  FAIL  0 pytest, 0 browser\n" in out
+        assert "no pytest report: tests/test_networks.py" in out
+    else:
+        # T-020 names pytest tests alone, and stands. Part 1's report alone counts for nothing.
+        assert "  T-020  pass" in out
+        assert "  T-004  FAIL  0 pytest, 0 browser\n" in out
+        assert "no browser report: origin.spec.ts" in out
+
+
+def test_given_reports_a_test_and_a_file_with_no_place_fail_the_command(
+    reports: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server, browser = passing_reports()
+    server["tests/test_nobody_listed.py::test_one"] = PASSED
+    parts = [browser, {"collab.spec.ts > a test that nobody listed": {"direct": PASSED}}]
+
+    status = testplan.main(write_reports(reports, server, parts), run=refuse)
+
+    out = capsys.readouterr().out
+    assert status == 1
+    assert "           collab.spec.ts > a test that nobody listed\n" in out
+    assert "           tests/test_nobody_listed.py\n" in out
+    assert out.rstrip().endswith(
+        "FAILED: 1 browser test(s) with no place in the table,"
+        " 1 pytest file(s) with no place in the table"
+    )
+
+
+def test_given_reports_in_the_dev_container_the_command_does_not_judge_t018(
+    reports: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(testplan.CONTAINER_MARK, "1")
+    monkeypatch.setattr(testplan, "python_is_uvs", lambda: True)
+
+    server, browser = passing_reports()
+    status = testplan.main(write_reports(reports, server, in_two_parts(browser)), run=refuse)
+
+    out = capsys.readouterr().out
+    assert status == 0, out
+    assert "  T-018  -     not judged: no test ran here\n" in out
+
+
+def test_ci_judges_the_rows_from_pytests_report_and_one_report_for_each_browser_part() -> None:
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    (parts,) = re.findall(r"^ +part: \[(.+)\]$", ci, flags=re.MULTILINE)
+    # Where the checks job and each browser part write their reports.
+    assert 'uv run pytest --junitxml="$RUNNER_TEMP/pytest.xml"' in ci
+    assert '--report "$RUNNER_TEMP/browser-${{ matrix.part }}.json"' in ci
+    # The testplan job gets them back in one folder, and reads each.
+    command = re.search(r"python3 scripts/testplan\.py((?:\s+--[\w-]+ \S+)+)", ci)
+    assert command
+    options = command.group(1).split()
+    assert list(zip(options[::2], options[1::2], strict=True)) == [
+        ("--pytest-report", '"$RUNNER_TEMP/reports/pytest.xml"'),
+        *(
+            ("--browser-report", f'"$RUNNER_TEMP/reports/browser-{part.strip()}.json"')
+            for part in parts.split(",")
+        ),
+    ]
 
 
 def test_this_python_is_the_pinned_one_from_uv() -> None:
