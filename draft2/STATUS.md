@@ -2211,3 +2211,7 @@ This file is the source of truth for what is done and what to do next. Update it
   - The 0.13.0 section of `CHANGELOG.md`, not yet published, now says twelve components in its summary. Its move bullet names the uv image 0.13.14.
   - The notes of 0.13.0 are 25,060 bytes. Each paragraph and list item is one line, as GitHub's notes need.
   - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.
+- 2026-12-10: ruff 0.17.7 moves into 0.13.0 before its publish. CI and Pages passed on `a13bffe`, but `check --gate` then printed `python ruff 0.17.6: newer 0.17.7` and exited 1. ruff released it while CI ran. Evidence:
+  - `python3 scripts/release.py upgrade` exited 0 in 21 seconds (11:27:54 to 11:28:15 by `date`). It printed `python ruff 0.17.6: moved to 0.17.7` after `ruff check` and `ruff format --check` passed. The lock refresh moved nothing else, so no suite ran. Nothing is held.
+  - The 0.13.0 section of `CHANGELOG.md`, not yet published, now says thirteen components in its summary. Its move bullet names ruff 0.17.7.
+  - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.
