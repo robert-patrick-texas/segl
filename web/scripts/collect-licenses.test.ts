@@ -107,8 +107,7 @@ test.each([
 	['@excalidraw/excalidraw', 'excalidraw.txt'],
 	['@radix-ui/react-slot', 'radix-ui.txt'],
 	['@radix-ui/primitive', 'radix-ui.txt'],
-	['fastdom', 'fastdom.txt'],
-	['react-remove-scroll-bar', 'react-remove-scroll-bar.txt']
+	['fastdom', 'fastdom.txt']
 ])('%s has the kept text %s', (name, file) => {
 	expect(keptFor(name)).toBe(file);
 });

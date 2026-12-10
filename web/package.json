@@ -22,7 +22,7 @@
 		"@excalidraw/excalidraw": "0.18.1",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
-		"react-router": "8.5.3"
+		"react-router": "8.5.4"
 	},
 	"devDependencies": {
 		"@playwright/test": "1.65.2",
@@ -32,7 +32,7 @@
 		"@vitejs/plugin-react": "6.3.1",
 		"prettier": "3.10.2",
 		"typescript": "7.0.2",
-		"vite": "8.4.1",
+		"vite": "8.4.2",
 		"vitest": "5.1.2"
 	}
 }

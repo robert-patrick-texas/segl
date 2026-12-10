@@ -62,8 +62,7 @@ const LEGAL = /^(licen[cs]e|copying|notice)(-[a-z0-9]+)?(\.(md|txt))?$/i;
 export const KEPT_PACKAGES: readonly (readonly [string, string])[] = [
 	['@excalidraw/excalidraw', 'excalidraw.txt'],
 	['@radix-ui/', 'radix-ui.txt'],
-	['fastdom', 'fastdom.txt'],
-	['react-remove-scroll-bar', 'react-remove-scroll-bar.txt']
+	['fastdom', 'fastdom.txt']
 ];
 
 /** Return the names of a folder's license and notice files, sorted. */

@@ -569,7 +569,8 @@ class Repository:
                 # not history, so the first row waits for the first change.
                 due = written
             else:
-                age = (moment - datetime.fromisoformat(newest[2])).total_seconds()
+                then = datetime.fromisoformat(newest[2]).astimezone(UTC)
+                age = (moment - then).total_seconds()
                 # A clock that went backwards does not stop the history.
                 due = not holds and (age >= history_seconds or age < 0)
             if due:

@@ -15,7 +15,6 @@ These npm packages have no license file in their npm files. Each names MIT in it
 | `@excalidraw/excalidraw` | `packages/excalidraw.txt` | `LICENSE` in <https://github.com/excalidraw/excalidraw>, at tag `v0.18.0` |
 | every `@radix-ui/` package | `packages/radix-ui.txt` | `LICENSE` in <https://github.com/radix-ui/primitives> |
 | `fastdom` | `packages/fastdom.txt` | The License section of `README.md` in <https://github.com/wilsonpage/fastdom>. The repository has no license file. |
-| `react-remove-scroll-bar` | `packages/react-remove-scroll-bar.txt` | `LICENSE` in <https://github.com/theKashey/react-remove-scroll-bar> |
 
 ## Fonts
 
