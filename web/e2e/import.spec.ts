@@ -463,6 +463,26 @@ test('importing waits while the page is not in the room of its slot', async ({ p
 	expect(choosers).toEqual(['opened']);
 });
 
+test('with no file, the panel that says importing waits closes once the page is in the room', async ({
+	page
+}) => {
+	const sockets = await tapSockets(page);
+	sockets.hold();
+	await openSlot(page, `s/${SLOTS.importing}`);
+	await expect(connectionStatus(page)).toHaveAttribute('data-state', 'connecting');
+	const control = importControl(page);
+	const button = control.getByRole('button', { name: 'Import', exact: true });
+
+	await button.click();
+	await expect(control.getByRole('group')).toHaveText('Importing waits for the connection.');
+
+	await sockets.kill();
+	sockets.restore();
+	await expectLive(page);
+	await expect(control.getByRole('group')).toHaveCount(0);
+	await expect(button).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('the import question stays inside a narrow page', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 800 });
 	await joinSlot(page, SLOTS.importing);

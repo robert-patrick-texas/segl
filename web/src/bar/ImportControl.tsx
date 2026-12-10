@@ -71,6 +71,12 @@ export function ImportControl({
 	// Another file, or none: what was said of the last one no longer holds.
 	useEffect(() => setProblem(null), [file]);
 
+	// Once importing is possible, nothing is left to explain. A dropped file
+	// keeps the panel open, with its question.
+	useEffect(() => {
+		if (able) setExplaining(false);
+	}, [able]);
+
 	// The answer takes the focus once the panel is in its place. Focused as it
 	// appears, where a narrow page has no room for it yet, it would make the
 	// browser scroll the page sideways to show it.
@@ -91,8 +97,6 @@ export function ImportControl({
 			await onImport(chosen);
 			// The scene arrives over the socket, as it does for everyone else.
 			onChoose(null);
-			// The panel closes even if a press first opened it to say why importing waited.
-			setExplaining(false);
 		} catch (error) {
 			setProblem(importProblem(error));
 		} finally {
