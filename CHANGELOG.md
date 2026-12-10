@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-10
+
 T19's test gaps, a segl bar with a menu, shorter notices, and a steady status, and fixes to the test and documentation tooling. On slot 9, turning to a page sends no copy of the diagram, and a press in drawio's frame closes the bar's open lists. The Import panel closes by itself, other browsers get the file of an image placed again, and ten components move to their newest releases.
 
 ### Changed
