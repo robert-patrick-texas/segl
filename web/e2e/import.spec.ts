@@ -40,10 +40,11 @@ import {
 	joinSlot,
 	mountOf,
 	openHistory,
+	openSlot,
 	png,
 	sceneDocument,
 	SLOTS,
-	socketSwitch,
+	tapSockets,
 	test,
 	withoutFilePickers,
 	type Rgb,
@@ -220,7 +221,7 @@ test('a drawing is exported, the slot is cleared, and the file brings it back fo
 	await expectPainted(later, image.id, color);
 });
 
-test('an image that only the file holds is stored by the server and painted everywhere', async ({
+test('an image that only the file holds is stored by the server, and both browsers paint it', async ({
 	page,
 	person,
 	request
@@ -303,7 +304,10 @@ test('a scene file dropped on the canvas is offered for import, and the editor d
 	// The bar asks. Nothing was opened in this browser, and nothing was sent.
 	await expect(panel).toContainText('network.excalidraw');
 	await expect(panel).toContainText('Replace the canvas for everyone?');
-	await page.waitForTimeout(500);
+	// An image dropped next goes to the editor, and on to the other browser.
+	// Anything the editor took from the scene file would be in both before it.
+	const image = await dropImage(page, png(60, 40, [0, 0, 0]), 800, 420);
+	await expect.poll(() => elementIds(other)).toContain(image.id);
 	for (const browser of [page, other]) {
 		const held = await elementIds(browser);
 		expect(held).toContain(drawn);
@@ -393,33 +397,34 @@ test("the editor's own way to open a file is gone, and its export is there", asy
 	// Its shortcut opens nothing either.
 	await page.locator('.excalidraw canvas.interactive').click({ position: { x: 600, y: 500 } });
 	await page.keyboard.press('Control+o');
-	await page.waitForTimeout(500);
-	expect(choosers).toEqual([]);
 
-	// The bar's own button does open the file dialog.
+	// The bar's own button does open the file dialog. It is the first one: a
+	// dialog from the shortcut would have come before it.
+	const chooser = page.waitForEvent('filechooser');
 	await importControl(page).getByRole('button', { name: 'Import', exact: true }).click();
-	await expect.poll(() => choosers).toEqual(['opened']);
+	await chooser;
+	expect(choosers).toEqual(['opened']);
 });
 
 test('importing waits while the page is not in the room of its slot', async ({ page, request }) => {
-	// A page that is not connected would not be sent the imported scene.
+	// A page that is not in the room would not be sent the imported scene.
 	const slot = SLOTS.importing;
-	const network = await socketSwitch(page);
-	await joinSlot(page, slot);
+	const sockets = await tapSockets(page);
+	// The page's hello never reaches the server, so no welcome comes back. The
+	// socket is open, and the page is not in the room.
+	sockets.hold();
+	await openSlot(page, `s/${slot}`);
+	await expect(connectionStatus(page)).toHaveAttribute('data-state', 'connecting');
+	await expect.poll(() => sockets.dropped.map((m) => m.type)).toContain('hello');
 	const epoch = await slotEpoch(request, slot);
 	const choosers: string[] = [];
 	page.on('filechooser', () => choosers.push('opened'));
 	const control = importControl(page);
 	const button = control.getByRole('button', { name: 'Import', exact: true });
 
-	await network.kill();
-	await expect(connectionStatus(page)).toHaveAttribute('data-state', 'disconnected');
-
 	// The button says why, and opens no file dialog.
 	await button.click();
 	await expect(control.getByRole('group')).toHaveText('Importing waits for the connection.');
-	await page.waitForTimeout(300);
-	expect(choosers).toEqual([]);
 	// A file dropped meanwhile is named, with the same words and nothing to press.
 	const dropped = { name: 'later.excalidraw', type: '', bytes: Buffer.from(EMPTY.text) };
 	await dropFile(page, dropped, 500, 300);
@@ -427,13 +432,29 @@ test('importing waits while the page is not in the room of its slot', async ({ p
 	await expect(control.getByRole('group')).toContainText('Importing waits for the connection.');
 	await expect(control.getByRole('button', { name: 'Import it' })).toHaveCount(0);
 
-	// Back in the room, the same file can be imported.
-	network.restore();
+	// With the socket down, the file still waits.
+	await sockets.kill();
+	await expect(connectionStatus(page)).toHaveAttribute('data-state', 'disconnected');
+	await expect(control.getByRole('group')).toContainText('later.excalidraw');
+	await expect(control.getByRole('group')).toContainText('Importing waits for the connection.');
+	await expect(control.getByRole('button', { name: 'Import it' })).toHaveCount(0);
+
+	// In the room, the same file can be imported.
+	sockets.restore();
 	await expectLive(page);
 	await confirmImport(control.getByRole('group'));
 	await expect.poll(() => elementIds(page)).toEqual([]);
 	expect(await slotEpoch(request, slot)).toBe(epoch + 1);
-	expect(choosers).toEqual([]);
+
+	// The panel stays open, empty, after this import. Escape closes it. The
+	// button then opens the file dialog, the first one: a dialog from the
+	// press above would have come before it.
+	await page.keyboard.press('Escape');
+	await expect(control.getByRole('group')).toHaveCount(0);
+	const chooser = page.waitForEvent('filechooser');
+	await button.click();
+	await chooser;
+	expect(choosers).toEqual(['opened']);
 });
 
 test('the import question stays inside a narrow page', async ({ page }) => {

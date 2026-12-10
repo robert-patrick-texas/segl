@@ -95,7 +95,7 @@ browser = [
     "images.spec.ts > an image placed in one browser shows in the other and in a later one",
     "durability.spec.ts > an image is there after the server is killed and restarted",
     "images.spec.ts > a deleted image is gone from the other browser, and its file is not fetched again",
-    "images.spec.ts > a loaded slot shows its images although the socket never opens",
+    "images.spec.ts > a loaded slot shows a saved image although the socket never opens",
 ]
 
 [rows.T-008]
@@ -127,7 +127,7 @@ pytest = [
 ]
 browser = [
     "import.spec.ts > a drawing is exported, the slot is cleared, and the file brings it back for everyone",
-    "import.spec.ts > an image that only the file holds is stored by the server and painted everywhere",
+    "import.spec.ts > an image that only the file holds is stored by the server, and both browsers paint it",
     "import.spec.ts > a scene file dropped on the canvas is offered for import, and the editor does not open it",
     "import.spec.ts > a file that is not a scene is refused in words, and nothing changes",
     "import.spec.ts > the editor's own way to open a file is gone, and its export is there",
@@ -165,6 +165,7 @@ pytest = [
     "tests/test_mount.py",
     "tests/test_collab.py::test_two_sockets_sync_through_nginx_at_board_and_at_a_host_root",
     "tests/test_web.py::test_no_url_in_a_page_starts_at_the_host_root",
+    "tests/test_web.py::test_a_slot_that_does_not_exist_still_gets_the_page",
 ]
 browser = [
     "mount.spec.ts",
@@ -377,6 +378,7 @@ browser = [
 
 # pytest files that no row names a test of, each with what it holds.
 [outside.pytest]
+"tests/test_build_docs.py" = "Tooling: the command line of scripts/build_docs.py, which builds the documentation site."
 "tests/test_capacity.py" = "Tooling: scripts/capacity.py, which says how many groups of tests fit on the machine."
 "tests/test_config.py" = "Server: the settings, with every key in docs/DEPLOY.md, the defaults, and the refusals."
 "tests/test_dev_container.py" = "Tooling: the dev container's build reuses what a change does not touch."

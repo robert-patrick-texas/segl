@@ -194,6 +194,9 @@ test('the history lists who drew and when, newest first, and a restore takes two
 	const drawn = await drawRevision(page, request, slot, -250, 120);
 	const stored = await revisions(request, slot);
 	const epoch = await slotEpoch(request, slot);
+	// The address of every request the page sends from here on.
+	const sent: string[] = [];
+	page.on('request', (asked) => sent.push(asked.url()));
 
 	const button = historyControl(page).getByRole('button', { name: 'History' });
 	await expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -218,14 +221,19 @@ test('the history lists who drew and when, newest first, and a restore takes two
 	await expect(newest).toContainText('Replace the canvas for everyone?');
 	await newest.getByRole('button', { name: 'Cancel' }).click();
 	await expect(newest).not.toContainText('Replace the canvas');
-	expect(await slotEpoch(request, slot)).toBe(epoch);
-	expect(await revisions(request, slot)).toEqual(stored);
-	expect(await elementIds(page)).toContain(drawn.id);
 
 	// Escape closes the list, and so does a press on the canvas.
 	await page.keyboard.press('Escape');
 	await expect(historyControl(page).getByRole('group')).toHaveCount(0);
+	// History asks for its list again when it opens. A restore sent by Cancel
+	// comes before that request, so `sent` would hold it by now.
+	const listed = page.waitForRequest((asked) => asked.url().endsWith('/revisions'));
 	await openHistory(page);
+	await listed;
+	expect(sent.filter((url) => url.endsWith('/restore'))).toEqual([]);
+	expect(await slotEpoch(request, slot)).toBe(epoch);
+	expect(await revisions(request, slot)).toEqual(stored);
+	expect(await elementIds(page)).toContain(drawn.id);
 	const canvas = (await page.locator('.excalidraw canvas.interactive').boundingBox())!;
 	await page.mouse.click(canvas.x + canvas.width - 120, canvas.y + canvas.height - 160);
 	await expect(historyControl(page).getByRole('group')).toHaveCount(0);
@@ -240,15 +248,15 @@ test('a version that is no longer kept says so, and the list is read again', asy
 	await joinSlot(page, slot);
 	await drawRevision(page, request, slot, 250, 120);
 	const epoch = await slotEpoch(request, slot);
-	// What the server answers for a revision that newer ones have pushed out
-	// since the list was read. Filling a history takes 50 revisions, so the
-	// answer is put in the server's place.
-	await page.route('**/api/v1/slots/*/restore', (route) =>
-		route.fulfill({
-			status: 404,
-			contentType: 'application/json',
-			body: JSON.stringify({ error: 'revision_not_found', message: 'No such revision.' })
-		})
+	// A revision that newer ones have pushed out since the list was read.
+	// Filling a history takes 50 revisions, so the route changes the first
+	// restore to a number the slot never reached. The server refuses both the
+	// same way. A second restore would reach the server as the page sent it.
+	await page.route(
+		'**/api/v1/slots/*/restore',
+		(route) =>
+			route.continue({ postData: { ...route.request().postDataJSON(), revision: 10 ** 15 } }),
+		{ times: 1 }
 	);
 	const rows = await openHistory(page);
 	const readAgain = page.waitForRequest((asked) => asked.url().endsWith('/revisions'));
@@ -260,7 +268,7 @@ test('a version that is no longer kept says so, and the list is read again', asy
 	);
 	await readAgain;
 	await expect(historyControl(page).getByRole('group')).toHaveAttribute('data-state', 'ready');
-	// Nothing was restored, and the canvas is as it was.
+	// Nothing was restored, and the page is still connected.
 	expect(await slotEpoch(request, slot)).toBe(epoch);
 	await expect(connectionStatus(page)).toHaveAttribute('data-state', /^(live|saved)$/);
 });

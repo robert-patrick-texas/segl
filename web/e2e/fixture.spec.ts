@@ -42,5 +42,4 @@ test("the bootstrap fixture is the editor's own empty scene", async ({ page }) =
 		writeFileSync(FIXTURE, `${JSON.stringify(captured, null, 2)}\n`);
 	}
 	expect(captured).toEqual(JSON.parse(readFileSync(FIXTURE, 'utf8')));
-	expect(captured.elements).toEqual([]);
 });

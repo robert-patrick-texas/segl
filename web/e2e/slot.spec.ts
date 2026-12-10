@@ -175,7 +175,12 @@ test('the root opens slot 1 first, and afterwards the last slot', async ({ page,
 	await expectEditor(page);
 });
 
-for (const path of ['s/0', 's/10', 's/01', 's/abc', 's/']) {
+// One address for each route that sends a wrong address to slot 1. s/10
+// reaches the slot route, which finds no slot in it, and s/ the route for
+// every other address. Vitest holds the other texts that name no slot
+// (web/src/slots.test.ts). pytest holds the server's page for s/0, s/01, and
+// s/abc (tests/test_web.py).
+for (const path of ['s/10', 's/']) {
 	test(`${path} goes to slot 1`, async ({ page, baseURL }) => {
 		await page.goto(path);
 

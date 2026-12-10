@@ -152,15 +152,20 @@ test.describe('a new visitor', () => {
 				}
 			});
 		});
-		// Hold the server's answer until the person has typed a name.
+
+		await openSlot(page, 's/1');
+		await expect(nameButton(page)).toHaveText(ASSIGNED);
+
+		// Nothing was stored, so the next visit asks again. Hold that answer
+		// until the person has typed a name.
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));
 		await page.route('**/api/v1/display-name', async (route) => {
 			await held;
 			await route.continue();
 		});
-
-		await openSlot(page, 's/1');
+		await page.reload();
+		await expectEditor(page);
 		await expect(nameButton(page)).toHaveText('Set your name');
 		await nameButton(page).click();
 		await nameField(page).fill('ada lovelace');
@@ -172,7 +177,8 @@ test.describe('a new visitor', () => {
 		);
 		release();
 		expect((await answered).status()).toBe(200);
-		// The late answer does not replace what the person typed.
+		// The late answer does not replace what the person typed. The page
+		// drops it and does nothing else, so no later event comes to wait for.
 		await page.waitForTimeout(500);
 		await expect(nameButton(page)).toHaveText('Ada Lovelace');
 	});

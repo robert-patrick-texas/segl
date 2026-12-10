@@ -183,7 +183,10 @@ test('a deleted image is gone from the other browser, and its file is not fetche
 	expect(fetched).toHaveLength((await canvasImages(later)).length);
 });
 
-test('a loaded slot shows its images although the socket never opens', async ({ page, person }) => {
+test('a loaded slot shows a saved image although the socket never opens', async ({
+	page,
+	person
+}) => {
 	// The file list comes with the scene over HTTP, and needs no room.
 	const slot = SLOTS.images;
 	const { small, x } = PICTURES[test.info().project.name]!;
