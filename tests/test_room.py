@@ -77,9 +77,11 @@ class Browser:
         message = {"type": "elements", "epoch": epoch, "elements": list(elements)}
         self.send(message if seq is None else {**message, "seq": seq})
 
-    def name_files(self, *files: dict[str, str], stored: bool = True, seq: object = None) -> None:
+    def name_files(
+        self, *files: dict[str, str], stored: bool = True, seq: object = None, epoch: int = 1
+    ) -> None:
         """Say which bytes these file ids mean. ``stored`` is whether they were uploaded."""
-        message: dict[str, Any] = {"type": "files", "epoch": 1, "files": list(files)}
+        message: dict[str, Any] = {"type": "files", "epoch": epoch, "files": list(files)}
         if seq is not None:
             message["seq"] = seq
         self.send(message, tuple(each["hash"] for each in files) if stored else ())
@@ -997,6 +999,91 @@ def test_named_files_reads_only_text_file_ids() -> None:
     assert named_files([FILE, OTHER_FILE], elements) == [FILE]
 
 
+def test_an_image_placed_again_after_a_replacement_brings_its_file_to_the_other_browser(
+    room: Room,
+) -> None:
+    one = Browser(room)
+    one.name_files(FILE)
+    one.draw(image("picture", FILE["id"]))
+    room.snapshot()
+    # The new scene names no file. The slot's list keeps this one.
+    room.replace(2, stored_scene())
+    two = Browser(room)
+    assert two.take()[1]["files"] == []
+    one.take()
+    count = room.count
+
+    # As the page sends them: the element, then the file it names again.
+    one.draw(image("photo", FILE["id"]), epoch=2)
+    one.name_files(FILE, epoch=2)
+
+    assert two.take() == [
+        {"type": "elements", "epoch": 2, "elements": [image("photo", FILE["id"])]},
+        {"type": "files", "epoch": 2, "files": [FILE]},
+    ]
+    assert one.take() == []
+    # The element is the one change. The slot's list has nothing new to write.
+    assert room.count == count + 1
+    assert room.snapshot().files == []
+
+
+def test_a_browser_that_joined_after_a_file_was_named_gets_it_with_its_image(room: Room) -> None:
+    one = Browser(room)
+    # The file first, as when the upload ends before the element is sent.
+    one.name_files(FILE)
+    two = Browser(room)
+    assert two.take()[1]["files"] == []
+
+    one.draw(image("picture", FILE["id"]))
+
+    assert two.take() == [
+        {"type": "elements", "epoch": 1, "elements": [image("picture", FILE["id"])]},
+        {"type": "files", "epoch": 1, "files": [FILE]},
+    ]
+
+
+def test_a_moved_image_goes_without_its_file(room: Room) -> None:
+    one, two = Browser(room), Browser(room)
+    one.name_files(FILE)
+    one.draw(image("picture", FILE["id"]))
+    one.take(), two.take()
+    moved = image("picture", FILE["id"], version=2, x=40)
+
+    one.draw(moved)
+
+    assert two.take() == [{"type": "elements", "epoch": 1, "elements": [moved]}]
+
+
+def test_an_image_that_names_another_file_brings_that_file(room: Room) -> None:
+    one, two = Browser(room), Browser(room)
+    one.name_files(FILE, OTHER_FILE)
+    one.draw(image("picture", FILE["id"]))
+    one.take(), two.take()
+    changed = image("picture", OTHER_FILE["id"], version=2)
+
+    one.draw(changed)
+
+    assert two.take() == [
+        {"type": "elements", "epoch": 1, "elements": [changed]},
+        {"type": "files", "epoch": 1, "files": [OTHER_FILE]},
+    ]
+
+
+def test_a_deleted_image_new_to_the_scene_brings_its_file(room: Room) -> None:
+    one = Browser(room)
+    one.name_files(FILE)
+    two = Browser(room)
+    two.take()
+    gone = image("picture", FILE["id"], isDeleted=True)
+
+    one.draw(gone)
+
+    assert two.take() == [
+        {"type": "elements", "epoch": 1, "elements": [gone]},
+        {"type": "files", "epoch": 1, "files": [FILE]},
+    ]
+
+
 # The size of a slot's scene (max_scene_bytes).
 
 
@@ -1435,6 +1522,19 @@ def test_with_them_go_the_files_they_name_and_every_file_the_slot_took_since(roo
     assert joined(room, mark) == changes("s.1.4", [PICTURE], [FILE, OTHER_FILE])
     # An element that did not change, and the file it names, do not go again.
     assert joined(room, "s.1.3") == changes("s.1.4", [], [OTHER_FILE])
+
+
+def test_after_a_replacement_a_mark_from_before_an_image_gets_its_file(room: Room) -> None:
+    browser = Browser(room)
+    browser.name_files(FILE)
+    browser.draw(PICTURE)
+    room.snapshot()
+    room.replace(2, stored_scene())
+    mark = room.mark()
+
+    browser.draw({**PICTURE, "id": "photo"}, epoch=2)
+
+    assert joined(room, mark) == changes("s.2.4", [{**PICTURE, "id": "photo"}], [FILE], epoch=2)
 
 
 def test_a_quiet_slot_is_sent_no_element_and_no_file(room: Room) -> None:

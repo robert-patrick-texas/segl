@@ -605,8 +605,12 @@ test('a browser without a pass cannot import, and follows an import', async ({
 	const control = importControl(page);
 	await control.getByRole('button', { name: 'Import', exact: true }).click();
 	await expect(control.getByRole('group')).toHaveText('Importing needs an access code.');
-	await page.waitForTimeout(300);
-	expect(choosers).toEqual([]);
+	// A script then opens the file dialog through the control's file field. It is
+	// the first dialog: one from the button would have come before it.
+	const chooser = page.waitForEvent('filechooser');
+	await control.locator('input[type="file"]').evaluate((field: HTMLInputElement) => field.click());
+	await chooser;
+	expect(choosers).toEqual(['opened']);
 	// A scene file dropped on its canvas is named, with the same words and nothing to press.
 	await dropFile(
 		page,

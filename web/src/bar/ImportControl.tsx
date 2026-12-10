@@ -91,6 +91,8 @@ export function ImportControl({
 			await onImport(chosen);
 			// The scene arrives over the socket, as it does for everyone else.
 			onChoose(null);
+			// The panel closes even if a press first opened it to say why importing waited.
+			setExplaining(false);
 		} catch (error) {
 			setProblem(importProblem(error));
 		} finally {

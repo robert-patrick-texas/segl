@@ -550,8 +550,12 @@ export async function canvasPeers(page: Page): Promise<CanvasPeer[]> {
 /** A color as red, green, blue. */
 export type Rgb = readonly [number, number, number];
 
-/** A PNG file of one color: an image whose every pixel a test can know. */
-export function png(width: number, height: number, [red, green, blue]: Rgb): Buffer {
+/**
+ * A PNG file of one color: an image whose every pixel a test can know. A
+ * `note` goes in a text chunk, which no browser paints: the same picture in
+ * other bytes.
+ */
+export function png(width: number, height: number, [red, green, blue]: Rgb, note?: string): Buffer {
 	const chunk = (type: string, data: Buffer): Buffer => {
 		const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
 		const whole = Buffer.alloc(body.length + 8);
@@ -572,6 +576,7 @@ export function png(width: number, height: number, [red, green, blue]: Rgb): Buf
 	return Buffer.concat([
 		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 		chunk('IHDR', header),
+		...(note === undefined ? [] : [chunk('tEXt', Buffer.from(`Comment\0${note}`, 'latin1'))]),
 		chunk('IDAT', deflateSync(rows)),
 		chunk('IEND', Buffer.alloc(0))
 	]);

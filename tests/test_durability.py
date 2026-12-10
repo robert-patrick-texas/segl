@@ -416,6 +416,39 @@ def test_with_a_token_a_viewer_gets_the_files_and_cannot_name_one(
         assert client.get(f"/api/v1/assets/{PNG_HASH}").content == PNG
 
 
+def test_an_image_placed_again_after_an_import_reaches_a_later_connection_with_its_file(
+    client: TestClient,
+) -> None:
+    with client.websocket_connect("/collab?slot=6") as one:
+        hello(one)
+        upload(client)
+        one.send_json({"type": "elements", "epoch": 1, "elements": [image()]})
+        one.send_json({"type": "files", "epoch": 1, "files": [FILE]})
+        # An empty document takes the image away. The slot's file list keeps its file.
+        imported = client.post(
+            "/api/v1/slots/6/import",
+            content=json.dumps({"type": "excalidraw", "elements": []}),
+            headers={"Content-Type": "application/json"},
+        )
+        assert imported.status_code == 200
+        assert received(one)["files"] == []
+        with client.websocket_connect("/collab?slot=6") as two:
+            _, scene = hello(two, "Staff2")
+            assert (scene["epoch"], scene["files"]) == (2, [])
+            assert received(one)["type"] == "presence"
+
+            # As the page sends them: the element, then the file it names again.
+            one.send_json({"type": "elements", "epoch": 2, "elements": [image("photo")]})
+            one.send_json({"type": "files", "epoch": 2, "files": [FILE]})
+            # The cursor comes last, after whatever the room sent for the element and the file.
+            one.send_json({"type": "presence", "cursor": {"x": 1, "y": 2}})
+
+            assert received(two) == {"type": "elements", "epoch": 2, "elements": [image("photo")]}
+            assert received(two) == {"type": "files", "epoch": 2, "files": [FILE]}
+            assert received(two)["type"] == "presence"
+            assert client.get(f"/api/v1/assets/{PNG_HASH}").content == PNG
+
+
 # From running processes, stopped or killed, and started again on the same folder.
 
 

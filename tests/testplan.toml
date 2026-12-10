@@ -90,6 +90,7 @@ pytest = [
     "tests/test_durability.py::test_an_image_placed_in_one_browser_reaches_the_other_and_a_later_one",
     "tests/test_durability.py::test_an_image_is_there_after_the_process_is_killed_and_started",
     "tests/test_assets.py::test_an_upload_is_answered_with_its_hash_and_can_be_fetched",
+    "tests/test_durability.py::test_an_image_placed_again_after_an_import_reaches_a_later_connection_with_its_file",
 ]
 browser = [
     "images.spec.ts > an image placed in one browser shows in the other and in a later one",

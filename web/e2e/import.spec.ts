@@ -20,7 +20,7 @@
  * `tests/test_import.py` holds the route, what it refuses, the edit gate, the
  * limits, and an import across a kill of the server.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext } from '@playwright/test';
 import {
 	canvasImages,
@@ -232,14 +232,17 @@ test('an image that only the file holds is stored by the server, and both browse
 	await joinSlot(page, slot);
 	await joinSlot(other, slot);
 	// A file with an image in it, as the editor writes one.
-	const placed = await dropImage(page, png(160, 100, COLORS[testInfo.project.name]!), 420, 420);
+	const own = COLORS[testInfo.project.name]!;
+	const placed = await dropImage(page, png(160, 100, own), 420, 420);
 	await expectSaved(page);
 	const exported = await exportScene(page, testInfo.outputPath('with-image.excalidraw'));
 	const written = JSON.parse(exported.text) as ExportedDocument;
 	// The same file with another image in that one's place: bytes no browser
 	// holds and the server has never been sent, under a file id of their own.
+	// A note of its own makes the bytes new on each run: the server keeps the
+	// bytes of earlier runs.
 	const color = UNSEEN[testInfo.project.name]!;
-	const bytes = png(160, 100, color);
+	const bytes = png(160, 100, color, randomUUID());
 	const fileId = createHash('sha1').update(bytes).digest('hex');
 	const edited = {
 		...written,
@@ -257,6 +260,10 @@ test('an image that only the file holds is stored by the server, and both browse
 	expect(edited.elements).toHaveLength(1);
 	const hash = createHash('sha256').update(bytes).digest('hex');
 	expect((await request.get(`api/v1/assets/${hash}`)).status()).toBe(404);
+	// An earlier run may have left an image of the file's color in the same
+	// place. Both browsers now paint the placed image over it, so that color
+	// comes back there only from the file.
+	for (const browser of [page, other]) await expectPainted(browser, placed.id, own);
 
 	await confirmImport(
 		await chooseImport(other, { name: 'edited.excalidraw', text: JSON.stringify(edited) })
@@ -446,10 +453,9 @@ test('importing waits while the page is not in the room of its slot', async ({ p
 	await expect.poll(() => elementIds(page)).toEqual([]);
 	expect(await slotEpoch(request, slot)).toBe(epoch + 1);
 
-	// The panel stays open, empty, after this import. Escape closes it. The
-	// button then opens the file dialog, the first one: a dialog from the
-	// press above would have come before it.
-	await page.keyboard.press('Escape');
+	// The panel closes after the import. The button then opens the file
+	// dialog, the first one: a dialog from the press above would have come
+	// before it.
 	await expect(control.getByRole('group')).toHaveCount(0);
 	const chooser = page.waitForEvent('filechooser');
 	await button.click();

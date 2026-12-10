@@ -754,6 +754,12 @@ class Room:
                     "scene_too_large", f"The slot's scene may be at most {limit} bytes."
                 )
                 return
+            # Images new to the scene, and images that name another file now.
+            placed = [
+                each
+                for identifier, each in won.items()
+                if each.get("fileId") != self.elements.get(identifier, {}).get("fileId")
+            ]
             self.elements.update(won)
             self._sizes.update({identifier: len(text) for identifier, text in texts.items()})
             self.size += grown
@@ -762,6 +768,13 @@ class Room:
             # The message, from the texts the sizes were taken from.
             head = encode({"type": "elements", "epoch": self.epoch})
             self._send_text(f'{head[:-1]},"elements":[{",".join(texts.values())}]}}', connection)
+            # A file the slot already has goes with its new image. A browser
+            # gets a file in a whole scene only when an element there names it.
+            # A browser's `files` message reaches the others only with files new
+            # to the slot. So a browser that joined after an import or a
+            # restore, or between a file and its image, may lack it.
+            if placed and (files := named_files(self.files.values(), placed)):
+                self._broadcast({"type": "files", "epoch": self.epoch, "files": files}, connection)
         self._heard(connection, message)
 
     def _files(
