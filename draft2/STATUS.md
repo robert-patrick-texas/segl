@@ -2199,3 +2199,9 @@ This file is the source of truth for what is done and what to do next. Update it
   - Under `deploy/`, `git diff --name-only v0.12.0 HEAD` lists only the two container files: no setting, nginx file, or unit changed. There is no migration and no protocol change. There are no Additional Notes: nothing is held, and no data is lost.
   - `README.md` is unchanged: it names only the first release.
   - Not done: the tag, the signature, and the GitHub Release. They are `uv run scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit. CI's `segl-deb` artifact, which `publish` compares its package with, is kept 7 days.
+- 2026-12-10: `@types/node` 26.6.12 moves into 0.13.0 before its publish. The user's `publish` of `d4a74b8` stopped at its preflight, with nothing tagged. It printed `web @types/node 26.6.11: newer 26.6.12` and `FAIL every component is current or held`. The release came after the cut. Evidence:
+  - `python3 scripts/release.py check` at 08:31 named `@types/node` alone.
+  - `python3 scripts/release.py upgrade` exited 0 in 21 seconds (08:31:48 to 08:32:09 by `date`). It printed `web @types/node 26.6.11: moved to 26.6.12` after the web type check passed. The lock refresh moved nothing else, so no suite ran. Nothing is held.
+  - `python3 scripts/suite.py --changed` passed (08:32:30 to 08:39:28): Vitest `1208 passed`, pytest `2682 passed`, and in the dev container `6 group(s) in 5.2 minutes: 456 passed, 0 failed, 0 flaky, 0 skipped`.
+  - The 0.13.0 section of `CHANGELOG.md`, not yet published, now says eleven components in its summary. Its move bullet names `@types/node` 26.6.12.
+  - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.
