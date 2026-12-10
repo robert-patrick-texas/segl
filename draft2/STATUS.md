@@ -2205,3 +2205,9 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/suite.py --changed` passed (08:32:30 to 08:39:28): Vitest `1208 passed`, pytest `2682 passed`, and in the dev container `6 group(s) in 5.2 minutes: 456 passed, 0 failed, 0 flaky, 0 skipped`.
   - The 0.13.0 section of `CHANGELOG.md`, not yet published, now says eleven components in its summary. Its move bullet names `@types/node` 26.6.12.
   - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.
+- 2026-12-10: the uv image 0.13.14 moves into 0.13.0 before its publish. The user's next `publish`, of `6eaec3a`, stopped at its preflight, with nothing tagged. It printed `image ghcr.io/astral-sh/uv 0.13.13: newer 0.13.14` and `FAIL every component is current or held`. uv released 0.13.14 after the `@types/node` move. Evidence:
+  - `python3 scripts/release.py check` at 11:07 named the uv image alone.
+  - `python3 scripts/release.py upgrade` exited 0 in 7 minutes 15 seconds (11:07:46 to 11:15:01 by `date`). It printed `image ghcr.io/astral-sh/uv 0.13.13: moved to 0.13.14` after the whole suite passed with it. That gave pytest `2693 passed`, Vitest `1208 passed`, `456 passed, 0 failed, 0 flaky, 0 skipped` in the dev container, and `all 234 checks passed` in the install test. Nothing is held, and the run kept its pass.
+  - The 0.13.0 section of `CHANGELOG.md`, not yet published, now says twelve components in its summary. Its move bullet names the uv image 0.13.14.
+  - The notes of 0.13.0 are 25,060 bytes. Each paragraph and list item is one line, as GitHub's notes need.
+  - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.
