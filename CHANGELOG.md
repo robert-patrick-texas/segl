@@ -4,15 +4,16 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-The whiteboards' Web Embed tool takes any web address but segl's own, and everyone on the slot sees the page. Internal pages and outside ones need no request to the Excalidraw project.
+Fixes and upgrades for web pages on the whiteboards, and twelve components at their newest releases. The Web Embed tool takes any web address but segl's own, and everyone on the slot sees the page at once.
 
 ### Changed
 
-- The Web Embed tool on slots 1–8 takes any `http` or `https` address but segl's own (S-024, D2-042). Before, it took the 14 sites on the editor's own list, and told a person to raise an issue on GitHub for any other. A page in the box can use its own storage, cookies, and server, and it scrolls. An address segl shows no page for gets a notice in the box. One typed without `https://` gets `No page shown; address needs https:// or http://.` A pasted or a dropped link does what it did before. A box left without an address is no longer sent to the slot, and is gone after a reload or a slot switch. A site can still refuse to be framed. A browser still blocks an `http` page inside segl on `https` (`docs/DEPLOY.md`, web pages on the whiteboards). T-033 in the test plan holds it.
-- A whiteboard no longer shows an element of the editor's type `iframe`, a box that holds HTML of its own (D2-042). The editor's AI tools make one, and segl has none of them. A scene file with one is still imported, and that one element does not show.
+- The Web Embed tool on slots 1–8 takes any `http` or `https` address but segl's own (S-024, D2-042). Before, it took the 14 sites on the editor's own list, and showed a message for any other. A page in the box can use its own storage, cookies, and server, and it scrolls. An address segl shows no page for gets a notice in the box. One typed without `https://` gets `No page shown; address needs https:// or http://.` A pasted or a dropped link does what it did before. A box left without an address is no longer sent to the slot, and is gone after a reload or a slot switch. A site can still refuse to be framed. A browser still blocks an `http` page inside segl on `https` (`docs/DEPLOY.md`, web pages on the whiteboards). T-033 in the test plan holds it.
+- Python 3.15.3, fastapi 0.168.0, uvicorn 0.57.0, `@playwright/test` 1.66.0, vite 8.4.3, and drawio 32.8.8, moved by `scripts/release.py upgrade` after the whole suite passed with them. So did the uv image 0.13.15 and nfpm v2.49.2 in the container files, with the install test. pytest-xdist 3.9.0 moved after pytest passed with it, ty 1.4.0 after `ty check`, `@types/react` 19.3.4 after the web type check, and Prettier 3.10.3 after `format:check`. `uv lock --upgrade` and `npm update` refreshed both lock files. Below the pins, idna moved to 3.22, es-toolkit to 1.54.0, postcss to 8.5.35, and `@babel/runtime` to 7.29.19. Nothing is held.
 
 ### Fixed
 
+- A whiteboard no longer shows an element of the editor's type `iframe`, a box that holds HTML of its own (D2-042). The editor's AI tools make one, and segl has none of them. A scene file with one is still imported, and that one element does not show.
 - A page added with the Web Embed tool shows for everyone on the slot at once. Before, the others saw an empty box with the address until they reloaded, for YouTube and the editor's other sites too.
 
 ## 0.13.0 — 2026-12-10

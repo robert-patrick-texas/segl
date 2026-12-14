@@ -10,7 +10,7 @@ These versions were verified on the development host, Ubuntu 26.04.1 LTS on amd6
 |---|---|---|---|
 | git | 2.53.0 | Version control. Commits are signed off with `git commit -s` (D2-022). | T00 |
 | GitHub CLI (`gh`) | 2.106.1 | CI status, GitHub Releases, and the newest release of each pinned action (`release.py check`). Log in with the `repo` and `workflow` scopes (`gh auth status`). | T01 |
-| uv | 0.13.13 | Python and every Python command (`uv sync`, `uv run`). It installs the pinned CPython, 3.15.2, so the app never uses the system Python. | T01 |
+| uv | 0.13.15 | Python and every Python command (`uv sync`, `uv run`). It installs the pinned CPython, 3.15.3, so the app never uses the system Python. | T01 |
 | python3 | 3.14.4 (system) | Only `scripts/release.py`, which needs Python 3.11 or newer and the standard library. | T00 |
 | cloc | 2.06 | The line count in release notes (`RELEASING.md`). | T00 |
 | Docker | 29.10.1, rootful | The dev container, `FROM ubuntu:26.04`. T11 ran it under rootful and rootless Docker. Rootless Podman is allowed too (D2-015) and was not tried. | T01 |
@@ -35,7 +35,7 @@ $ docker run --rm --network host --init mcr.microsoft.com/playwright:v<version>-
 $ PW_WS_ENDPOINT=ws://127.0.0.1:3124/ npm --prefix web run e2e
 ```
 
-`<version>` is the `@playwright/test` version in `versions.toml`, 1.65.2 today. The browser server refuses a client of another minor release. A patch apart works: on 2026-11-13 the 1.65.1 tests ran against the 1.65.0 image. `web/playwright.config.ts` reads `PW_WS_ENDPOINT`. The container shares the host's network, so its browser reaches the test servers on `127.0.0.1`. The tests pass the browser no launch arguments, which that server would drop unless started with `--unsafe`.
+`<version>` is the `@playwright/test` version in `versions.toml`, 1.66.0 today. The browser server refuses a client of another minor release. A patch apart works: on 2026-11-13 the 1.65.1 tests ran against the 1.65.0 image. `web/playwright.config.ts` reads `PW_WS_ENDPOINT`. The container shares the host's network, so its browser reaches the test servers on `127.0.0.1`. The tests pass the browser no launch arguments, which that server would drop unless started with `--unsafe`.
 
 CI installs the browser with `npx playwright install --with-deps chromium`, which also installs its system libraries. The dev container's image has both, installed the same way, so the browser tests run in it with no second container.
 

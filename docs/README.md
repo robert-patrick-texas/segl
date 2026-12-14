@@ -6,7 +6,7 @@ Contributor and operator manual, also published at <https://robert-patrick-texas
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How nginx, Python, the browser, and SQLite operate together |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | What the MVP must do, and what is later |
-| [DECISIONS.md](DECISIONS.md) | Locked choices, including Python 3.15.2, the relative mount, and the web toolchain |
+| [DECISIONS.md](DECISIONS.md) | Locked choices, including Python 3.15.3, the relative mount, and the web toolchain |
 | [API.md](API.md) | HTTP and WebSocket contract |
 | [DATA-MODEL.md](DATA-MODEL.md) | SQLite tables and the repository seam |
 | [SECURITY.md](SECURITY.md) | Product controls for the open slots |
