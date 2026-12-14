@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.14.0 — 2026-12-14
+
 Fixes and upgrades for web pages on the whiteboards, and twelve components at their newest releases. The Web Embed tool takes any web address but segl's own, and everyone on the slot sees the page at once.
 
 ### Changed
