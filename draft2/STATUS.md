@@ -2263,3 +2263,13 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py upgrade` exited 0 (13:24:16 to 13:31:07 by `date`). It printed `python fastapi 0.168.0: moved to 0.168.1` after the whole suite passed. That was pytest `2693 passed`, Vitest `1239 passed`, and in the dev container `6 group(s) in 5.0 minutes: 471 passed, 0 failed, 0 flaky, 0 skipped`. The lock refresh moved nothing else. Nothing is held.
   - The 0.14.0 section of `CHANGELOG.md`, not yet published, names fastapi 0.168.1 in its move bullet. The count stays twelve: fastapi was one of them.
   - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.
+- 2026-12-14: 0.14.0 is published. The user ran `publish-segl.sh` and said "published". The run's last line says every check passed, so the entry is from the log, `dist/publish-0.14.0.log`. CI run 49361288348 and Pages run 49361288011 succeeded on `4969bff`, and `check --gate` passed at 13:40 after them. Evidence:
+  - The log holds one run, `== publish 0.14.0 at 2026-12-14T13:56:11-05:00, HEAD 4969bff`. It has 17 `ok` lines and no `FAIL`.
+  - The preflight lines are each `ok`, among them `GitHub checks passed for HEAD: 7 check run(s) passed` and `every component is current or held`. The build's last line was at 0:43, `built segl_0.14.0_amd64.deb (83M)`. Then came `ok   the package builds and installs: dist/segl_0.14.0_amd64.deb is the package CI installed and tested (run 49361288348)`. The file is 86,860,894 bytes.
+  - The signature: `Good "segl-release" signature for segl-release with ED25519 key SHA256:xdTzuCf5YQcG6uJe65s3QYZVQdqf3Np1PbFoS5u+kvo`. `sha256sum -c SHA256SUMS` in `dist/` printed `segl_0.14.0_amd64.deb: OK`, and GitHub gives the same size and SHA-256 for the file.
+  - Before the tag: `v0.13.0 updates to 0.14.0, from the signed files: all 39 checks passed`. Then `published v0.14.0 to robert-patrick-texas/segl`.
+  - The four checks after the release were each `ok`: `tag v0.14.0 on origin is HEAD: 4969bff` and `releases/latest is v0.14.0: published 2026-12-14T19:00:00Z`. The others were `the release has the files from dist/: segl_0.14.0_amd64.deb, SHA256SUMS, SHA256SUMS.sig` and `the notes on GitHub are the notes sent: 17,379 characters`.
+  - Then came `a server on v0.13.0 takes 0.14.0 from GitHub: all 45 checks passed`, at 0:38.
+  - The last line: `done: v0.14.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.14.0^{}'` names `4969bff`.
+  - `git diff --stat v0.13.0 v0.14.0 -- deploy src/segl` lists only the two container files. No setting, nginx file, or unit changed.
+  - `dist/` holds the packages of 0.13.0 and 0.14.0. 0.13.0's goes only at the user's word.
