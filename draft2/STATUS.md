@@ -2,7 +2,7 @@
 
 This file is the source of truth for what is done and what to do next. Update it at the end of every task. Do not mark a task complete unless its acceptance commands were run and passed.
 
-- Updated: 2026-12-10
+- Updated: 2026-12-14
 - Phase: P1, network objects and Diagram mode (`docs/ROADMAP.md`). P0's gate passed (T13)
 - Next task: NONE
 - Completed: T00, T00b, T01, T01b, T02, T03, T04, T05, T06, T07, T08, T09, T10, T10b, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21
@@ -2229,3 +2229,13 @@ This file is the source of truth for what is done and what to do next. Update it
   - The update's `no verified package of 0.12.0 is at hand` line is the one earlier runs printed. A test server installed from GitHub keeps no package to go back to.
   - `git diff --stat v0.12.0 v0.13.0 -- deploy src/segl` lists the two container files, `src/segl/repository.py`, and `src/segl/room.py`. No setting, nginx file, or unit changed.
   - `dist/` holds the packages of 0.12.0 and 0.13.0. 0.12.0's goes only at the user's word.
+- 2026-12-14: The Web Embed tool takes any web address but segl's own (`8351e1b`), at the user's request. They asked whether the editor's limit could be lifted, so that people choose internal and outside pages without asking the upstream project. After a review with measurements they said "yes, build the unlock with all three fixes". No task in `TASKS.md` holds it, and Next task stays NONE. S-024, D2-042, and T-033 are new. Evidence:
+  - The limit, in the pinned editor 0.18.1: `embeddableURLValidator` takes 14 sites, and any other address shows "Raise an issue on GitHub to request the url whitelisted". The public `validateEmbeddable` prop replaces that list.
+  - Measured first in a scratch clone, in a container with no network. With the prop alone, a second browser showed no page until a reload. The same happened on 0.13.0 with a YouTube link. With the prop alone, an internal page got `SecurityError` for its storage and cookies, and a pasted link became an embed.
+  - Built: `web/src/canvas/embed.ts`, `web/src/canvas/WebEmbed.tsx`, `holdNewEmbeds` in `web/src/canvas/editor.ts`, and a rule for dropped links in `web/src/importing.ts`. The editor's package is not touched. A Vitest test holds segl's copy of the 14 sites to the editor's build.
+  - Two faults came out of the checks and were fixed before the commit. A picture in the dark theme showed a page's black text on the dark canvas, so a page is now on white. A Reviewer who built none of it found the other. A box kept its old frame when its address moved between the editor's sites and the rest. A new browser test reproduced that, and then passed with the fix. The same Reviewer read the fixes and found nothing left that must be fixed.
+  - `embed.spec.ts` gave `12 passed` at the three mounts. Each of 11 deliberate breakages, built in a container, failed at least one of its tests.
+  - `python3 scripts/suite.py --changed` passed on the committed tree, and ended at 11:33:26 by `date`: pytest `2660 passed`, and `6 group(s) in 5.3 minutes: 468 passed, 0 failed, 0 flaky, 0 skipped` in the dev container.
+  - CI run 49336312047 succeeded in about 11 minutes: pytest `2693 passed`, Vitest `1236 passed`, browser tests `237 passed` and `231 passed`, `all 234 checks passed` in the install test, and `All 30 rows passed.` Its line for the new row is `T-033  pass  0 pytest, 12 browser`. Pages run 49336312152 succeeded.
+  - Not exercised: Firefox, Safari, and real sites. What a browser blocks whatever segl does is in `docs/DEPLOY.md`, web pages on the whiteboards.
+  - `CHANGELOG.md` has it under `Unreleased`: a summary, 1 Changed, and 1 Fixed. No release was asked for.
