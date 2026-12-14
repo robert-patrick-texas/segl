@@ -2284,3 +2284,12 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/suite.py --changed` passed on `8948a9f`, from 15:58:28 to 16:03:35 by `date`. It gave pytest `2700 passed`, Vitest `323 passed` in the files it chose, `all 234 checks passed` in the install test, and `6 group(s) in 5.0 minutes: 476 passed, 0 failed, 0 flaky, 0 skipped` in the dev container. All of Vitest gave `1308 passed` before that commit.
   - Not exercised: Firefox, Safari, and a ServiceNow site.
   - `CHANGELOG.md` has it under `Unreleased`: a summary, 1 New, and 2 Fixed.
+- 2026-12-14: Version 0.15.0 is cut. The user asked for it: "yes, cut 0.15.0 and push". `cut` steps the minor number for a New bullet. It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at the user's terminal. Evidence:
+  - Before the cut: the tree was clean, four commits ahead of `origin/main` (`9112e22`, `7604692`, `8948a9f`, and `982863d`, the entry above). The suite had passed on it. No component was behind, so nothing moved.
+  - `python3 scripts/release.py cut` printed ``cut 0.15.0. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 44 seconds, from 17:07:06 to 17:09:50:
+    - `known good: the checks of what changed passed here (2026-12-14T16:06:07-05:00). Changed since: 0 files`, so nothing ran again.
+    - `checking the version change to 0.15.0`, 4 files: pytest `2733 passed in 31.80s`, and `e2e/slot.spec.ts` `36 passed` in the dev container.
+  - What it wrote: `version = "0.15.0"` in `versions.toml`, `pyproject.toml`, and `uv.lock`. In `CHANGELOG.md`, the heading `## 0.15.0 — 2026-12-14` stands over what was `Unreleased`, with an empty `Unreleased` above it. The section has the summary, 1 New, and 2 Fixed.
+  - `python3 scripts/release.py notes` prints the notes of 0.15.0, 16,623 bytes. `### Lines of code` has `| **All** | **321** | **58,153** | **14,338** | **12,401** | **40,374** | **5,378** |`.
+  - One setting is new, `embed_sites`, empty as installed. `segl update` adds it to a site's `segl.toml`. No nginx file or unit changed. There is no migration and no change to the WebSocket's messages. There are no Additional Notes: nothing is held, and no data is lost.
+  - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.

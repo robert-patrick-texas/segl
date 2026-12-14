@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.15.0 — 2026-12-14
+
 A list of the sites whose web pages a whiteboard may show, and a fix for posts on X, Reddit, and GitHub Gist. The list is empty as installed, which takes any site, as before.
 
 ### New
