@@ -69,6 +69,31 @@ function worthSending(element: ExcalidrawElement): boolean {
 }
 
 /**
+ * Return a check that holds back a new web embed until it has its address
+ * (D2-042). Another browser's editor decides once whether an embed shows its
+ * page, when the embed first reaches it, and one that came with no address
+ * would stay an empty box there until a reload. `onSlot` names elements the
+ * slot already has: every later edit of those goes out, one that takes the
+ * address away too.
+ */
+export function holdNewEmbeds(): {
+	onSlot(elements: readonly Pick<ExcalidrawElement, 'id'>[]): void;
+	ready(element: Pick<ExcalidrawElement, 'id' | 'type' | 'link' | 'isDeleted'>): boolean;
+} {
+	const shared = new Set<string>();
+	return {
+		onSlot(elements) {
+			for (const { id } of elements) shared.add(id);
+		},
+		ready({ id, type, link, isDeleted }) {
+			if (type !== 'embeddable') return true;
+			if (link) shared.add(id);
+			return isDeleted || shared.has(id);
+		}
+	};
+}
+
+/**
  * Return a check of the editor's selected element ids: it gives the ids when
  * they are not the set it saw last, and null when they are. The editor
  * reports every change, and most leave the selection as it was (T20).
@@ -127,6 +152,8 @@ export function imageFiles(api: ExcalidrawImperativeAPI): Map<string, CanvasFile
 }
 
 export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
+	const embeds = holdNewEmbeds();
+	embeds.onSlot(api.getSceneElementsIncludingDeleted());
 	return {
 		images: () => imageFiles(api),
 		addFiles(files) {
@@ -142,8 +169,11 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 			);
 		},
 		elements: () =>
-			api.getSceneElementsIncludingDeleted().filter(worthSending) as unknown as WireElement[],
+			api
+				.getSceneElementsIncludingDeleted()
+				.filter((each) => worthSending(each) && embeds.ready(each)) as unknown as WireElement[],
 		reconcile(remote) {
+			embeds.onSlot(remote);
 			const elements = reconcileElements(
 				api.getSceneElementsIncludingDeleted(),
 				restored(remote),
@@ -153,6 +183,7 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 			api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
 		},
 		replace(elements) {
+			embeds.onSlot(elements);
 			api.updateScene({ elements: restored(elements), captureUpdate: CaptureUpdateAction.NEVER });
 			// Undo must not reach back into the scene that was replaced.
 			api.history.clear();

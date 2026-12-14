@@ -21,6 +21,7 @@
  * goes to `POST api/v1/slots/{n}/import`, and the server puts its scene in
  * place of the slot's for everyone.
  */
+import { isEditorSite } from './canvas/embed.ts';
 import { IMAGE_TYPES } from './collab/files.ts';
 
 /** What the control says where a viewer would find the way to import. */
@@ -67,16 +68,22 @@ export type DropGoesTo = 'editor' | 'import' | 'nowhere';
 /**
  * Decide a drop on the canvas, before the editor is given it. `file` is the
  * first file of the drop, or null when it carries none, as a dragged link or
- * a shape from the library does.
+ * a shape from the library does. `text` is the drop's plain text: the address
+ * of a dragged link, and empty for a shape.
  *
  * A scene file goes to the import whoever drops it: the Import control then
  * tells a viewer that importing needs an access code. Everything else is the
  * editor's, unless this browser is view-only. The editor's own drop handler
  * does not ask about its view mode, and would place an image, or a link, on
  * a canvas that then shows one person a drawing nobody else has (S-008).
+ *
+ * Dropped text does nothing unless it is a link to a site the editor embeds
+ * by itself. The editor would embed any other web address too, since segl
+ * lets its Web Embed tool take them all (D2-042).
  */
-export function dropGoesTo(file: FileLike | null, viewOnly: boolean): DropGoesTo {
+export function dropGoesTo(file: FileLike | null, viewOnly: boolean, text = ''): DropGoesTo {
 	if (file !== null && goesToImport(file)) return 'import';
+	if (file === null && text !== '' && !isEditorSite(text)) return 'nowhere';
 	return viewOnly ? 'nowhere' : 'editor';
 }
 

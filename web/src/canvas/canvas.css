@@ -30,3 +30,28 @@
 .excalidraw .UserList-Wrapper {
 	display: none;
 }
+
+/*
+ * A page in the box of a web embed (D2-042). A browser paints a page with no
+ * background of its own on white, and here it would show the canvas, which is
+ * dark in the editor's dark theme, under the page's black text.
+ */
+.segl-embed-page {
+	background: #fff;
+}
+
+/* What the box says when it shows no page. */
+.segl-embed-notice {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	padding: 1rem;
+	overflow: hidden;
+	background: #fff;
+	color: #1b1b1f;
+	font-size: 1rem;
+	text-align: center;
+}

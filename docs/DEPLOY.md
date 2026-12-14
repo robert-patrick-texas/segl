@@ -211,6 +211,18 @@ T00 checked these files with nginx 1.28.3 on 2026-11-11. `nginx -t` passed for b
 
 The test suite repeats the check against segl itself on every run (`tests/test_mount.py`, T02). It copies these files into a temporary folder laid out like `/etc/nginx`, and runs nginx there in front of a real segl process. The copies differ from the shipped files only in the upstream port, the listening ports, and a test certificate in place of snakeoil. The tests run `nginx -t` on each site example, then check the `/board` redirect, the health and config routes under `/board/` and at a host root, the path and client address segl sees, and that no response sets a cookie.
 
+## Web pages on the whiteboards
+
+A person can put a web page on slots 1–8 with the editor's Web Embed tool (S-024). segl has no setting for it. Each person's browser loads the page, and a browser blocks some pages whatever segl does. The box is then empty, or holds the browser's own message. The browser's console, under F12, names the cause.
+
+| What the person sees | Why | What helps |
+|---|---|---|
+| No page. The console says `Refused to display`, or names `frame-ancestors`. | The site sends `X-Frame-Options`, or a `Content-Security-Policy` whose `frame-ancestors` leaves segl out. | On a site you run, send `Content-Security-Policy: frame-ancestors 'self' https://dev.example.com` with segl's address, and no `X-Frame-Options`. |
+| No page. The console says `Mixed Content`. | segl is on `https://`, and the page is on `http://`. | Serve the page over `https://`. |
+| A sign-in page, or a page with nobody signed in | The browser keeps the site's login cookie from a frame on another site. | Give segl and the page names under one domain, such as `segl.example.com` and `wiki.example.com`, both on `https://`. |
+| A button that asks first, such as Delete, does nothing | The frame lets no page open the browser's own question box. | Open the page in a tab of its own, with the link at the box's corner. |
+| `No page shown; this is segl’s own address.` | The address has segl's own host name and port. segl refuses it (`SECURITY.md`). | Give the other application, or segl, a host name of its own. |
+
 ## Updates
 
 `segl update` installs a newer release on a server that runs the `.deb`. A person runs it, or a timer runs it once a night. The order of its steps follows Sunstone's updater, and its merge of settings follows texas2step's (D2-035).

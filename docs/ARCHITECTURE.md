@@ -127,6 +127,14 @@ The control waits while the page is not in the slot's room, where it would not s
 
 One of the editor's ways in is still open. The editor can export an image, a PNG or an SVG, with the scene embedded in it, and it opens that scene when such an image is dropped on the canvas, in that browser alone. Telling such an image from any other takes reading the file, and a drop has to be decided before that.
 
+## Web pages on a whiteboard
+
+The editor's Web Embed tool puts a web page in a box on slots 1–8 (S-024, D2-042). The box is an element whose `link` is the page's address. Live sync, saving, and history carry it as they carry any element. Each browser loads the page itself, and nothing of it passes through segl's server.
+
+- `web/src/canvas/embed.ts` holds the rules: which address shows a page, which stays the editor's own, and what the box says when it shows none. `web/src/canvas/WebEmbed.tsx` draws the frame or the notice. The editor calls it for each embed (`renderEmbeddable`).
+- The editor checks an embed once in each browser, when the embed first reaches it. So the canvas adapter holds a new embed back until it has its address (`holdNewEmbeds` in `web/src/canvas/editor.ts`). A box that never gets one stays in the browser that drew it, and is gone after a reload or a slot switch.
+- The check takes every address (`embedRules`). For pasted text it leaves the answer to the editor's own list of sites. The adapter decides a dropped link by the same list, before the editor is given it (`dropGoesTo` in `web/src/importing.ts`). A Vitest test holds segl's copy of the list to the editor's build.
+
 ## Network objects
 
 P1's devices and links are elements of the scene with a record in `customData` (`DATA-MODEL.md`, network objects; D2-038). segl adds no process, table, route, or message for them. Live sync, saving, history, restore, export, and import carry a record as they carry a color.

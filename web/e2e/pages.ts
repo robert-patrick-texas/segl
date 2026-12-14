@@ -104,7 +104,8 @@ export const SLOTS = {
 	names: 8,
 	/**
 	 * The tests on the names slot draw nothing, so the import tests have this
-	 * canvas to themselves. An import replaces the whole scene of a slot.
+	 * canvas to themselves. An import replaces the whole scene of a slot. The
+	 * web embed tests empty it the same way, before and after each test.
 	 */
 	importing: 8,
 	/** Never drawn on. */

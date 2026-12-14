@@ -37,10 +37,12 @@ import { NetworkPanel } from '../network/NetworkPanel.tsx';
 import { selectedObject, type NetworkObject } from '../network/selection.ts';
 import './canvas.css';
 import { makeEditor, watchSelection } from './editor.ts';
+import { embedRules } from './embed.ts';
 import { visibleArea } from './fit.ts';
 import { clearHandle, publishHandle } from './handle.ts';
 import { networkLibrary, renewCopies, setLinkKind, setObjectState } from './network.ts';
 import { initialDataFrom } from './scene.ts';
+import { renderWebEmbed } from './WebEmbed.tsx';
 
 export interface CanvasProps {
 	/** The slot's stored scene document. Read once, when the canvas mounts. */
@@ -80,6 +82,9 @@ type PointerUpdate = { pointer: { x: number; y: number } };
  * editor's export stays, as its menu has it (S-011, D2-031).
  */
 const UI_OPTIONS = { canvasActions: { loadScene: false } };
+
+/** Which web pages the editor embeds, and what a pasted link becomes (D2-042). */
+const EMBED_RULES = embedRules();
 
 /** Whether the panel would show the same thing for both. */
 function sameObject(a: NetworkObject | null, b: NetworkObject | null): boolean {
@@ -194,7 +199,7 @@ export default function Canvas({
 	const dropped = useCallback(
 		(event: DragEvent<HTMLDivElement>) => {
 			const file = event.dataTransfer.files.item(0);
-			const goesTo = dropGoesTo(file, viewOnly);
+			const goesTo = dropGoesTo(file, viewOnly, event.dataTransfer.getData('text/plain'));
 			if (goesTo === 'editor') return;
 			event.preventDefault();
 			event.stopPropagation();
@@ -219,6 +224,9 @@ export default function Canvas({
 				onChange={changed}
 				onPointerUpdate={pointerMoved}
 				onDuplicate={renewCopies}
+				validateEmbeddable={EMBED_RULES.validateEmbeddable}
+				onPaste={EMBED_RULES.onPaste}
+				renderEmbeddable={renderWebEmbed}
 			/>
 			{picked !== null && api !== null && (
 				<NetworkPanel object={picked} onState={setState} onKind={setKind} />

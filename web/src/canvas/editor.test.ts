@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { CanvasPeer } from '../collab/session.ts';
-import { collaborators, UNNAMED, watchSelection } from './editor.ts';
+import { collaborators, holdNewEmbeds, UNNAMED, watchSelection } from './editor.ts';
 
 // The editor's package cannot load here (docs/DEVELOPMENT.md). What is tested
 // calls none of it.
@@ -81,4 +81,32 @@ test('each check keeps its own last set', () => {
 
 	expect(first({ a: true })).toEqual(['a']);
 	expect(second({ a: true })).toEqual(['a']);
+});
+
+describe('a web embed waits for its address', () => {
+	const embed = (link: string | null, isDeleted = false) =>
+		({ id: 'e1', type: 'embeddable', link, isDeleted }) as const;
+
+	test('a new one goes out once it has an address, and from then on without one', () => {
+		const { ready } = holdNewEmbeds();
+
+		expect(ready(embed(null))).toBe(false);
+		expect(ready(embed(''))).toBe(false);
+		expect(ready(embed('https://wiki.example.com/'))).toBe(true);
+		expect(ready(embed(null))).toBe(true);
+	});
+
+	test('one the slot already has goes out without an address', () => {
+		const { onSlot, ready } = holdNewEmbeds();
+
+		onSlot([{ id: 'e1' }]);
+		expect(ready(embed(null))).toBe(true);
+	});
+
+	test('a deleted one, and any other shape, goes out at once', () => {
+		const { ready } = holdNewEmbeds();
+
+		expect(ready(embed(null, true))).toBe(true);
+		expect(ready({ id: 'r1', type: 'rectangle', link: null, isDeleted: false })).toBe(true);
+	});
 });

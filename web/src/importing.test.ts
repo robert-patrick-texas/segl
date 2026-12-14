@@ -33,8 +33,16 @@ describe('a drop on the canvas', () => {
 		expect(dropGoesTo(SCENE, false)).toBe('import');
 		expect(dropGoesTo(IMAGE, false)).toBe('editor');
 		expect(dropGoesTo(LIBRARY, false)).toBe('editor');
-		// A dragged link, or a shape out of the library: no file at all.
+		// A shape out of the library: no file, and no text.
 		expect(dropGoesTo(null, false)).toBe('editor');
+	});
+
+	test('an editor: a dragged link goes to the editor only for a site it embeds by itself', () => {
+		expect(dropGoesTo(null, false, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('editor');
+		expect(dropGoesTo(null, false, 'https://wiki.example.com/')).toBe('nowhere');
+		expect(dropGoesTo(null, false, 'some words')).toBe('nowhere');
+		// An image dragged out of a page brings its address along.
+		expect(dropGoesTo(IMAGE, false, 'https://wiki.example.com/photo.png')).toBe('editor');
 	});
 
 	test("a viewer: nothing reaches the editor, which would place it on the viewer's canvas alone", () => {

@@ -370,6 +370,9 @@ browser = [
     "diagram.spec.ts > a pen freed from an idle holder: that bar says why, the others say Pen free, and every frame is editable",
 ]
 
+[rows.T-033]
+browser = ["embed.spec.ts"]
+
 # Browser tests that prove no row of the test plan, each with its reason.
 [outside.browser]
 "collab.spec.ts > a browser that opens a slot sends none of the drawing it loaded back" = "A page sends back none of the drawing it loaded, which saves traffic. No requirement states it."

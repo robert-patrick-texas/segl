@@ -4,6 +4,16 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+The whiteboards' Web Embed tool takes any web address but segl's own, and everyone on the slot sees the page. Internal pages and outside ones need no request to the Excalidraw project.
+
+### Changed
+
+- The Web Embed tool on slots 1–8 takes any `http` or `https` address but segl's own (S-024, D2-042). Before, it took the 14 sites on the editor's own list, and told a person to raise an issue on GitHub for any other. A page in the box can use its own storage, cookies, and server, and it scrolls. An address segl shows no page for gets a notice in the box. One typed without `https://` gets `No page shown; address needs https:// or http://.` A pasted or a dropped link does what it did before. A box left without an address is no longer sent to the slot, and is gone after a reload or a slot switch. A site can still refuse to be framed. A browser still blocks an `http` page inside segl on `https` (`docs/DEPLOY.md`, web pages on the whiteboards). T-033 in the test plan holds it.
+
+### Fixed
+
+- A page added with the Web Embed tool shows for everyone on the slot at once. Before, the others saw an empty box with the address until they reloaded, for YouTube and the editor's other sites too.
+
 ## 0.13.0 — 2026-12-10
 
 T19's test gaps, a segl bar with a menu, shorter notices, and a steady status, and fixes to the test and documentation tooling. On slot 9, turning to a page sends no copy of the diagram, and a press in drawio's frame closes the bar's open lists. The Import panel closes by itself, other browsers get the file of an image placed again, and thirteen components move to their newest releases.
