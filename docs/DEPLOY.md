@@ -221,6 +221,7 @@ A person can put a web page on slots 1–8 with the editor's Web Embed tool (S-0
 | No page. The console says `Mixed Content`. | segl is on `https://`, and the page is on `http://`. | Serve the page over `https://`. |
 | A sign-in page, or a page with nobody signed in | The browser keeps the site's login cookie from a frame on another site. | Give segl and the page names under one domain, such as `segl.example.com` and `wiki.example.com`, both on `https://`. |
 | A button that asks first, such as Delete, does nothing | The frame lets no page open the browser's own question box. | Open the page in a tab of its own, with the link at the box's corner. |
+| A post on X, Reddit, or GitHub Gist shows, and another page of that site does not | Each site makes a page of one post for a frame, and refuses to frame the rest. | Give the address of the post. |
 | `No page shown; this is segl’s own address.` | The address has segl's own host name and port. segl refuses it (`SECURITY.md`). | Give the other application, or segl, a host name of its own. |
 
 ## Updates

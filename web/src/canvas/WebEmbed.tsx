@@ -17,7 +17,7 @@
  * for each embed on the canvas, and draws its own frame for a null.
  */
 import type { ReactElement } from 'react';
-import { embedShows } from './embed.ts';
+import { embedShows, type Theme } from './embed.ts';
 
 /**
  * What a page may do in segl's frame. `allow-same-origin` lets it use its own
@@ -31,8 +31,11 @@ const SANDBOX =
 	'allow-same-origin allow-scripts allow-forms allow-popups ' +
 	'allow-popups-to-escape-sandbox allow-presentation allow-downloads';
 
-export function renderWebEmbed(element: { link: string | null }): ReactElement | null {
-	const shows = embedShows(element.link, window.location.origin);
+export function renderWebEmbed(
+	element: { link: string | null },
+	{ theme }: { theme: Theme }
+): ReactElement | null {
+	const shows = embedShows(element.link, window.location.origin, theme);
 	if (shows.kind === 'editor') return null;
 	if (shows.kind === 'notice') return <p className="segl-embed-notice">{shows.text}</p>;
 	return (

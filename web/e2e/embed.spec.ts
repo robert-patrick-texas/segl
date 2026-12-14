@@ -35,6 +35,8 @@ import {
 const WIKI = 'https://wiki.example.com/runbook';
 const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 const GIST = 'https://gist.github.com/someone/0123456789abcdef';
+/** A site the editor frames, and gives no origin of its own. */
+const GIF = 'https://giphy.com/embed/abc';
 const EMPTY_SCENE = readFileSync(
 	new URL('../../src/segl/empty_scene.json', import.meta.url),
 	'utf8'
@@ -74,13 +76,21 @@ async function serveSites(page: Page): Promise<void> {
 	await context.route('https://www.youtube.com/**', (route) =>
 		route.fulfill({ contentType: 'text/html', body: '<h1>Player</h1>' })
 	);
-	// The editor shows a gist by running the site's script, which here says whose page it is in.
-	await context.route('https://gist.github.com/**', (route) =>
-		route.fulfill({
-			contentType: 'text/javascript',
-			body: 'document.write(`<h1>${self.origin}</h1>`)'
-		})
-	);
+	// Each of these says whose page it runs in: a page in its own, a script in the page that asks.
+	const says = 'document.write(`<h1>${self.origin}</h1>`)';
+	for (const site of [
+		'platform.twitter.com',
+		'embed.reddit.com',
+		'gist.github.com',
+		'stackblitz.com',
+		'giphy.com'
+	]) {
+		await context.route(`https://${site}/**`, (route) =>
+			new URL(route.request().url()).pathname.endsWith('.js')
+				? route.fulfill({ contentType: 'text/javascript', body: says })
+				: route.fulfill({ contentType: 'text/html', body: `<script>${says}</script>` })
+		);
+	}
 	await context.addCookies([
 		{
 			name: 'session',
@@ -269,20 +279,49 @@ test('a box whose address moves to and from one of the editor’s sites starts a
 	page
 }) => {
 	const edit = page.locator('.excalidraw-hyperlinkContainer--edit');
-	const gist = page.frameLocator('iframe[title="Excalidraw Embedded Content"]');
+	const gif = page.frameLocator('iframe[title="Excalidraw Embedded Content"]');
 	const address = await drawEmbed(page);
 
-	// The editor gives a gist no origin of its own. The next page has one.
-	await enter(address, GIST);
-	await expect(gist.getByRole('heading')).toHaveText('null');
+	// The editor gives this site no origin of its own. The next page has one.
+	await enter(address, GIF);
+	await expect(gif.getByRole('heading')).toHaveText('null');
 	await edit.click();
 	await enter(address, WIKI);
 	await expect(wiki(page).locator('#works')).toHaveText('storage cookie server');
 
-	// And the gist has none again.
+	// And the first has none again.
 	await edit.click();
-	await enter(address, GIST);
-	await expect(gist.getByRole('heading')).toHaveText('null');
+	await enter(address, GIF);
+	await expect(gif.getByRole('heading')).toHaveText('null');
+});
+
+test('a post on X, Reddit, or Gist shows in its site’s own page, and no script of a site runs in segl’s', async ({
+	page
+}) => {
+	const scripts: string[] = [];
+	page.context().on('request', (sent) => {
+		if (/\.js$/.test(new URL(sent.url()).pathname) && sent.frame() !== page.mainFrame()) {
+			scripts.push(sent.url());
+		}
+	});
+	const edit = page.locator('.excalidraw-hyperlinkContainer--edit');
+	const address = await drawEmbed(page);
+
+	// First a video, whose frame the editor draws and lets use an origin.
+	await enter(address, VIDEO);
+	await expect(page.frameLocator('iframe').getByRole('heading')).toHaveText('Player');
+	for (const [link, origin] of [
+		[GIST, 'https://gist.github.com'],
+		['https://x.com/someone/status/20', 'https://platform.twitter.com'],
+		['https://www.reddit.com/r/sub/comments/1abc/a_title/', 'https://embed.reddit.com'],
+		// Not X's, but the editor takes it for a post there.
+		['https://stackblitz.com/?q=x.com/someone/status/20', 'https://stackblitz.com']
+	] as const) {
+		await edit.click();
+		await enter(address, link);
+		await expect(wiki(page).getByRole('heading'), link).toHaveText(origin);
+	}
+	expect(scripts).toEqual([]);
 });
 
 test('a pasted or a dropped link does what it did before, and a copied page stays a page', async ({

@@ -44,8 +44,32 @@ const EDITOR_SITES: ReadonlySet<string> = new Set([
 	'reddit.com'
 ]);
 
+/**
+ * The sites whose posts the editor shows with the site's script, in a page of
+ * its own making. Each site also makes a page of a post for a frame, with the
+ * site's own origin. segl frames that one, and never leaves such a link to
+ * the editor.
+ */
+const SCRIPT_SITES: ReadonlySet<string> = new Set([
+	'x.com',
+	'twitter.com',
+	'reddit.com',
+	'gist.github.com'
+]);
+
+/**
+ * What a link to another of the editor's sites may not hold, or the editor
+ * could take it for a post on X. It looks for one anywhere in the link. It
+ * first decodes character references such as `&#46;` and drops characters
+ * that do not print, so a link with either is not read as it is written.
+ */
+const MAY_RUN_A_SCRIPT = /(?:twitter|x)\.com\/|&#|;|[^\x21-\x7e]/i;
+
 export const NOT_WEB = 'No page shown; address needs https:// or http://.';
 export const OWN_ADDRESS = 'No page shown; this is segl’s own address.';
+
+/** The canvas's theme, which a site's page of a post takes too. */
+export type Theme = 'light' | 'dark';
 
 /** What the box of a web embed shows. */
 export type EmbedShows =
@@ -64,11 +88,50 @@ function parse(link: string): URL | null {
 	}
 }
 
+/** The host name as the editor compares it. */
+function bareHost(url: URL): string {
+	return url.hostname.replace(/^www\./, '');
+}
+
 /** Whether a link is to one of the sites the editor embeds by itself. */
 export function isEditorSite(link: string): boolean {
-	const host = parse(link)?.hostname.replace(/^www\./, '');
-	if (host === undefined) return false;
+	const url = parse(link);
+	if (url === null) return false;
+	const host = bareHost(url);
 	return EDITOR_SITES.has(host) || EDITOR_SITES.has(host.replace(/^[^.]+/, '*'));
+}
+
+/** Whether the editor may draw the frame of a link: one of its sites, and never with a script. */
+function editorDraws(link: string, url: URL): boolean {
+	return (
+		isEditorSite(url.href) &&
+		!SCRIPT_SITES.has(bareHost(url)) &&
+		!MAY_RUN_A_SCRIPT.test(link.trim())
+	);
+}
+
+/** The page a site makes of one post for a frame, or null for any other page of it. */
+function postPage(url: URL, theme: Theme): string | null {
+	const part = (path: RegExp) => path.exec(url.pathname)?.[1];
+	switch (bareHost(url)) {
+		case 'x.com':
+		case 'twitter.com': {
+			const id = part(/^\/[^/]+\/status\/(\d+)/);
+			if (id === undefined) return null;
+			return `https://platform.twitter.com/embed/Tweet.html?dnt=true&id=${id}&theme=${theme}`;
+		}
+		case 'reddit.com': {
+			const post = part(/^(\/r\/\w+\/comments\/\w+(?:\/[\w%-]+)?)/);
+			if (post === undefined) return null;
+			return `https://embed.reddit.com${post}/?embed=true&theme=${theme}`;
+		}
+		case 'gist.github.com': {
+			const gist = part(/^(\/[\w-]+\/[\w-]+)/);
+			return gist === undefined ? null : `https://gist.github.com${gist}.pibb`;
+		}
+		default:
+			return null;
+	}
 }
 
 /**
@@ -80,11 +143,13 @@ export function isEditorSite(link: string): boolean {
  * one web address that is refused. Only the address is checked here: a page
  * may still send its own frame on to segl's origin (docs/SECURITY.md).
  */
-export function embedShows(link: string | null, origin: string): EmbedShows {
-	const url = parse(link ?? '');
+export function embedShows(link: string | null, origin: string, theme: Theme): EmbedShows {
+	const given = link ?? '';
+	const url = parse(given);
 	if (url === null || !/^https?:$/.test(url.protocol)) return { kind: 'notice', text: NOT_WEB };
 	if (url.origin === origin) return { kind: 'notice', text: OWN_ADDRESS };
-	return isEditorSite(url.href) ? { kind: 'editor' } : { kind: 'page', url: url.href };
+	if (editorDraws(given, url)) return { kind: 'editor' };
+	return { kind: 'page', url: postPage(url, theme) ?? url.href };
 }
 
 /**

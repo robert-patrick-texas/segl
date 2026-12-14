@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Fixes for web pages on the whiteboards. A post on X, Reddit, or GitHub Gist shows in the site's own page.
+
+### Fixed
+
+- A post on X, Reddit, or GitHub Gist in a Web Embed box shows in the page its site makes for a frame (D2-042, amended). Before, the editor drew a page of its own with the site's script in it. The box keeps its link, and takes the canvas's light or dark theme on X and Reddit. T-033 in the test plan holds it.
+
 ## 0.14.0 — 2026-12-14
 
 Fixes and upgrades for web pages on the whiteboards, and twelve components at their newest releases. The Web Embed tool takes any web address but segl's own, and everyone on the slot sees the page at once.

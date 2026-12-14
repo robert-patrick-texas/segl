@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, expect, test } from 'vitest';
 import { embedRules, embedShows, isEditorSite, NOT_WEB, OWN_ADDRESS } from './embed.ts';
 
@@ -28,7 +29,7 @@ describe('what the box of a web embed shows', () => {
 		['https://youtube.com.example.com/watch'],
 		['https://docs.figma.com/']
 	])('%s shows its page', (link) => {
-		expect(embedShows(link, SEGL)).toEqual({ kind: 'page', url: link });
+		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'page', url: link });
 	});
 
 	test.each([
@@ -36,7 +37,37 @@ describe('what the box of a web embed shows', () => {
 		['https://youtu.be/dQw4w9WgXcQ'],
 		['https://any.simplepdf.eu/form']
 	])('%s stays the editor’s own', (link) => {
-		expect(embedShows(link, SEGL)).toEqual({ kind: 'editor' });
+		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'editor' });
+	});
+
+	// The editor would run the site's script for each of these.
+	test.each([
+		['https://x.com/a/status/20', 'https://platform.twitter.com/embed/Tweet.html?dnt=true&id=20'],
+		[
+			'https://www.twitter.com/a/status/20?s=46',
+			'https://platform.twitter.com/embed/Tweet.html?dnt=true&id=20'
+		],
+		[
+			'https://www.reddit.com/r/networking/comments/1abc/a_title/?utm=1',
+			'https://embed.reddit.com/r/networking/comments/1abc/a_title/?embed=true'
+		]
+	])('%s shows the page its site makes of the post, in the canvas’s theme', (link, page) => {
+		expect(embedShows(link, SEGL, 'dark')).toEqual({ kind: 'page', url: `${page}&theme=dark` });
+	});
+
+	test('a gist shows the page its site makes of it', () => {
+		expect(embedShows('https://gist.github.com/someone/01ab#file-a-py', SEGL, 'light')).toEqual({
+			kind: 'page',
+			url: 'https://gist.github.com/someone/01ab.pibb'
+		});
+	});
+
+	test.each([
+		['https://x.com/someone'],
+		['https://www.reddit.com/r/networking/'],
+		['https://gist.github.com/someone']
+	])('%s is no post, and shows its page', (link) => {
+		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'page', url: link });
 	});
 
 	test.each([
@@ -50,7 +81,7 @@ describe('what the box of a web embed shows', () => {
 		['file:///etc/hosts'],
 		['ftp://files.example.com/']
 	])('%s shows no page, and says what an address needs', (link) => {
-		expect(embedShows(link, SEGL)).toEqual({ kind: 'notice', text: NOT_WEB });
+		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'notice', text: NOT_WEB });
 	});
 
 	test.each([
@@ -58,19 +89,21 @@ describe('what the box of a web embed shows', () => {
 		['https://dev.example.com/board/s/2'],
 		['https://DEV.example.com:443/wiki']
 	])('%s is on segl’s own origin, and shows no page', (link) => {
-		expect(embedShows(link, SEGL)).toEqual({ kind: 'notice', text: OWN_ADDRESS });
+		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'notice', text: OWN_ADDRESS });
 	});
 });
 
-test('the list of sites is the one in the pinned editor', () => {
+/** The text of each script of the pinned editor's build. */
+function editorScripts(): string[] {
 	const build = new URL('../../node_modules/@excalidraw/excalidraw/dist/dev/', import.meta.url);
-	const lists = readdirSync(build)
+	return readdirSync(build)
 		.filter((name) => name.endsWith('.js'))
-		.flatMap((name) => [
-			...readFileSync(new URL(name, build), 'utf8').matchAll(
-				/var ALLOWED_DOMAINS = .*?new Set\((\[[^\]]*\])\)/gs
-			)
-		])
+		.map((name) => readFileSync(new URL(name, build), 'utf8'));
+}
+
+test('the list of sites is the one in the pinned editor', () => {
+	const lists = editorScripts()
+		.flatMap((text) => [...text.matchAll(/var ALLOWED_DOMAINS = .*?new Set\((\[[^\]]*\])\)/gs)])
 		.map((found) => JSON.parse(found[1]!) as string[]);
 
 	expect(lists).toHaveLength(1);
@@ -81,6 +114,76 @@ test('the list of sites is the one in the pinned editor', () => {
 function takenByEditor(site: string): boolean {
 	return isEditorSite(`https://${site.replace('*', 'any')}/page`);
 }
+
+/**
+ * What the pinned editor's own code makes of a link when it draws the box:
+ * `document` is a page of its own making that runs the site's script.
+ */
+function editorMakes(): (link: string) => string {
+	const text = editorScripts().find((each) => each.includes('var getEmbedLink = '))!;
+	const part = (file: string) => {
+		const from = text.indexOf(`\n// ${file}\n`);
+		expect(from, file).toBeGreaterThan(-1);
+		return text.slice(from, text.indexOf('\n// ', from + 5)).replace(/^import .*$/gm, '');
+	};
+	const { sanitizeUrl } = createRequire(import.meta.url)('@braintree/sanitize-url');
+	const quotes = /var escapeDoubleQuotes = .*?\n\};/s.exec(text)![0];
+	const make = new Function(
+		'sanitizeUrl',
+		'register',
+		'location',
+		`${quotes}${part('data/url.ts')}${part('element/embeddable.ts')}
+		return (link) => getEmbedLink(toValidURL(link)).type;`
+	);
+	return make(sanitizeUrl, () => undefined, { origin: SEGL }) as (link: string) => string;
+}
+
+describe('the editor draws no page of its own with a site’s script', () => {
+	const makes = editorMakes();
+
+	// Each of these does make the editor run one, so segl must draw it.
+	test.each([
+		['https://x.com/a/status/20'],
+		['https://twitter.com/a/status/20'],
+		['https://www.reddit.com/r/networking/comments/1abc/a_title/'],
+		['https://gist.github.com/someone/01ab'],
+		// Another site's link, with one to X in it.
+		['https://stackblitz.com/?q=x.com/a/status/20'],
+		['https://giphy.com/netflix.com/a/status/20'],
+		['https://www.youtube.com/@someone?x.com/a/status/20'],
+		['https://any.simplepdf.eu/x.com/a/status/20'],
+		// And written so that only the editor reads it as one.
+		['https://stackblitz.com/?q=x&#46;com/a/status/20'],
+		['https://stackblitz.com/?q=x.com&#47;a/status/20'],
+		['https://stackblitz.com/?q=x&tab;.com/a/status/20'],
+		['https://stackblitz.com/?q=x\u200b.com/a/status/20'],
+		['https://stackblitz.com/?q=x\n.com/a/status/20'],
+		['https://www.youtube.com/watch?v=abc&#32;x.com/a/status/20'],
+		['https://vimeo.com/1 2?x.com/a/status/20']
+	])('%j', (link) => {
+		expect(makes(link)).toBe('document');
+		expect(embedShows(link, SEGL, 'light').kind).toBe('page');
+	});
+
+	test.each([
+		['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s&pp=ygUD%3D%3D', 'video'],
+		['https://youtu.be/dQw4w9WgXcQ?si=abc', 'video'],
+		['https://vimeo.com/76979871', 'video'],
+		['https://www.figma.com/design/abc/A-name?node-id=0-1&t=abc-1', 'generic'],
+		['https://stackblitz.com/edit/vite?file=main.ts', 'generic'],
+		['https://giphy.com/embed/abc', 'generic']
+	])('%s stays the editor’s own', (link, type) => {
+		expect(makes(link)).toBe(type);
+		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'editor' });
+	});
+
+	test('the editor makes such a page for three sites, and no more', () => {
+		const text = editorScripts().find((each) => each.includes('var getEmbedLink = '))!;
+		const from = text.indexOf('var getEmbedLink = ');
+		const code = text.slice(from, text.indexOf('\nvar ', from + 1));
+		expect(code.match(/type: "document"/g)).toHaveLength(3);
+	});
+});
 
 describe('the check the editor asks', () => {
 	test('takes every address', () => {
