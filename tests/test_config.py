@@ -505,6 +505,8 @@ def test_embed_sites_are_names_a_browser_takes_in_frame_src() -> None:
         ["[::1]"],
         ["wiki.example.com:"],
         ["wiki.example.com:https"],
+        # A browser reads this as 8443, and the box would name another entry.
+        ["wiki.example.com:08443"],
         [".gov"],
         ["wiki..example.com"],
         # Not a host, and not what a site means by a network.

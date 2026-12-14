@@ -22,7 +22,7 @@
  * pages here.
  */
 import { expect, type Page } from '@playwright/test';
-import { drawio, openDiagram } from './diagram.ts';
+import { openDiagram, shapes } from './diagram.ts';
 import { joinSlot, sceneDocument, SLOTS, test as base } from './pages.ts';
 import { RestartableServer } from './server.ts';
 import { drawEmbed, enter, paste } from './web-embed.ts';
@@ -127,5 +127,5 @@ test('the browser keeps a permitted page’s frame on the list, and slot 9 still
 
 	// drawio is a frame too, on segl's own origin.
 	await openDiagram(page);
-	await expect(drawio(page).locator('.geSidebarContainer')).toBeVisible();
+	await expect(shapes(page).first()).toBeVisible();
 });

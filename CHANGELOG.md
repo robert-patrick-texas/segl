@@ -13,6 +13,7 @@ A list of the sites whose web pages a whiteboard may show, and a fix for posts o
 ### Fixed
 
 - A post on X, Reddit, or GitHub Gist in a Web Embed box shows in the page its site makes for a frame (D2-042, amended). Before, the editor drew a page of its own with the site's script in it. The box keeps its link, and takes the canvas's light or dark theme on X and Reddit. T-033 in the test plan holds it.
+- A link to `val.town` without `www.` in a Web Embed box asks for val.town's own page. Before, the editor put another host's name in the address.
 
 ## 0.14.0 — 2026-12-14
 

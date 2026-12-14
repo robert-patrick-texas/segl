@@ -216,7 +216,7 @@ def parse_internal_networks(value: object) -> tuple[str, ...]:
 # No more than a browser takes for a host in a Content-Security-Policy: it
 # drops an entry it cannot read, and shows no page for it.
 _EMBED_SITE = re.compile(
-    r"(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(?:\*|[0-9]{1,5}))?",
+    r"(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(?:\*|[1-9][0-9]{0,4}))?",
 )
 
 

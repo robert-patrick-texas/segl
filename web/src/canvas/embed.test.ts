@@ -72,6 +72,16 @@ describe('what the box of a web embed shows', () => {
 		);
 	});
 
+	test.each([['https://val.town/v/someone.thing'], ['https://www.val.town/embed/someone.thing']])(
+		'%s shows the page val.town makes of it',
+		(link) => {
+			expect(embedShows(link, SEGL, 'light', [])).toEqual({
+				kind: 'page',
+				url: 'https://www.val.town/embed/someone.thing'
+			});
+		}
+	);
+
 	test.each([
 		['https://x.com/someone'],
 		['https://www.reddit.com/r/networking/'],
@@ -179,7 +189,10 @@ describe('the editor draws no page of its own with a site’s script', () => {
 	test.each([
 		['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s&pp=ygUD%3D%3D', 'video'],
 		['https://youtu.be/dQw4w9WgXcQ?si=abc', 'video'],
+		['https://www.youtube.com/watch?v=dQw4w9WgXcQ&amp;t=30s', 'video'],
 		['https://vimeo.com/76979871', 'video'],
+		['https://www.figma.com/design/abc/Überblick', 'generic'],
+		['https://www.figma.com/design/abc/Network map', 'generic'],
 		['https://www.figma.com/design/abc/A-name?node-id=0-1&t=abc-1', 'generic'],
 		['https://stackblitz.com/edit/vite?file=main.ts', 'generic'],
 		['https://giphy.com/embed/abc', 'generic']
@@ -246,7 +259,6 @@ describe('the site’s list', () => {
 		['https://figma.com/design/abc/A-name', 'www.figma.com'],
 		['https://stackblitz.com/edit/vite', 'stackblitz.com'],
 		['https://giphy.com/embed/abc', 'giphy.com'],
-		['https://www.val.town/v/someone.thing', 'www.val.town'],
 		['https://any.simplepdf.eu/form', 'any.simplepdf.eu']
 	])('%s needs %s', (link, host) => {
 		expect(new URL(makes(link).link!).hostname).toBe(host);
@@ -260,7 +272,8 @@ describe('the site’s list', () => {
 	test.each([
 		['https://x.com/a/status/20', 'platform.twitter.com'],
 		['https://www.reddit.com/r/networking/comments/1abc/a_title/', 'embed.reddit.com'],
-		['https://gist.github.com/someone/01ab', 'gist.github.com']
+		['https://gist.github.com/someone/01ab', 'gist.github.com'],
+		['https://val.town/v/someone.thing', 'www.val.town']
 	])('%s needs %s, whose page of the post it shows', (link, host) => {
 		expect(embedShows(link, SEGL, 'light', [host]).kind).toBe('page');
 		expect(embedShows(link, SEGL, 'light', ['x.com', 'www.reddit.com'])).toEqual({
@@ -269,7 +282,7 @@ describe('the site’s list', () => {
 		});
 	});
 
-	test('a pasted or a dropped link outside it stays a link', () => {
+	test('a pasted or a dropped link outside it becomes no embed', () => {
 		const video = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 
 		expect(becomesEmbed(video, SEGL, [])).toBe(true);

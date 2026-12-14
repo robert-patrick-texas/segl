@@ -264,7 +264,7 @@ sed -i "s|^access_codes = .*|access_codes = [\"$CODE\"]|; s|^access_secret = .*|
 check "the file kept its mode" equals "$(mode $TOML)" "640 root:segl"
 check "segl restarts with codes" restart
 check "and answers" healthy
-check "editing now needs a code" equals "$(https "$SITE/board/api/v1/config")" '{"editRequired":true}'
+check "editing now needs a code" equals "$(https "$SITE/board/api/v1/config")" '{"editRequired":true,"embedSites":[]}'
 check "without a pass the WebSocket check may not edit" \
     bash -c "/opt/segl/venv/bin/python3 /deploy/debian/socket_check.py wss://dev.example.com/board 2 package-test-2 $CA 2>&1 | grep -q 'may not edit'"
 answer=$(https -X POST -H 'Content-Type: application/json' -H "Origin: $SITE" \

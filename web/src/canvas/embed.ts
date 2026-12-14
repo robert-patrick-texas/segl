@@ -45,25 +45,29 @@ const EDITOR_SITES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The sites whose posts the editor shows with the site's script, in a page of
- * its own making. Each site also makes a page of a post for a frame, with the
- * site's own origin. segl frames that one, and never leaves such a link to
- * the editor.
+ * The editor's sites that segl draws itself. The editor shows a post on the
+ * first four with the site's script, in a page of its own making. Each site
+ * also makes a page of a post for a frame, with the site's own origin, and
+ * segl frames that one. For val.town the pinned editor gets the address
+ * wrong: `https://val.town/v/a.b` becomes a page of `embedal.town`.
  */
-const SCRIPT_SITES: ReadonlySet<string> = new Set([
+const DRAWN_BY_SEGL: ReadonlySet<string> = new Set([
 	'x.com',
 	'twitter.com',
 	'reddit.com',
-	'gist.github.com'
+	'gist.github.com',
+	'val.town'
 ]);
 
 /**
  * What a link to another of the editor's sites may not hold, or the editor
  * could take it for a post on X. It looks for one anywhere in the link. It
- * first decodes character references such as `&#46;` and drops characters
- * that do not print, so a link with either is not read as it is written.
+ * first decodes character references such as `&#46;`, and drops `&tab;`,
+ * `&newline;`, and characters that do not print. So a link with any of these
+ * is not read as it is written.
  */
-const MAY_RUN_A_SCRIPT = /(?:twitter|x)\.com\/|&#|;|[^\x21-\x7e]/i;
+const MAY_RUN_A_SCRIPT =
+	/(?:twitter|x)\.com\/|&#|&(?:newline|tab);|[\u0000-\u001f\u007f-\u009f\u2000-\u200d\ufeff]/i;
 
 export const NOT_WEB = 'No page shown; address needs https:// or http://.';
 export const OWN_ADDRESS = 'No page shown; this is segl’s own address.';
@@ -135,12 +139,12 @@ export function isEditorSite(link: string): boolean {
 function editorDraws(link: string, url: URL): boolean {
 	return (
 		isEditorSite(url.href) &&
-		!SCRIPT_SITES.has(bareHost(url)) &&
+		!DRAWN_BY_SEGL.has(bareHost(url)) &&
 		!MAY_RUN_A_SCRIPT.test(link.trim())
 	);
 }
 
-/** The page a site makes of one post for a frame, or null for any other page of it. */
+/** The page a site makes of one post, or of one val, for a frame. Null for any other page of it. */
 function postPage(url: URL, theme: Theme): string | null {
 	const part = (path: RegExp) => path.exec(url.pathname)?.[1];
 	switch (bareHost(url)) {
@@ -158,6 +162,10 @@ function postPage(url: URL, theme: Theme): string | null {
 		case 'gist.github.com': {
 			const gist = part(/^(\/[\w-]+\/[\w-]+)/);
 			return gist === undefined ? null : `https://gist.github.com${gist}.pibb`;
+		}
+		case 'val.town': {
+			const val = part(/^\/(?:v|embed)\/([\w$]+\.[\w$]+)/);
+			return val === undefined ? null : `https://www.val.town/embed/${val}`;
 		}
 		default:
 			return null;
