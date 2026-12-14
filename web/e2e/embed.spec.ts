@@ -22,7 +22,15 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { expectSaved, joinSlot, sceneDocument, SLOTS, test, type SceneElement } from './pages.ts';
+import {
+	dropFile,
+	expectSaved,
+	joinSlot,
+	sceneDocument,
+	SLOTS,
+	test,
+	type SceneElement
+} from './pages.ts';
 
 const WIKI = 'https://wiki.example.com/runbook';
 const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
@@ -84,13 +92,45 @@ async function serveSites(page: Page): Promise<void> {
 	]);
 }
 
-/** Put an empty scene in place of the slot's. */
-async function clear(request: APIRequestContext): Promise<void> {
+/** Put a scene in place of the slot's: an empty one, or one with these elements. */
+async function clear(request: APIRequestContext, elements?: object[]): Promise<void> {
 	const reply = await request.post(`api/v1/slots/${SLOTS.importing}/import`, {
 		headers: { 'Content-Type': 'application/json' },
-		data: EMPTY_SCENE
+		data: elements === undefined ? EMPTY_SCENE : sceneOf(elements)
 	});
 	expect(reply.status(), await reply.text()).toBe(200);
+}
+
+/** A scene file with these elements. */
+function sceneOf(elements: object[]): string {
+	return JSON.stringify({ type: 'excalidraw', version: 2, source: 'test', elements, appState: {} });
+}
+
+/** An element as a file or another client may hold one, 200 by 100. */
+function element(type: string, id: string, more: object = {}): object {
+	const place = { x: 400, y: 200, width: 200, height: 100, angle: 0 };
+	const look = { strokeColor: '#1e1e1e', backgroundColor: 'transparent', opacity: 100 };
+	const stamps = { version: 5, versionNonce: 5, isDeleted: false, seed: 1, groupIds: [] };
+	return { id, type, ...place, ...look, ...stamps, link: null, ...more };
+}
+
+/** An image that nothing but the HTML of a box below asks for. */
+const ASKED = 'https://wiki.example.com/in-the-html.png';
+
+/** The editor's box of HTML, as its AI tools make one. */
+const htmlBox = (id: string) =>
+	element('iframe', id, {
+		customData: { generationData: { status: 'done', html: `<img src="${ASKED}">` } }
+	});
+
+/** A picture that holds a drawing, as the editor exports one with the scene in it. */
+function pictureOf(elements: object[]): Buffer {
+	const scene = Buffer.from(sceneOf(elements)).toString('base64');
+	const held = `payload-type:application/vnd.excalidraw+json --><!-- payload-version:1 -->`;
+	return Buffer.from(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><!-- ${held}` +
+			`<!-- payload-start -->${scene}<!-- payload-end --></svg>`
+	);
 }
 
 /** Draw a box with the Web Embed tool. The editor then asks for the address. */
@@ -267,4 +307,35 @@ test('a pasted or a dropped link does what it did before, and a copied page stay
 	await paste(page, JSON.stringify({ type: 'excalidraw/clipboard', elements: embed, files: {} }));
 	await expect(page.locator('iframe[title="Web page"]')).toHaveCount(2);
 	await expect(page.locator('.segl-embed-notice')).toHaveCount(0);
+});
+
+test('a whiteboard shows no box of HTML, however one comes', async ({ page, request }) => {
+	const asked: string[] = [];
+	page.context().on('request', (sent) => asked.push(sent.url()));
+	const shape = (id: string) => element('rectangle', id);
+	const shown = async () => (await sceneDocument(page)).elements.map(({ type, id }) => [type, id]);
+
+	// With the slot: an import while the page is open, and then a load.
+	await clear(request, [htmlBox('h1'), shape('r1')]);
+	await expect.poll(shown).toEqual([['rectangle', 'r1']]);
+	await page.reload();
+	await expect.poll(shown).toEqual([['rectangle', 'r1']]);
+
+	// By this person: a paste, and a picture that holds a drawing.
+	await paste(
+		page,
+		JSON.stringify({ type: 'excalidraw/clipboard', elements: [htmlBox('h3'), shape('r3')] })
+	);
+	await expect.poll(shown).toHaveLength(2);
+	expect((await shown()).map(([type]) => type)).not.toContain('iframe');
+	const bytes = pictureOf([htmlBox('h4'), shape('r4')]);
+	await dropFile(page, { name: 'drawing.svg', type: 'image/svg+xml', bytes }, 600, 400);
+	await expect.poll(shown).toEqual([['rectangle', 'r4']]);
+	await expect(frames(page)).toHaveCount(0);
+
+	// None ran its HTML. A page drawn now asks for its own address, after any image.
+	await enter(await drawEmbed(page), WIKI);
+	await expect(wiki(page).getByRole('heading')).toHaveText('Runbook');
+	expect(asked).toContain(WIKI);
+	expect(asked).not.toContain(ASKED);
 });

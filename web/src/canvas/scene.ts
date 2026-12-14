@@ -21,16 +21,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Pick the parts of a stored document the editor restores: its elements, the
- * app state it saved, and its files. The editor checks and repairs each
- * element itself. Anything else, such as a document that is not an object,
+ * Whether an element is the editor's box of HTML, its type `iframe`. The
+ * editor's AI tools make one, and segl has none of them. Its HTML is whatever
+ * a file or another browser put there, so segl shows none on a whiteboard, by
+ * any way in (D2-042): the scene it loads, what the server sends, and what
+ * the editor itself opens (`Canvas.tsx`).
+ */
+export function isHtmlBox(element: unknown): boolean {
+	return isRecord(element) && element['type'] === 'iframe';
+}
+
+/**
+ * Pick the parts of a stored document the editor restores: its elements, less
+ * any box of HTML, the app state it saved, and its files. The editor checks
+ * and repairs each element itself. Anything else, such as a document that is not an object,
  * gives an empty canvas, not an error.
  */
 export function initialDataFrom(document: unknown): ExcalidrawInitialDataState {
 	if (!isRecord(document)) return { elements: [] };
 	const { elements, appState, files } = document;
 	return {
-		elements: Array.isArray(elements) ? elements : [],
+		elements: Array.isArray(elements) ? elements.filter((each) => !isHtmlBox(each)) : [],
 		...(isRecord(appState) ? { appState } : {}),
 		...(isRecord(files) ? { files: files as ExcalidrawInitialDataState['files'] } : {})
 	};

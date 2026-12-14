@@ -35,6 +35,14 @@ test('a drawn scene keeps its elements, app state, and files', () => {
 	});
 });
 
+test('a box of HTML is left out of the canvas, and a web page stays', () => {
+	const shape = { id: 'a', type: 'rectangle' };
+	const page = { id: 'b', type: 'embeddable', link: 'https://wiki.example.com/' };
+	const html = { id: 'c', type: 'iframe', customData: { generationData: { status: 'done' } } };
+
+	expect(initialDataFrom({ elements: [shape, html, page] })).toEqual({ elements: [shape, page] });
+});
+
 test('the placeholder from before the fixture is an empty canvas', () => {
 	expect(initialDataFrom({ elements: [] })).toEqual({ elements: [] });
 });

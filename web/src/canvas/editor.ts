@@ -44,6 +44,7 @@ import type { CanvasFile } from '../collab/files.ts';
 import type { Participant } from '../collab/protocol.ts';
 import type { CanvasPeer, SceneEditor } from '../collab/session.ts';
 import { fitArea } from './fit.ts';
+import { isHtmlBox } from './scene.ts';
 
 type Remote = Parameters<typeof reconcileElements>[1];
 
@@ -52,11 +53,32 @@ export const UNNAMED = 'Unnamed';
 
 /**
  * Elements as they came off the socket, made into elements the editor can
- * hold: it checks each one and fills in what an older editor left out.
+ * hold: it checks each one and fills in what an older editor left out. A box
+ * of HTML is taken as a deleted embed, so every canvas on the slot shows the
+ * same: none.
  */
 function restored(elements: readonly WireElement[]): Remote {
+	const taken = elements.map((each) =>
+		isHtmlBox(each) ? { ...each, type: 'embeddable', isDeleted: true } : each
+	);
 	// The package marks elements from elsewhere with a type of their own.
-	return restoreElements(elements as unknown as ExcalidrawElement[], null) as unknown as Remote;
+	return restoreElements(taken as unknown as ExcalidrawElement[], null) as unknown as Remote;
+}
+
+/**
+ * Take every box of HTML off the canvas, and say whether there was one. The
+ * editor puts one there itself from a paste, or from a picture that holds a
+ * drawing. Call this from the editor's `onChange`: the box is then gone in
+ * the same step, before the browser has loaded its HTML.
+ */
+export function removeHtmlBoxes(
+	api: ExcalidrawImperativeAPI,
+	elements: readonly OrderedExcalidrawElement[]
+): boolean {
+	const kept = elements.filter((each) => !isHtmlBox(each));
+	if (kept.length === elements.length) return false;
+	api.updateScene({ elements: kept, captureUpdate: CaptureUpdateAction.NEVER });
+	return true;
 }
 
 /**

@@ -9,6 +9,7 @@ The whiteboards' Web Embed tool takes any web address but segl's own, and everyo
 ### Changed
 
 - The Web Embed tool on slots 1–8 takes any `http` or `https` address but segl's own (S-024, D2-042). Before, it took the 14 sites on the editor's own list, and told a person to raise an issue on GitHub for any other. A page in the box can use its own storage, cookies, and server, and it scrolls. An address segl shows no page for gets a notice in the box. One typed without `https://` gets `No page shown; address needs https:// or http://.` A pasted or a dropped link does what it did before. A box left without an address is no longer sent to the slot, and is gone after a reload or a slot switch. A site can still refuse to be framed. A browser still blocks an `http` page inside segl on `https` (`docs/DEPLOY.md`, web pages on the whiteboards). T-033 in the test plan holds it.
+- A whiteboard no longer shows an element of the editor's type `iframe`, a box that holds HTML of its own (D2-042). The editor's AI tools make one, and segl has none of them. A scene file with one is still imported, and that one element does not show.
 
 ### Fixed
 

@@ -36,7 +36,7 @@ import type { LinkKind, State } from '../network/kinds.ts';
 import { NetworkPanel } from '../network/NetworkPanel.tsx';
 import { selectedObject, type NetworkObject } from '../network/selection.ts';
 import './canvas.css';
-import { makeEditor, watchSelection } from './editor.ts';
+import { makeEditor, removeHtmlBoxes, watchSelection } from './editor.ts';
 import { embedRules } from './embed.ts';
 import { visibleArea } from './fit.ts';
 import { clearHandle, publishHandle } from './handle.ts';
@@ -131,6 +131,8 @@ export default function Canvas({
 					setApi(mounted);
 				}
 			}
+			// Nothing else sees the box: taking it off is a change of its own, and comes here again.
+			if (api !== null && removeHtmlBoxes(api, elements)) return;
 			const next = selectedObject(elements, new Set(Object.keys(appState.selectedElementIds)));
 			setPicked((before) => (sameObject(before, next) ? before : next));
 			const selected = selectionChanged(appState.selectedElementIds);
@@ -153,7 +155,7 @@ export default function Canvas({
 			);
 			onChange?.();
 		},
-		[onChange, onSelection, onView, selectionChanged]
+		[api, onChange, onSelection, onView, selectionChanged]
 	);
 
 	const setState = useCallback(

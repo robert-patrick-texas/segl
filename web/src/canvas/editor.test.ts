@@ -14,11 +14,22 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { CanvasPeer } from '../collab/session.ts';
-import { collaborators, holdNewEmbeds, UNNAMED, watchSelection } from './editor.ts';
+import {
+	collaborators,
+	holdNewEmbeds,
+	makeEditor,
+	removeHtmlBoxes,
+	UNNAMED,
+	watchSelection
+} from './editor.ts';
 
 // The editor's package cannot load here (docs/DEVELOPMENT.md). What is tested
-// calls none of it.
-vi.mock('@excalidraw/excalidraw', () => ({}));
+// calls none of it, but for the scene handed over: these pass it on as it is.
+vi.mock('@excalidraw/excalidraw', () => ({
+	CaptureUpdateAction: { NEVER: 'NEVER' },
+	restoreElements: (elements: unknown) => elements,
+	reconcileElements: (local: unknown[], remote: unknown[]) => [...local, ...remote]
+}));
 
 const ALPHA: CanvasPeer = {
 	connectionId: 'c1',
@@ -108,5 +119,53 @@ describe('a web embed waits for its address', () => {
 
 		expect(ready(embed(null, true))).toBe(true);
 		expect(ready({ id: 'r1', type: 'rectangle', link: null, isDeleted: false })).toBe(true);
+	});
+});
+
+describe('a box of HTML', () => {
+	const shape = { id: 'a', type: 'rectangle', version: 1, versionNonce: 1 };
+	const own = { id: 'b', type: 'embeddable', version: 1, versionNonce: 1 };
+	const html = { id: 'c', type: 'iframe', version: 1, versionNonce: 1 };
+	const gone = { ...html, type: 'embeddable', isDeleted: true };
+
+	function canvas(elements: object[]) {
+		const updateScene = vi.fn();
+		const api = {
+			getSceneElementsIncludingDeleted: () => elements,
+			getAppState: () => ({}),
+			history: { clear: vi.fn() },
+			updateScene
+		};
+		return { api: api as unknown as Parameters<typeof makeEditor>[0], updateScene };
+	}
+
+	test('from the server is taken as a deleted embed', () => {
+		const { api, updateScene } = canvas([own]);
+		const editor = makeEditor(api);
+
+		editor.reconcile([html, shape]);
+		expect(updateScene).toHaveBeenLastCalledWith({
+			elements: [own, gone, shape],
+			captureUpdate: 'NEVER'
+		});
+		editor.replace([html, shape]);
+		expect(updateScene).toHaveBeenLastCalledWith({
+			elements: [gone, shape],
+			captureUpdate: 'NEVER'
+		});
+	});
+
+	test('that the editor put on the canvas is taken off, and nothing else is touched', () => {
+		const { api, updateScene } = canvas([]);
+		const remove = (elements: object[]) =>
+			removeHtmlBoxes(api, elements as Parameters<typeof removeHtmlBoxes>[1]);
+
+		expect(remove([shape, own])).toBe(false);
+		expect(updateScene).not.toHaveBeenCalled();
+		expect(remove([shape, html])).toBe(true);
+		expect(updateScene).toHaveBeenCalledExactlyOnceWith({
+			elements: [shape],
+			captureUpdate: 'NEVER'
+		});
 	});
 });
