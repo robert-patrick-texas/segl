@@ -30,11 +30,13 @@ from segl.assets import AssetStore
 from segl.config import (
     DEFAULT_BIND,
     DEFAULTS,
+    MAX_EMBED_SITES_LENGTH,
     ConfigError,
     Settings,
     load_settings,
     parse_access_codes,
     parse_bind,
+    parse_embed_sites,
     parse_internal_networks,
     parse_trusted_proxies,
 )
@@ -47,6 +49,7 @@ PRODUCTION = Settings(
     port=8888,
     trusted_proxies=("127.0.0.1", "::1"),
     internal_networks=(),
+    embed_sites=(),
     access_codes=(),
     access_secret="",
     access_pass_hours=12.0,
@@ -141,6 +144,7 @@ def test_every_key_comes_from_the_file(tmp_path: Path) -> None:
         bind = "[::1]:9001"
         trusted_proxies = ["10.0.0.5", "192.168.0.0/24", "2001:DB8::1"]
         internal_networks = ["10.0.0.0/8", "2001:DB8::/32", "192.0.2.7"]
+        embed_sites = ["*.gov", "Wiki.example.com:8443"]
         access_codes = ["Maple River 42", "night-shift-1836"]
         access_secret = "0123456789abcdef0123456789abcdef"
         access_pass_hours = 0.5
@@ -162,6 +166,7 @@ def test_every_key_comes_from_the_file(tmp_path: Path) -> None:
         port=9001,
         trusted_proxies=("10.0.0.5", "192.168.0.0/24", "2001:db8::1"),
         internal_networks=("10.0.0.0/8", "2001:db8::/32", "192.0.2.7/32"),
+        embed_sites=("*.gov", "wiki.example.com:8443"),
         access_codes=("maple.river.42", "night.shift.1836"),
         access_secret="0123456789abcdef0123456789abcdef",
         access_pass_hours=0.5,
@@ -236,6 +241,9 @@ def test_an_unusable_proxy_list_is_refused(value: object) -> None:
         'internal_networks = "10.0.0.0/8"',
         'internal_networks = ["inside"]',
         "internal_networks = [10]",
+        'embed_sites = "*.gov"',
+        'embed_sites = ["*"]',
+        "embed_sites = [7]",
         'database = ""',
         "assets_dir = 3",
         "display_names = []",
@@ -449,6 +457,82 @@ def test_internal_networks_are_networks_of_either_family() -> None:
 def test_an_entry_that_is_not_a_network_is_refused(value: object) -> None:
     with pytest.raises(ConfigError, match="internal_networks"):
         parse_internal_networks(value)
+
+
+def test_embed_sites_are_names_a_browser_takes_in_frame_src() -> None:
+    assert parse_embed_sites([]) == ()
+    assert parse_embed_sites(
+        [
+            "*.gov",
+            " *.Example.COM ",
+            "wiki.example.com:8443",
+            "*.example.net:*",
+            "wiki",
+            "10.0.0.5",
+            "10.0.0.5:8443",
+            "xn--bcher-kva.example",
+        ]
+    ) == (
+        "*.gov",
+        "*.example.com",
+        "wiki.example.com:8443",
+        "*.example.net:*",
+        "wiki",
+        "10.0.0.5",
+        "10.0.0.5:8443",
+        "xn--bcher-kva.example",
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "*.gov",
+        # Every site is the empty list.
+        ["*"],
+        ["*:443"],
+        [""],
+        [7],
+        [["*.gov"]],
+        # An address is not a name, and a browser's list takes no path here.
+        ["https://wiki.example.com"],
+        ["wiki.example.com/runbooks"],
+        # A browser takes `*` at the front alone, and drops the rest of these.
+        ["wiki.*.com"],
+        ["wiki*.example.com"],
+        ["my_host.example.com"],
+        ["b\u00fccher.example"],
+        ["[::1]"],
+        ["wiki.example.com:"],
+        ["wiki.example.com:https"],
+        [".gov"],
+        ["wiki..example.com"],
+        # Not a host, and not what a site means by a network.
+        ["10.0.0.0/8"],
+        ["10.0.0"],
+        ["10.0.0.256"],
+        ["*.0.0.5"],
+        # Each entry goes into a header.
+        ["*.gov; script-src *"],
+        ["*.gov *.mil"],
+        ["*.gov\nX: 1"],
+        ["'self'"],
+        ["*.gov", "nope!"],
+    ],
+)
+def test_an_entry_no_browser_takes_is_refused(value: object) -> None:
+    with pytest.raises(ConfigError, match="embed_sites"):
+        parse_embed_sites(value)
+
+
+def test_a_list_too_long_for_a_header_is_refused() -> None:
+    """nginx answered 502 for every page at about 3,800 characters (2026-12-14)."""
+    most = ["a" * 49] * 60
+    assert len(" ".join(most)) == MAX_EMBED_SITES_LENGTH - 1
+
+    assert len(parse_embed_sites(most)) == 60
+    with pytest.raises(ConfigError, match="embed_sites is 3001 characters long, and 3000"):
+        parse_embed_sites([*most, "a"])
 
 
 def test_the_command_refuses_codes_without_a_secret(

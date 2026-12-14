@@ -80,6 +80,8 @@ export type EmbedShows =
 	/** No page, and why. */
 	| { kind: 'notice'; text: string };
 
+const notPermitted = (url: URL) => `No page shown; ${url.host} is not a permitted site.`;
+
 function parse(link: string): URL | null {
 	try {
 		return new URL(link);
@@ -87,6 +89,34 @@ function parse(link: string): URL | null {
 		return null;
 	}
 }
+
+/**
+ * Whether the site's list takes an address (`embed_sites`, D2-043). It reads
+ * an entry as a browser does in `frame-src`, where the server sends the same
+ * list: `*.gov` is every name under gov, and an entry without a port is the
+ * usual one. An empty list takes every address.
+ */
+export function isPermitted(url: URL, sites: readonly string[]): boolean {
+	const usual = url.protocol === 'https:' ? '443' : '80';
+	return (
+		sites.length === 0 ||
+		sites.some((site) => {
+			const [name = '', port] = site.split(':');
+			const host = name.startsWith('*.')
+				? url.hostname.endsWith(name.slice(1))
+				: url.hostname === name;
+			return host && (port === '*' || (port ?? usual) === (url.port || usual));
+		})
+	);
+}
+
+/** The host whose player the editor frames, for a link to one of these sites. */
+const PLAYERS: ReadonlyMap<string, string> = new Map([
+	['youtube.com', 'www.youtube.com'],
+	['youtu.be', 'www.youtube.com'],
+	['vimeo.com', 'player.vimeo.com'],
+	['figma.com', 'www.figma.com']
+]);
 
 /** The host name as the editor compares it. */
 function bareHost(url: URL): string {
@@ -142,14 +172,35 @@ function postPage(url: URL, theme: Theme): string | null {
  * in such a frame could reach segl's page and leave the frame, so it is the
  * one web address that is refused. Only the address is checked here: a page
  * may still send its own frame on to segl's origin (docs/SECURITY.md).
+ *
+ * `sites` is the site's list. It is asked about the page in the frame, as the
+ * browser asks it: a link to youtu.be is a page of www.youtube.com.
  */
-export function embedShows(link: string | null, origin: string, theme: Theme): EmbedShows {
+export function embedShows(
+	link: string | null,
+	origin: string,
+	theme: Theme,
+	sites: readonly string[]
+): EmbedShows {
 	const given = link ?? '';
 	const url = parse(given);
 	if (url === null || !/^https?:$/.test(url.protocol)) return { kind: 'notice', text: NOT_WEB };
 	if (url.origin === origin) return { kind: 'notice', text: OWN_ADDRESS };
-	if (editorDraws(given, url)) return { kind: 'editor' };
-	return { kind: 'page', url: postPage(url, theme) ?? url.href };
+	const byEditor = editorDraws(given, url);
+	const player = byEditor ? PLAYERS.get(bareHost(url)) : undefined;
+	const page = player ? `https://${player}/` : (postPage(url, theme) ?? url.href);
+	if (!isPermitted(new URL(page), sites)) {
+		return { kind: 'notice', text: notPermitted(new URL(page)) };
+	}
+	return byEditor ? { kind: 'editor' } : { kind: 'page', url: page };
+}
+
+/**
+ * Whether a pasted or a dropped link becomes an embed: one to a site the
+ * editor embeds by itself, where the site's list takes its page.
+ */
+export function becomesEmbed(link: string, origin: string, sites: readonly string[]): boolean {
+	return isEditorSite(link) && embedShows(link, origin, 'light', sites).kind !== 'notice';
 }
 
 /**
@@ -157,22 +208,25 @@ export function embedShows(link: string | null, origin: string, theme: Theme): E
  *
  * The check takes every address, so the tool never shows the editor's message
  * about GitHub. The editor also asks it about pasted text, and would turn
- * every pasted web address into an embed. For that one question the check
- * says nothing, which leaves the answer to the editor's own list, as before:
- * a link to YouTube becomes a player, and any other stays text.
+ * every pasted web address into an embed. That one question has the answer a
+ * dropped link has (`becomesEmbed`): a link to YouTube becomes a player, and
+ * any other stays text.
  *
  * The editor awaits `onPaste` and asks in its next step, the first microtask
  * queued after `onPaste` returns. The second step queued here runs right
  * after that one. So nothing else is checked in between: no embed from
  * another browser, and no copy of an embed, which is drawn later.
  */
-export function embedRules(): {
-	validateEmbeddable: () => true | undefined;
+export function embedRules(
+	origin: string,
+	sites: readonly string[]
+): {
+	validateEmbeddable: (link: string) => boolean;
 	onPaste: () => true;
 } {
 	let pasting = false;
 	return {
-		validateEmbeddable: () => (pasting ? undefined : true),
+		validateEmbeddable: (link) => !pasting || becomesEmbed(link, origin, sites),
 		onPaste() {
 			pasting = true;
 			queueMicrotask(() =>

@@ -175,7 +175,8 @@ describe('an import that failed', () => {
 const CONFIG: AppConfig = {
 	rootUrl: new URL('https://dev.example.com/board/'),
 	basePath: '/board/',
-	editRequired: false
+	editRequired: false,
+	embedSites: []
 };
 const PASS = '1800000000.q0h3JYzXb1cR5tUv7wA9-_Bd';
 const EXPORTED = '{\n  "type": "excalidraw",\n  "elements": []\n}';

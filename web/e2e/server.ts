@@ -17,8 +17,9 @@
  * T-007), or give settings of its own. The other browser tests share the
  * servers Playwright starts, which cannot be restarted under them, so
  * `durability.spec.ts` runs this one, on a port and in a folder of its own,
- * `expiry.spec.ts` runs it with passes that last seconds, and
- * `lasting.spec.ts` with a short history, and stops it to clear a slot.
+ * `expiry.spec.ts` runs it with passes that last seconds,
+ * `lasting.spec.ts` with a short history, and stops it to clear a slot, and
+ * `permitted.spec.ts` with a list of the sites a whiteboard may show.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

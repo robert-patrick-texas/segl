@@ -79,11 +79,17 @@ export type DropGoesTo = 'editor' | 'import' | 'nowhere';
  *
  * Dropped text does nothing unless it is a link to a site the editor embeds
  * by itself. The editor would embed any other web address too, since segl
- * lets its Web Embed tool take them all (D2-042).
+ * lets its Web Embed tool take them all (D2-042). `embeds` says which do, and
+ * the canvas's also asks the site's list (D2-043).
  */
-export function dropGoesTo(file: FileLike | null, viewOnly: boolean, text = ''): DropGoesTo {
+export function dropGoesTo(
+	file: FileLike | null,
+	viewOnly: boolean,
+	text = '',
+	embeds: (link: string) => boolean = isEditorSite
+): DropGoesTo {
 	if (file !== null && goesToImport(file)) return 'import';
-	if (file === null && text !== '' && !isEditorSite(text)) return 'nowhere';
+	if (file === null && text !== '' && !embeds(text)) return 'nowhere';
 	return viewOnly ? 'nowhere' : 'editor';
 }
 

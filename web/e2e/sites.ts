@@ -25,7 +25,7 @@ export const PORTS = {
 	direct: PORT,
 	board: PORT + 1,
 	root: PORT + 2,
-	/** The server a spec starts for itself: `durability.spec.ts` and `expiry.spec.ts`. */
+	/** The server a spec starts for itself: those of the `restart` project. */
 	restart: PORT + 3,
 	/** segl with `ACCESS_CODE`, and its own nginx at `/board/` and at a host root. */
 	access: PORT + 4,

@@ -612,7 +612,10 @@ def test_the_walk_through_nginx_at_board_and_at_a_host_root(
                 assert next_message(viewer) == {"type": "slot", "slot": 1, "title": "Core"}
 
             # The config says that a code is needed, and not what one is.
-            assert mount.get(site, f"{prefix}/api/v1/config").json() == {"editRequired": True}
+            assert mount.get(site, f"{prefix}/api/v1/config").json() == {
+                "editRequired": True,
+                "embedSites": [],
+            }
 
             # The title back, by the pass, so the walk changes it again at the next site.
             mount.patch(site, f"{prefix}/api/v1/slots/1", {"title": "Workspace 1"}, mine)

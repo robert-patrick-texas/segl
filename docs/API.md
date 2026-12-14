@@ -14,7 +14,7 @@ A mutation, or a WebSocket upgrade, whose `Origin` header is present and does no
 |---|---|---|
 | GET | `/api/v1/health` | `{ "status": "ok" }` |
 | GET | `/api/v1/version` | `{ "version" }`, the release that is serving, as `segl --version` prints it. `segl update` waits for the new version here after it starts segl. |
-| GET | `/api/v1/config` | `{ "editRequired" }`, true when `access_codes` has a code. Same fact as the injected script. No pass, and no code is ever in the response. |
+| GET | `/api/v1/config` | `{ "editRequired", "embedSites" }`. The first is true when `access_codes` has a code. The second is `embed_sites`, empty for any site. Same facts as the injected script. No pass, and no code is ever in the response. |
 | POST | `/api/v1/access` | Body `{ "code" }`, a JSON object of at most 4096 bytes. Issues a pass for an access code and returns `{ "pass", "expiresAt" }`. No pass is needed to call it. A wrong code is `403` with `wrong_code`. After five wrong codes in a row from one client address, every code from it gets `429` with `rate_limited` for fifteen minutes. |
 | GET | `/api/v1/slots` | `{ "slots": [ ... ] }` with nine entries in number order: number, title, epoch, savedAt. |
 | GET | `/api/v1/slots/{n}` | One slot's metadata, the same object as its entry in the list. |
@@ -295,7 +295,7 @@ Served when `web_dir` holds a build (`DEPLOY.md`). Without one, these paths are 
 | GET | `/assets/...`, `/fonts/...`, `/favicon.svg` | The files of the build, with `ETag` and `Last-Modified`. A file the build lacks is `404` with `not_found`. |
 | GET | `/drawio/...` | drawio's web files, which Diagram mode loads in a frame (D2-039), with `ETag`, `Last-Modified`, and `Cache-Control: no-cache`: their names carry no hash, so a browser asks again each time and gets `304` while a file is unchanged. |
 
-A page is `text/html` with `Cache-Control: no-cache`. It carries `window.SEGL_CONFIG = { "root", "editRequired" }` (`ARCHITECTURE.md`, mount and navigation) and never an access code, the secret, or a pass. No URL in it starts with `/`. A deeper path, such as `/s/1/x`, is not a page.
+A page is `text/html` with `Cache-Control: no-cache`. With `embed_sites` set, it also has `Content-Security-Policy: frame-src 'self'` and the list. It carries `window.SEGL_CONFIG = { "root", "editRequired", "embedSites" }` (`ARCHITECTURE.md`, mount and navigation) and never an access code, the secret, or a pass. No URL in it starts with `/`. A deeper path, such as `/s/1/x`, is not a page.
 
 ## Reserved paths
 

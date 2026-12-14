@@ -95,7 +95,7 @@ def test_the_root_page_keeps_its_urls_and_gets_its_config() -> None:
     page = render_page(INDEX, root="./", edit_required=False)
 
     assert URLS.findall(page) == URLS.findall(INDEX)
-    assert injected(page) == {"root": "./", "editRequired": False}
+    assert injected(page) == {"root": "./", "editRequired": False, "embedSites": []}
     assert page.replace(page_config("./", False) + "\n", "") == INDEX
 
 
@@ -108,7 +108,7 @@ def test_a_slot_page_names_its_files_one_level_up() -> None:
         "../assets/react-dom-DhMY2cgr.js",
         "../assets/index-DJbIRlYD.css",
     ]
-    assert injected(page) == {"root": "../", "editRequired": True}
+    assert injected(page) == {"root": "../", "editRequired": True, "embedSites": []}
 
 
 def test_the_config_is_set_inside_head_before_the_page_body() -> None:
@@ -141,8 +141,27 @@ def test_a_page_knows_the_way_to_segls_root(client: TestClient, path: str, root:
 
     assert reply.status_code == 200
     assert reply.headers["content-type"] == "text/html; charset=utf-8"
-    assert injected(reply.text) == {"root": root, "editRequired": False}
+    assert injected(reply.text) == {"root": root, "editRequired": False, "embedSites": []}
     assert all(url.startswith(root) for url in URLS.findall(reply.text))
+
+
+@pytest.mark.parametrize("path", ["/", "/s", "/s/1", "/s/9", "/access"])
+def test_with_embed_sites_every_page_holds_its_frames_to_them(
+    repository: Repository, web_dir: Path, path: str
+) -> None:
+    """`'self'` is slot 9's drawio, and the app may move from any page to any other."""
+    settings = make_settings(web_dir=web_dir, embed_sites=("*.gov", "wiki.example.com:8443"))
+    reply = TestClient(create_app(settings, repository)).get(path)
+
+    assert injected(reply.text)["embedSites"] == ["*.gov", "wiki.example.com:8443"]
+    assert reply.headers["content-security-policy"] == (
+        "frame-src 'self' *.gov wiki.example.com:8443"
+    )
+    assert reply.headers["cache-control"] == "no-cache"
+
+
+def test_without_embed_sites_a_page_limits_no_frame(client: TestClient) -> None:
+    assert "content-security-policy" not in client.get("/s/1").headers
 
 
 @pytest.mark.parametrize("path", ["/", "/s/1", "/access"])
@@ -309,7 +328,7 @@ def test_the_process_serves_the_page_and_its_files(tmp_path: Path) -> None:
 
         assert (page.status, injected(page.body.decode())) == (
             200,
-            {"root": "../", "editRequired": False},
+            {"root": "../", "editRequired": False, "embedSites": []},
         )
         assert (script.status, script.body.decode()) == (200, SCRIPT)
         assert page.headers["Set-Cookie"] is None

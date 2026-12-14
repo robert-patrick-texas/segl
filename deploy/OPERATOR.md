@@ -128,6 +128,18 @@ Everyone else gets `403`. A firewall, or the `allow` and `deny` lines in `segl-b
 
 With nginx on another host, list that host in `trusted_proxies`. Otherwise every visitor looks like the proxy.
 
+### Which web pages a whiteboard may show
+
+As installed, `embed_sites = []`: the Web Embed tool shows a page of any site but segl's own.
+
+To show pages of some sites alone:
+
+```toml
+embed_sites = ["*.gov", "*.mil", "wiki.example.com:8443"]
+```
+
+Restart segl after a change. `*.gov` is every name under gov. `*.example.com` is not `example.com` itself: list both. YouTube needs `www.youtube.com`. A box whose site is not on the list names the entry that is missing.
+
 ### Display names
 
 New visitors are named from `/opt/segl/etc/display-names.txt`: `Alpha1`, `Bravo2`, and so on. To use your own words, replace the file's contents: one word on a line, 1 to 10 letters. Then restart segl.

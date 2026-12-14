@@ -13,11 +13,11 @@
 // limitations under the License.
 
 /**
- * The box of a web embed, as segl draws it (D2-042). The editor calls this
- * for each embed on the canvas, and draws its own frame for a null.
+ * The box of a web embed, as segl draws it (D2-042). The editor calls what
+ * this makes for each embed on the canvas, and draws its own frame for a null.
  */
 import type { ReactElement } from 'react';
-import { embedShows, type Theme } from './embed.ts';
+import { embedShows, type EmbedShows, type Theme } from './embed.ts';
 
 /**
  * What a page may do in segl's frame. `allow-same-origin` lets it use its own
@@ -31,11 +31,13 @@ const SANDBOX =
 	'allow-same-origin allow-scripts allow-forms allow-popups ' +
 	'allow-popups-to-escape-sandbox allow-presentation allow-downloads';
 
-export function renderWebEmbed(
-	element: { link: string | null },
-	{ theme }: { theme: Theme }
-): ReactElement | null {
-	const shows = embedShows(element.link, window.location.origin, theme);
+/** Return the editor's `renderEmbeddable`. `sites` is the site's list (D2-043). */
+export function webEmbedRenderer(sites: readonly string[]) {
+	return (element: { link: string | null }, { theme }: { theme: Theme }) =>
+		drawWebEmbed(embedShows(element.link, window.location.origin, theme, sites));
+}
+
+function drawWebEmbed(shows: EmbedShows): ReactElement | null {
 	if (shows.kind === 'editor') return null;
 	if (shows.kind === 'notice') return <p className="segl-embed-notice">{shows.text}</p>;
 	return (

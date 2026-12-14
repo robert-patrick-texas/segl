@@ -368,7 +368,7 @@ def test_without_write_it_says_what_it_would_do_and_changes_nothing(installed: R
     assert {path: path.read_bytes() for path in before} == before
     assert not paths.backups.exists()
     said = installed.text()
-    assert "would add trusted_proxies, internal_networks, access_codes" in said
+    assert "would add trusted_proxies, internal_networks, embed_sites, access_codes" in said
     assert '  + update_proxy = ""' in said
     assert f"would merge this version's segl-proxy.conf into {installed.site(PROXY)}" in said
     assert "  +proxy_next_upstream_tries 2;" in said

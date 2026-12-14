@@ -22,6 +22,7 @@ The tests need nginx and openssl. Without them they skip and say why. With
 ``SEGL_REQUIRE_NGINX`` set, as in the dev container and CI, they fail instead.
 """
 
+import json
 import socket
 import ssl
 from collections.abc import Iterator
@@ -88,6 +89,26 @@ def test_the_installed_copies_leave_the_shipped_files_alone(
     assert "include snippets/segl-board.conf;" in site
 
 
+def test_a_page_keeps_its_list_of_sites_through_nginx(
+    tools: NginxTools, certificate: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """The longest list too: nginx answers 502 when a page's headers are too large."""
+    web = tmp_path / "dist"
+    web.mkdir()
+    (web / "index.html").write_text("<html><head></head></html>", encoding="utf-8")
+    sites = [f"*.{number:02}.{'a' * 44}" for number in range(60)]
+    config = f"web_dir = {json.dumps(str(web))}\nembed_sites = {json.dumps(sites)}\n"
+
+    with harness.running_mount(tools, certificate, tmp_path / "run", config) as mount:
+        for site, path in ((BOARD_SITE, "/board/s/1"), (ROOT_SITE, "/s/1")):
+            reply = mount.get(site, path)
+
+            assert reply.status == 200
+            assert reply.headers["Content-Security-Policy"] == " ".join(
+                ("frame-src 'self'", *sites)
+            )
+
+
 def test_board_redirects_to_board_slash(mount: Mount) -> None:
     reply = mount.get(BOARD_SITE, "/board")
 
@@ -105,7 +126,7 @@ def test_health_and_config_reach_segl(mount: Mount, site: str, prefix: str) -> N
     config = mount.get(site, f"{prefix}/api/v1/config")
 
     assert (health.status, health.json()) == (200, {"status": "ok"})
-    assert (config.status, config.json()) == (200, {"editRequired": False})
+    assert (config.status, config.json()) == (200, {"editRequired": False, "embedSites": []})
     for reply in (health, config):
         assert reply.headers["Set-Cookie"] is None
         assert reply.headers["Content-Type"] == "application/json"

@@ -35,6 +35,7 @@ default = ["direct", "root", "board"]
 "durability.spec.ts" = ["restart"]
 "expiry.spec.ts" = ["restart"]
 "lasting.spec.ts" = ["restart"]
+"permitted.spec.ts" = ["restart"]
 
 [rows.T-001]
 pytest = [
@@ -373,6 +374,17 @@ browser = [
 [rows.T-033]
 browser = ["embed.spec.ts"]
 
+[rows.T-034]
+pytest = [
+    "tests/test_config.py::test_embed_sites_are_names_a_browser_takes_in_frame_src",
+    "tests/test_config.py::test_an_entry_no_browser_takes_is_refused",
+    "tests/test_config.py::test_a_list_too_long_for_a_header_is_refused",
+    "tests/test_mount.py::test_a_page_keeps_its_list_of_sites_through_nginx",
+    "tests/test_web.py::test_with_embed_sites_every_page_holds_its_frames_to_them",
+    "tests/test_web.py::test_without_embed_sites_a_page_limits_no_frame",
+]
+browser = ["permitted.spec.ts"]
+
 # Browser tests that prove no row of the test plan, each with its reason.
 [outside.browser]
 "collab.spec.ts > a browser that opens a slot sends none of the drawing it loaded back" = "A page sends back none of the drawing it loaded, which saves traffic. No requirement states it."
@@ -385,7 +397,6 @@ browser = ["embed.spec.ts"]
 [outside.pytest]
 "tests/test_build_docs.py" = "Tooling: the command line of scripts/build_docs.py, which builds the documentation site."
 "tests/test_capacity.py" = "Tooling: scripts/capacity.py, which says how many groups of tests fit on the machine."
-"tests/test_config.py" = "Server: the settings, with every key in docs/DEPLOY.md, the defaults, and the refusals."
 "tests/test_dev_container.py" = "Tooling: the dev container's build reuses what a change does not touch."
 "tests/test_e2e_groups.py" = "Tooling: scripts/e2e.py, which runs the browser tests in groups."
 "tests/test_e2e_nginx.py" = "Tooling: the nginx that the browser tests start in front of segl."

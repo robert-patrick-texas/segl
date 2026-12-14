@@ -40,7 +40,7 @@ def test_config_says_no_token_is_needed_by_default(client: TestClient) -> None:
     response = client.get("/api/v1/config")
 
     assert response.status_code == 200
-    assert response.json() == {"editRequired": False}
+    assert response.json() == {"editRequired": False, "embedSites": []}
 
 
 def test_config_says_a_code_is_needed_and_sends_none(repository: Repository) -> None:
@@ -48,7 +48,7 @@ def test_config_says_a_code_is_needed_and_sends_none(repository: Repository) -> 
 
     response = client.get("/api/v1/config")
 
-    assert response.json() == {"editRequired": True}
+    assert response.json() == {"editRequired": True, "embedSites": []}
     assert_no_secrets(response.text)
     assert_no_secrets(str(response.headers))
 

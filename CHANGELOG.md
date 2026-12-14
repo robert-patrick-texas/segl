@@ -4,7 +4,11 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-Fixes for web pages on the whiteboards. A post on X, Reddit, or GitHub Gist shows in the site's own page.
+A list of the sites whose web pages a whiteboard may show, and a fix for posts on X, Reddit, and GitHub Gist. The list is empty as installed, which takes any site, as before.
+
+### New
+
+- `embed_sites` in `segl.toml` lists the sites whose pages the Web Embed tool may show on slots 1–8, such as `["*.gov", "*.mil", "wiki.example.com:8443"]` (S-025, D2-043). Empty, as installed, it takes any site but segl's own, as before. With one or more entries, a box shows pages of those sites alone, and names the entry that is missing for any other: `No page shown; www.youtube.com is not a permitted site.` YouTube and the editor's other sites need an entry too. The browser holds each box to the list, also when a page sends its frame on to another site (`docs/DEPLOY.md`, web pages on the whiteboards). T-034 in the test plan holds it.
 
 ### Fixed
 

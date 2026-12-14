@@ -8,6 +8,7 @@
 bind = "127.0.0.1:8888"
 trusted_proxies = ["127.0.0.1", "::1"]
 internal_networks = []
+embed_sites = []
 access_codes = []
 access_secret = ""
 access_pass_hours = 12
@@ -213,7 +214,42 @@ The test suite repeats the check against segl itself on every run (`tests/test_m
 
 ## Web pages on the whiteboards
 
-A person can put a web page on slots 1–8 with the editor's Web Embed tool (S-024). segl has no setting for it. Each person's browser loads the page, and a browser blocks some pages whatever segl does. The box is then empty, or holds the browser's own message. The browser's console, under F12, names the cause.
+A person can put a web page on slots 1–8 with the editor's Web Embed tool (S-024). `embed_sites` says whose pages. It is empty in the example file: a whiteboard shows a page of any site but segl's own. With one or more entries, it shows pages of those sites alone (S-025):
+
+```toml
+embed_sites = ["*.gov", "*.mil", "wiki.example.com:8443"]
+```
+
+| An entry | What it takes |
+|---|---|
+| `wiki.example.com` | That name alone, on the usual port of `http` or `https`. An IPv4 address works the same way. |
+| `*.gov` | Every name under gov, such as `www.example.gov` and `a.b.example.gov` |
+| `*.example.com` | Every name under it, and not `example.com` itself. List both to have both. |
+| `wiki.example.com:8443` | That port alone. `:*` is every port. |
+
+An entry is a name, with no `https://` and no path. Write a name with other letters in its `xn--` form. segl stops with exit status 2 on an entry that a browser would not take, such as an IPv6 address or a name with an underscore. Restart segl after a change. A page that is already open takes the new list when it is loaded again.
+
+The list is the whole rule, so YouTube and the editor's other sites need an entry too. The entry is the name of the page in the box, which can differ from the link:
+
+| A link to | Needs |
+|---|---|
+| YouTube | `www.youtube.com` |
+| Vimeo | `player.vimeo.com` |
+| Figma | `www.figma.com` |
+| A post on X | `platform.twitter.com` |
+| A post on Reddit | `embed.reddit.com` |
+| GitHub Gist | `gist.github.com` |
+
+A box whose site is not on the list says so, and names the entry that is missing: `No page shown; www.youtube.com is not a permitted site.` The box keeps its link, and shows the page once the site is on the list and the slot is loaded again. A pasted or a dropped link to such a site stays a link.
+
+segl also sends the list to the browser, as `frame-src` in a `Content-Security-Policy`. The browser then keeps the box on the list, and stops a page that sends its own frame on to another site. Two things follow:
+
+- A sign-in page on another site needs an entry too, such as the site your wiki sends people to.
+- A page inside a permitted page is that page's own matter, and loads from any site.
+
+The list may be 3,000 characters long, about 100 names. nginx takes 4 KB of headers from segl by default, and answers `502` for every page with more. So segl stops with exit status 2 on a longer list.
+
+Each person's browser loads the page, and a browser blocks some pages whatever segl does. The box is then empty, or holds the browser's own message. The browser's console, under F12, names the cause.
 
 | What the person sees | Why | What helps |
 |---|---|---|
@@ -222,6 +258,8 @@ A person can put a web page on slots 1–8 with the editor's Web Embed tool (S-0
 | A sign-in page, or a page with nobody signed in | The browser keeps the site's login cookie from a frame on another site. | Give segl and the page names under one domain, such as `segl.example.com` and `wiki.example.com`, both on `https://`. |
 | A button that asks first, such as Delete, does nothing | The frame lets no page open the browser's own question box. | Open the page in a tab of its own, with the link at the box's corner. |
 | A post on X, Reddit, or GitHub Gist shows, and another page of that site does not | Each site makes a page of one post for a frame, and refuses to frame the rest. | Give the address of the post. |
+| `No page shown; www.example.com is not a permitted site.` | `embed_sites` has entries, and none takes that name. | Add the name to the list and restart segl, if the site's pages belong on a whiteboard. |
+| The page was there, and then the browser's own message. The console names `frame-src`. | The page sent its frame on to a site that is not on the list. | Add that site too. The console names it. |
 | `No page shown; this is segl’s own address.` | The address has segl's own host name and port. segl refuses it (`SECURITY.md`). | Give the other application, or segl, a host name of its own. |
 
 ## Updates

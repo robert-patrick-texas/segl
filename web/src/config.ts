@@ -28,6 +28,7 @@
 export interface InjectedConfig {
 	root: string;
 	editRequired: boolean;
+	embedSites: string[];
 }
 
 export interface AppConfig {
@@ -37,6 +38,8 @@ export interface AppConfig {
 	basePath: string;
 	/** True when the server asks for an access code before a browser edits. */
 	editRequired: boolean;
+	/** The sites a whiteboard may show a page of, or none for every site (D2-043). */
+	embedSites: readonly string[];
 }
 
 declare global {
@@ -48,10 +51,19 @@ declare global {
 /** `./`, or one or more `../`: the only shapes Python injects. */
 const RELATIVE_ROOT = /^(?:\.\/|(?:\.\.\/)+)$/;
 
+function isSiteList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((site) => typeof site === 'string');
+}
+
 export function isInjectedConfig(value: unknown): value is InjectedConfig {
 	if (typeof value !== 'object' || value === null) return false;
-	const { root, editRequired } = value as Record<string, unknown>;
-	return typeof root === 'string' && RELATIVE_ROOT.test(root) && typeof editRequired === 'boolean';
+	const { root, editRequired, embedSites } = value as Record<string, unknown>;
+	return (
+		typeof root === 'string' &&
+		RELATIVE_ROOT.test(root) &&
+		typeof editRequired === 'boolean' &&
+		isSiteList(embedSites)
+	);
 }
 
 /** Resolve the injected config against the address of the page it came with. */
@@ -59,15 +71,16 @@ export function resolveConfig(injected: InjectedConfig, pageUrl: string): AppCon
 	const rootUrl = new URL(injected.root, pageUrl);
 	rootUrl.search = '';
 	rootUrl.hash = '';
-	return { rootUrl, basePath: rootUrl.pathname, editRequired: injected.editRequired };
+	const { editRequired, embedSites } = injected;
+	return { rootUrl, basePath: rootUrl.pathname, editRequired, embedSites };
 }
 
 /**
  * Return this page's config.
  *
  * The Vite dev server serves the page itself, at the host root and without
- * `SEGL_CONFIG`. There the root is the host root, and `editRequired` comes
- * from `GET api/v1/config`, which holds the same fact.
+ * `SEGL_CONFIG`. There the root is the host root, and the rest comes from
+ * `GET api/v1/config`, which holds the same facts.
  */
 export async function loadConfig(
 	injected: unknown,
@@ -76,13 +89,17 @@ export async function loadConfig(
 ): Promise<AppConfig> {
 	if (isInjectedConfig(injected)) return resolveConfig(injected, pageUrl);
 	const development = resolveConfig(
-		{ root: './', editRequired: false },
+		{ root: './', editRequired: false, embedSites: [] },
 		new URL('/', pageUrl).href
 	);
 	const response = await fetcher(apiUrl(development, 'config'));
 	if (!response.ok) throw new Error(`segl answered ${response.status} for its config`);
-	const body = (await response.json()) as { editRequired?: unknown };
-	return { ...development, editRequired: body.editRequired === true };
+	const body = (await response.json()) as { editRequired?: unknown; embedSites?: unknown };
+	return {
+		...development,
+		editRequired: body.editRequired === true,
+		embedSites: isSiteList(body.embedSites) ? body.embedSites : []
+	};
 }
 
 /** `apiUrl(config, 'slots/4/scene')` is `<root>api/v1/slots/4/scene`. */

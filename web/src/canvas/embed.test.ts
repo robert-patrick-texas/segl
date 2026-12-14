@@ -14,7 +14,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, test } from 'vitest';
-import { embedRules, embedShows, isEditorSite, NOT_WEB, OWN_ADDRESS } from './embed.ts';
+import {
+	becomesEmbed,
+	embedRules,
+	embedShows,
+	isEditorSite,
+	isPermitted,
+	NOT_WEB,
+	OWN_ADDRESS
+} from './embed.ts';
 
 const SEGL = 'https://dev.example.com';
 
@@ -29,7 +37,7 @@ describe('what the box of a web embed shows', () => {
 		['https://youtube.com.example.com/watch'],
 		['https://docs.figma.com/']
 	])('%s shows its page', (link) => {
-		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'page', url: link });
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'page', url: link });
 	});
 
 	test.each([
@@ -37,7 +45,7 @@ describe('what the box of a web embed shows', () => {
 		['https://youtu.be/dQw4w9WgXcQ'],
 		['https://any.simplepdf.eu/form']
 	])('%s stays the editor’s own', (link) => {
-		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'editor' });
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'editor' });
 	});
 
 	// The editor would run the site's script for each of these.
@@ -52,14 +60,16 @@ describe('what the box of a web embed shows', () => {
 			'https://embed.reddit.com/r/networking/comments/1abc/a_title/?embed=true'
 		]
 	])('%s shows the page its site makes of the post, in the canvas’s theme', (link, page) => {
-		expect(embedShows(link, SEGL, 'dark')).toEqual({ kind: 'page', url: `${page}&theme=dark` });
+		expect(embedShows(link, SEGL, 'dark', [])).toEqual({ kind: 'page', url: `${page}&theme=dark` });
 	});
 
 	test('a gist shows the page its site makes of it', () => {
-		expect(embedShows('https://gist.github.com/someone/01ab#file-a-py', SEGL, 'light')).toEqual({
-			kind: 'page',
-			url: 'https://gist.github.com/someone/01ab.pibb'
-		});
+		expect(embedShows('https://gist.github.com/someone/01ab#file-a-py', SEGL, 'light', [])).toEqual(
+			{
+				kind: 'page',
+				url: 'https://gist.github.com/someone/01ab.pibb'
+			}
+		);
 	});
 
 	test.each([
@@ -67,7 +77,7 @@ describe('what the box of a web embed shows', () => {
 		['https://www.reddit.com/r/networking/'],
 		['https://gist.github.com/someone']
 	])('%s is no post, and shows its page', (link) => {
-		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'page', url: link });
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'page', url: link });
 	});
 
 	test.each([
@@ -81,7 +91,7 @@ describe('what the box of a web embed shows', () => {
 		['file:///etc/hosts'],
 		['ftp://files.example.com/']
 	])('%s shows no page, and says what an address needs', (link) => {
-		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'notice', text: NOT_WEB });
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'notice', text: NOT_WEB });
 	});
 
 	test.each([
@@ -89,7 +99,7 @@ describe('what the box of a web embed shows', () => {
 		['https://dev.example.com/board/s/2'],
 		['https://DEV.example.com:443/wiki']
 	])('%s is on segl’s own origin, and shows no page', (link) => {
-		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'notice', text: OWN_ADDRESS });
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'notice', text: OWN_ADDRESS });
 	});
 });
 
@@ -117,9 +127,10 @@ function takenByEditor(site: string): boolean {
 
 /**
  * What the pinned editor's own code makes of a link when it draws the box:
- * `document` is a page of its own making that runs the site's script.
+ * the address of its frame, or `document`, a page of its own making that runs
+ * the site's script.
  */
-function editorMakes(): (link: string) => string {
+function editorMakes(): (link: string) => { type: string; link?: string } {
 	const text = editorScripts().find((each) => each.includes('var getEmbedLink = '))!;
 	const part = (file: string) => {
 		const from = text.indexOf(`\n// ${file}\n`);
@@ -133,9 +144,9 @@ function editorMakes(): (link: string) => string {
 		'register',
 		'location',
 		`${quotes}${part('data/url.ts')}${part('element/embeddable.ts')}
-		return (link) => getEmbedLink(toValidURL(link)).type;`
+		return (link) => getEmbedLink(toValidURL(link));`
 	);
-	return make(sanitizeUrl, () => undefined, { origin: SEGL }) as (link: string) => string;
+	return make(sanitizeUrl, () => undefined, { origin: SEGL }) as ReturnType<typeof editorMakes>;
 }
 
 describe('the editor draws no page of its own with a site’s script', () => {
@@ -161,8 +172,8 @@ describe('the editor draws no page of its own with a site’s script', () => {
 		['https://www.youtube.com/watch?v=abc&#32;x.com/a/status/20'],
 		['https://vimeo.com/1 2?x.com/a/status/20']
 	])('%j', (link) => {
-		expect(makes(link)).toBe('document');
-		expect(embedShows(link, SEGL, 'light').kind).toBe('page');
+		expect(makes(link).type).toBe('document');
+		expect(embedShows(link, SEGL, 'light', []).kind).toBe('page');
 	});
 
 	test.each([
@@ -173,8 +184,8 @@ describe('the editor draws no page of its own with a site’s script', () => {
 		['https://stackblitz.com/edit/vite?file=main.ts', 'generic'],
 		['https://giphy.com/embed/abc', 'generic']
 	])('%s stays the editor’s own', (link, type) => {
-		expect(makes(link)).toBe(type);
-		expect(embedShows(link, SEGL, 'light')).toEqual({ kind: 'editor' });
+		expect(makes(link).type).toBe(type);
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'editor' });
 	});
 
 	test('the editor makes such a page for three sites, and no more', () => {
@@ -185,21 +196,119 @@ describe('the editor draws no page of its own with a site’s script', () => {
 	});
 });
 
-describe('the check the editor asks', () => {
-	test('takes every address', () => {
-		expect(embedRules().validateEmbeddable()).toBe(true);
+describe('the site’s list', () => {
+	// What Chromium takes for the same entry in `frame-src`, measured 2026-12-14.
+	test.each([
+		['*.gov', 'https://agency.gov/', true],
+		['*.gov', 'https://a.b.agency.gov/page?x=1', true],
+		['*.gov', 'https://gov/', false],
+		['*.gov', 'https://agency.gov.example.net/', false],
+		['*.gov', 'https://example.net/?agency.gov', false],
+		['*.gov', 'https://agency.gov./', false],
+		['*.gov', 'https://agency.gov:8443/', false],
+		['*.gov:8443', 'https://agency.gov:8443/', true],
+		['*.gov:*', 'https://agency.gov:8443/', true],
+		['*.example.com', 'https://example.com/', false],
+		['*.example.com', 'https://notexample.com/', false],
+		['wiki.example.com', 'https://WIKI.example.com/', true],
+		['wiki.example.com', 'https://a.wiki.example.com/', false],
+		['wiki', 'http://wiki/', true],
+		['10.0.0.5', 'http://10.0.0.5/', true],
+		['10.0.0.5', 'http://10.0.0.5:8443/', false],
+		['10.0.0.5:80', 'http://10.0.0.5/', true]
+	])('%s and %s: %s', (site, link, taken) => {
+		expect(isPermitted(new URL(link), [site])).toBe(taken);
+		// Any one entry is enough.
+		expect(isPermitted(new URL(link), ['other.example.org', site])).toBe(taken);
 	});
 
-	test('leaves pasted text to the editor’s own list, and nothing after it', async () => {
-		const { onPaste, validateEmbeddable } = embedRules();
-		const asked: (true | undefined)[] = [];
+	test('with nothing in it takes every site', () => {
+		expect(isPermitted(new URL('http://anything.example.net:81/'), [])).toBe(true);
+	});
 
-		// As the editor pastes: it awaits `onPaste`, then asks, then draws.
-		expect(await onPaste()).toBe(true);
-		asked.push(validateEmbeddable());
-		await null;
-		asked.push(validateEmbeddable());
+	test('an address outside it shows no page, and the notice names the site', () => {
+		const shows = (link: string) => embedShows(link, SEGL, 'light', ['*.gov']);
 
-		expect(asked).toEqual([undefined, true]);
+		expect(shows('https://agency.gov/a')).toEqual({ kind: 'page', url: 'https://agency.gov/a' });
+		expect(shows('https://wiki.example.com:8443/a')).toEqual({
+			kind: 'notice',
+			text: 'No page shown; wiki.example.com:8443 is not a permitted site.'
+		});
+	});
+
+	const makes = editorMakes();
+
+	// The page in the frame is what the list is asked about, as the browser asks it.
+	test.each([
+		['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'www.youtube.com'],
+		['https://youtu.be/dQw4w9WgXcQ', 'www.youtube.com'],
+		['https://vimeo.com/76979871', 'player.vimeo.com'],
+		['https://figma.com/design/abc/A-name', 'www.figma.com'],
+		['https://stackblitz.com/edit/vite', 'stackblitz.com'],
+		['https://giphy.com/embed/abc', 'giphy.com'],
+		['https://www.val.town/v/someone.thing', 'www.val.town'],
+		['https://any.simplepdf.eu/form', 'any.simplepdf.eu']
+	])('%s needs %s', (link, host) => {
+		expect(new URL(makes(link).link!).hostname).toBe(host);
+		expect(embedShows(link, SEGL, 'light', [host])).toEqual({ kind: 'editor' });
+		expect(embedShows(link, SEGL, 'light', ['*.gov'])).toEqual({
+			kind: 'notice',
+			text: `No page shown; ${host} is not a permitted site.`
+		});
+	});
+
+	test.each([
+		['https://x.com/a/status/20', 'platform.twitter.com'],
+		['https://www.reddit.com/r/networking/comments/1abc/a_title/', 'embed.reddit.com'],
+		['https://gist.github.com/someone/01ab', 'gist.github.com']
+	])('%s needs %s, whose page of the post it shows', (link, host) => {
+		expect(embedShows(link, SEGL, 'light', [host]).kind).toBe('page');
+		expect(embedShows(link, SEGL, 'light', ['x.com', 'www.reddit.com'])).toEqual({
+			kind: 'notice',
+			text: `No page shown; ${host} is not a permitted site.`
+		});
+	});
+
+	test('a pasted or a dropped link outside it stays a link', () => {
+		const video = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+
+		expect(becomesEmbed(video, SEGL, [])).toBe(true);
+		expect(becomesEmbed(video, SEGL, ['www.youtube.com'])).toBe(true);
+		expect(becomesEmbed(video, SEGL, ['*.gov'])).toBe(false);
+		expect(becomesEmbed('https://agency.gov/', SEGL, ['*.gov'])).toBe(false);
+		expect(becomesEmbed('some words', SEGL, [])).toBe(false);
+	});
+});
+
+describe('the check the editor asks', () => {
+	const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+	const WIKI = 'https://wiki.example.com/';
+
+	test('takes every address', () => {
+		expect(embedRules(SEGL, ['*.gov']).validateEmbeddable(WIKI)).toBe(true);
+	});
+
+	test('takes a pasted link to one of the editor’s own sites alone, and after it every address', async () => {
+		for (const [link, taken] of [
+			[VIDEO, true],
+			[WIKI, false]
+		] as const) {
+			const { onPaste, validateEmbeddable } = embedRules(SEGL, []);
+			const asked: boolean[] = [];
+
+			// As the editor pastes: it awaits `onPaste`, then asks, then draws.
+			expect(await onPaste()).toBe(true);
+			asked.push(validateEmbeddable(link));
+			await null;
+			asked.push(validateEmbeddable(link));
+
+			expect(asked).toEqual([taken, true]);
+		}
+	});
+
+	test('takes no pasted link outside the site’s list', async () => {
+		const { onPaste, validateEmbeddable } = embedRules(SEGL, ['*.gov']);
+		await onPaste();
+		expect(validateEmbeddable(VIDEO)).toBe(false);
 	});
 });

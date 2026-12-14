@@ -35,7 +35,7 @@ Python reads the build from `web_dir` (`DEPLOY.md`) when it starts: `web/dist` i
 Both pages get, at the end of `<head>`:
 
 ```html
-<script>window.SEGL_CONFIG = { "root": "../", "editRequired": false };</script>
+<script>window.SEGL_CONFIG = { "root": "../", "editRequired": false, "embedSites": [] };</script>
 ```
 
 `root` is the path from this page to segl's root: `./` on `/` and on `/access`, `../` on `/s/N`. A later, deeper route gets the matching number of `../`. The app resolves it once, `new URL(SEGL_CONFIG.root, location.href)`, to get its root URL, such as `https://dev.example.com/board/`. Everything else comes from that URL:
@@ -45,7 +45,9 @@ Both pages get, at the end of `<head>`:
 - The WebSocket is `new URL("collab?slot=N", root)` with `ws:` or `wss:` to match the page, so TLS follows the page.
 - `window.EXCALIDRAW_ASSET_PATH` is the root URL, so the editor loads its fonts from `fonts/` under segl's root and not from a public CDN (D2-026).
 
-`editRequired` is true when `access_codes` has a code. No code, no pass, and no secret is ever injected. In the Vite dev server, which serves the page itself at the host root, a missing `SEGL_CONFIG` means `root` is the host root, and `editRequired` comes from `GET api/v1/config`.
+`editRequired` is true when `access_codes` has a code. No code, no pass, and no secret is ever injected. In the Vite dev server, which serves the page itself at the host root, a missing `SEGL_CONFIG` means `root` is the host root, and the rest comes from `GET api/v1/config`.
+
+`embedSites` is `embed_sites`, the sites whose web pages a whiteboard may show (D2-043). With one or more, each page also has the header `Content-Security-Policy: frame-src 'self'` and the list (`page_headers` in `src/segl/web.py`). `'self'` is there for slot 9's frame. Every page has the header, since the app moves between the slots and the access page without a load.
 
 segl's own redirects are relative. It sends none today: the framework's trailing-slash redirect is absolute and is turned off, so `/api/v1/health/` is a `404`. nginx's `/board` to `/board/` redirect is in `deploy/nginx/segl-board.conf`, and is relative too.
 
@@ -135,7 +137,8 @@ The editor's Web Embed tool puts a web page in a box on slots 1–8 (S-024, D2-0
 - The editor checks an embed once in each browser, when the embed first reaches it. So the canvas adapter holds a new embed back until it has its address (`holdNewEmbeds` in `web/src/canvas/editor.ts`). A box that never gets one stays in the browser that drew it, and is gone after a reload or a slot switch.
 - The editor has another box, its type `iframe`, which holds HTML of its own. No segl tool makes one, and the canvas adapter keeps it out. It leaves one out of the scene it loads, and takes one that the server sends as deleted (`isHtmlBox` in `web/src/canvas/scene.ts`). It takes off at once one that the editor itself opens, from a paste or a dropped picture (`removeHtmlBoxes`). The server does not read an element's type, and keeps it.
 - The editor would show a post on X, Reddit, or GitHub Gist with the site's script, in a page of its own making. segl frames the page the site makes of the post instead (`postPage` in `embed.ts`). A link that the editor could take for a post on X is segl's to draw too, whatever site it names (`MAY_RUN_A_SCRIPT`). A Vitest test runs the pinned editor's own function on such links.
-- The check takes every address (`embedRules`). For pasted text it leaves the answer to the editor's own list of sites. The adapter decides a dropped link by the same list, before the editor is given it (`dropGoesTo` in `web/src/importing.ts`). A Vitest test holds segl's copy of the list to the editor's build.
+- With `embed_sites` set, a box shows a page only where the list takes the address in the frame (`isPermitted`). It reads an entry as the browser reads the same entry in `frame-src`.
+- The check takes every address (`embedRules`). For pasted text it takes a link to one of the editor's own sites, where the site's list takes its page (`becomesEmbed`). The adapter decides a dropped link the same way, before the editor is given it (`dropGoesTo` in `web/src/importing.ts`). A Vitest test holds segl's copy of the list to the editor's build.
 
 ## Network objects
 

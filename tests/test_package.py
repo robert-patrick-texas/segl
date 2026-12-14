@@ -682,6 +682,7 @@ def test_the_operator_notes_say_what_the_manual_asks_for() -> None:
         "access_secret",
         "access_passes_after",
         "internal_networks",
+        "embed_sites",
         "display-names.txt",
         "systemctl restart segl",
         "not a login",

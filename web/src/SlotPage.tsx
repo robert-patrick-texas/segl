@@ -235,6 +235,7 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 							document={board.scene}
 							exportName={exportName(title, slot)}
 							viewOnly={viewOnly}
+							embedSites={config.embedSites}
 							onSceneFile={chooseImport}
 							onEditor={collab.onEditor}
 							onChange={collab.onChange}

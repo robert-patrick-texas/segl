@@ -25,11 +25,11 @@ import {
 
 // The same build, on the pages docs/ARCHITECTURE.md names.
 const board = resolveConfig(
-	{ root: '../', editRequired: false },
+	{ root: '../', editRequired: false, embedSites: [] },
 	'https://dev.example.com/board/s/1'
 );
 const hostRoot = resolveConfig(
-	{ root: '../', editRequired: true },
+	{ root: '../', editRequired: true, embedSites: ['*.gov'] },
 	'https://board.example.com/s/1'
 );
 
@@ -42,7 +42,7 @@ describe('resolveConfig', () => {
 
 	test('the root page finds the root beside itself', () => {
 		const config = resolveConfig(
-			{ root: './', editRequired: false },
+			{ root: './', editRequired: false, embedSites: [] },
 			'https://dev.example.com/board/'
 		);
 
@@ -57,7 +57,7 @@ describe('resolveConfig', () => {
 
 	test('a deeper mount and a port are kept', () => {
 		const config = resolveConfig(
-			{ root: '../', editRequired: false },
+			{ root: '../', editRequired: false, embedSites: [] },
 			'https://dev.example.com:8443/tools/board/s/7'
 		);
 
@@ -67,7 +67,7 @@ describe('resolveConfig', () => {
 
 	test('a query and a fragment on the page are not part of the root', () => {
 		const config = resolveConfig(
-			{ root: '../', editRequired: false },
+			{ root: '../', editRequired: false, embedSites: [] },
 			'https://dev.example.com/board/s/1?x=1#e=token'
 		);
 
@@ -85,7 +85,10 @@ describe('what comes from the root', () => {
 
 	test('the WebSocket follows the page: wss under https, ws under http', () => {
 		expect(collabUrl(board, 3).href).toBe('wss://dev.example.com/board/collab?slot=3');
-		const plain = resolveConfig({ root: '../', editRequired: false }, 'http://127.0.0.1:8888/s/3');
+		const plain = resolveConfig(
+			{ root: '../', editRequired: false, embedSites: [] },
+			'http://127.0.0.1:8888/s/3'
+		);
 		expect(collabUrl(plain, 3).href).toBe('ws://127.0.0.1:8888/collab?slot=3');
 	});
 
@@ -102,9 +105,9 @@ describe('what comes from the root', () => {
 
 describe('isInjectedConfig', () => {
 	test.each([
-		{ root: './', editRequired: false },
-		{ root: '../', editRequired: true },
-		{ root: '../../', editRequired: false }
+		{ root: './', editRequired: false, embedSites: [] },
+		{ root: '../', editRequired: true, embedSites: ['*.gov'] },
+		{ root: '../../', editRequired: false, embedSites: [] }
 	])('accepts %j', (value) => {
 		expect(isInjectedConfig(value)).toBe(true);
 	});
@@ -115,12 +118,15 @@ describe('isInjectedConfig', () => {
 		'../',
 		{},
 		{ root: '../' },
-		{ root: '../', editRequired: 'no' },
-		{ root: '/board/', editRequired: false },
-		{ root: 'https://elsewhere.example/', editRequired: false },
-		{ root: '//elsewhere.example/', editRequired: false },
-		{ root: '..', editRequired: false },
-		{ root: '', editRequired: false }
+		{ root: '../', editRequired: 'no', embedSites: [] },
+		{ root: '../', editRequired: false },
+		{ root: '../', editRequired: false, embedSites: '*.gov' },
+		{ root: '../', editRequired: false, embedSites: [7] },
+		{ root: '/board/', editRequired: false, embedSites: [] },
+		{ root: 'https://elsewhere.example/', editRequired: false, embedSites: [] },
+		{ root: '//elsewhere.example/', editRequired: false, embedSites: [] },
+		{ root: '..', editRequired: false, embedSites: [] },
+		{ root: '', editRequired: false, embedSites: [] }
 	])('refuses %j', (value) => {
 		expect(isInjectedConfig(value)).toBe(false);
 	});
@@ -133,20 +139,21 @@ describe('loadConfig', () => {
 
 	test('uses what Python injected, without a request', async () => {
 		const config = await loadConfig(
-			{ root: '../', editRequired: true },
+			{ root: '../', editRequired: true, embedSites: ['*.gov'] },
 			'https://dev.example.com/board/s/2',
 			never
 		);
 
 		expect(config.rootUrl.href).toBe('https://dev.example.com/board/');
 		expect(config.editRequired).toBe(true);
+		expect(config.embedSites).toEqual(['*.gov']);
 	});
 
-	test('on the dev server, the root is the host root and the API says whether an access code is needed', async () => {
+	test('on the dev server, the root is the host root and the API says the rest', async () => {
 		const asked: string[] = [];
 		const fetcher: typeof fetch = async (input) => {
 			asked.push(String(input));
-			return new Response(JSON.stringify({ editRequired: true }));
+			return new Response(JSON.stringify({ editRequired: true, embedSites: ['*.gov'] }));
 		};
 
 		const config = await loadConfig(undefined, 'http://127.0.0.1:5173/s/1', fetcher);
@@ -155,6 +162,7 @@ describe('loadConfig', () => {
 		expect(config.rootUrl.href).toBe('http://127.0.0.1:5173/');
 		expect(config.basePath).toBe('/');
 		expect(config.editRequired).toBe(true);
+		expect(config.embedSites).toEqual(['*.gov']);
 	});
 
 	test('on the dev server, an error from Python is an error here', async () => {

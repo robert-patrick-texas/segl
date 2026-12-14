@@ -1037,7 +1037,7 @@ def test_a_real_process_issues_a_pass_for_a_code_in_its_toml(tmp_path: Path) -> 
     """T-008 from a running process: a code, the pass it buys, and each gate."""
     config = 'access_codes = ["Maple River 42", "night shift 1836"]\n' + GATED_TOML.split("\n")[1]
     with running_segl(tmp_path, config + "\n") as server:
-        assert server.get("/api/v1/config").json() == {"editRequired": True}
+        assert server.get("/api/v1/config").json() == {"editRequired": True, "embedSites": []}
 
         wrong = post_code(server, "maple river 43")
         assert (wrong.status, wrong.json()["error"]) == (403, "wrong_code")

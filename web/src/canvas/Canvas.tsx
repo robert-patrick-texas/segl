@@ -37,12 +37,12 @@ import { NetworkPanel } from '../network/NetworkPanel.tsx';
 import { selectedObject, type NetworkObject } from '../network/selection.ts';
 import './canvas.css';
 import { makeEditor, removeHtmlBoxes, watchSelection } from './editor.ts';
-import { embedRules } from './embed.ts';
+import { becomesEmbed, embedRules } from './embed.ts';
 import { visibleArea } from './fit.ts';
 import { clearHandle, publishHandle } from './handle.ts';
 import { networkLibrary, renewCopies, setLinkKind, setObjectState } from './network.ts';
 import { initialDataFrom } from './scene.ts';
-import { renderWebEmbed } from './WebEmbed.tsx';
+import { webEmbedRenderer } from './WebEmbed.tsx';
 
 export interface CanvasProps {
 	/** The slot's stored scene document. Read once, when the canvas mounts. */
@@ -56,6 +56,8 @@ export interface CanvasProps {
 	onSceneFile?: (file: File) => void;
 	/** True when this browser may look and not edit. */
 	viewOnly?: boolean;
+	/** The sites the Web Embed tool may show a page of, or none for every site (D2-043). */
+	embedSites: readonly string[];
 	/** Called with the editor once it is mounted, and with null when it goes. */
 	onEditor?: (editor: SceneEditor | null) => void;
 	/** Called when anything in the editor changed. The elements may be the same. */
@@ -83,9 +85,6 @@ type PointerUpdate = { pointer: { x: number; y: number } };
  */
 const UI_OPTIONS = { canvasActions: { loadScene: false } };
 
-/** Which web pages the editor embeds, and what a pasted link becomes (D2-042). */
-const EMBED_RULES = embedRules();
-
 /** Whether the panel would show the same thing for both. */
 function sameObject(a: NetworkObject | null, b: NetworkObject | null): boolean {
 	return JSON.stringify(a) === JSON.stringify(b);
@@ -96,6 +95,7 @@ export default function Canvas({
 	exportName,
 	onSceneFile,
 	viewOnly = false,
+	embedSites,
 	onEditor,
 	onChange,
 	onCursor,
@@ -107,6 +107,14 @@ export default function Canvas({
 	const initialData = useMemo(
 		() => ({ ...initialDataFrom(document), libraryItems: networkLibrary() }),
 		[document]
+	);
+	// Which web pages the editor embeds, what a pasted link becomes, and what a box shows.
+	const embeds = useMemo(
+		() => ({
+			...embedRules(window.location.origin, embedSites),
+			draw: webEmbedRenderer(embedSites)
+		}),
+		[embedSites]
 	);
 	const wrapper = useRef<HTMLDivElement>(null);
 	const [picked, setPicked] = useState<NetworkObject | null>(null);
@@ -201,13 +209,16 @@ export default function Canvas({
 	const dropped = useCallback(
 		(event: DragEvent<HTMLDivElement>) => {
 			const file = event.dataTransfer.files.item(0);
-			const goesTo = dropGoesTo(file, viewOnly, event.dataTransfer.getData('text/plain'));
+			const text = event.dataTransfer.getData('text/plain');
+			const goesTo = dropGoesTo(file, viewOnly, text, (link) =>
+				becomesEmbed(link, window.location.origin, embedSites)
+			);
 			if (goesTo === 'editor') return;
 			event.preventDefault();
 			event.stopPropagation();
 			if (goesTo === 'import' && file !== null) onSceneFile?.(file);
 		},
-		[onSceneFile, viewOnly]
+		[embedSites, onSceneFile, viewOnly]
 	);
 
 	return (
@@ -226,9 +237,9 @@ export default function Canvas({
 				onChange={changed}
 				onPointerUpdate={pointerMoved}
 				onDuplicate={renewCopies}
-				validateEmbeddable={EMBED_RULES.validateEmbeddable}
-				onPaste={EMBED_RULES.onPaste}
-				renderEmbeddable={renderWebEmbed}
+				validateEmbeddable={embeds.validateEmbeddable}
+				onPaste={embeds.onPaste}
+				renderEmbeddable={embeds.draw}
 			/>
 			{picked !== null && api !== null && (
 				<NetworkPanel object={picked} onState={setState} onKind={setKind} />

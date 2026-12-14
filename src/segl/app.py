@@ -51,7 +51,15 @@ from segl.repository import (
 )
 from segl.room import NEEDS_CODE, FileEntry, encode, named_files, stored_name
 from segl.versions import app_version
-from segl.web import DRAWIO_FOLDER, ROOT_PAGE, SLOT_PAGE, WebBuild, load_web_build, render_page
+from segl.web import (
+    DRAWIO_FOLDER,
+    ROOT_PAGE,
+    SLOT_PAGE,
+    WebBuild,
+    load_web_build,
+    page_headers,
+    render_page,
+)
 
 logger = logging.getLogger("segl.access")
 
@@ -246,18 +254,21 @@ def _ascii_json(body: dict[str, object]) -> Response:
     return Response(encode(body), media_type="application/json")
 
 
-def _add_web_routes(app: FastAPI, build: WebBuild, edit_required: bool) -> None:
+def _add_web_routes(
+    app: FastAPI, build: WebBuild, edit_required: bool, embed_sites: tuple[str, ...]
+) -> None:
     """Serve the web application: the pages, then the files the build emitted."""
-    # Made once. A new build, or a changed list of access codes, takes a restart.
+    # Made once. A new build, or a changed setting, takes a restart.
     pages = {
-        root: render_page(build.index, root=root, edit_required=edit_required)
+        root: render_page(
+            build.index, root=root, edit_required=edit_required, embed_sites=embed_sites
+        )
         for root in (ROOT_PAGE, SLOT_PAGE)
     }
+    headers = page_headers(embed_sites)
 
     def page(root: str) -> HTMLResponse:
-        # The page names its files by content hash, so it is the one response
-        # a browser must ask for again after an upgrade.
-        return HTMLResponse(pages[root], headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(pages[root], headers=headers)
 
     # The access page, where a browser enters an access code, is at segl's
     # root as `/` is (docs/ARCHITECTURE.md, edit gate). It is the same
@@ -403,9 +414,9 @@ def create_app(
         return {"version": app_version()}
 
     @app.get("/api/v1/config")
-    def config() -> dict[str, bool]:
+    def config() -> dict[str, object]:
         # The fact only: that editing needs an access code, and none of them.
-        return {"editRequired": access.required}
+        return {"editRequired": access.required, "embedSites": list(settings.embed_sites)}
 
     @app.post("/api/v1/access")
     async def enter_code(request: Request) -> JSONResponse:
@@ -640,5 +651,5 @@ def create_app(
         await serve(websocket, rooms, access)
 
     if web_build is not None:
-        _add_web_routes(app, web_build, settings.edit_required)
+        _add_web_routes(app, web_build, settings.edit_required, settings.embed_sites)
     return app

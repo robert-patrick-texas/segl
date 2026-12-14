@@ -27,7 +27,7 @@ import { ApiError, requestPass } from './api.ts';
 import { resolveConfig } from './config.ts';
 
 const CONFIG = resolveConfig(
-	{ root: './', editRequired: true },
+	{ root: './', editRequired: true, embedSites: [] },
 	'https://dev.example.com/board/access'
 );
 const PASS = '1800000000.q0h3JYzXb1cR5tUv7wA9-_Bd';

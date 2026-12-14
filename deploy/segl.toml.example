@@ -20,6 +20,15 @@ trusted_proxies = ["127.0.0.1", "::1"]
 # second check behind it.
 internal_networks = []
 
+# The sites whose pages a whiteboard may show, for the Web Embed tool, such as
+# ["*.gov", "*.mil", "wiki.example.com:8443"]. Empty: any site. With one or
+# more, a whiteboard shows pages of those sites alone. "*.gov" is every name
+# under gov, and "*.example.com" is not example.com itself: list both. A port
+# goes after a colon, and ":*" is every port. YouTube and the editor's other
+# sites need a line too: the box names the one to add (docs/DEPLOY.md, web
+# pages on the whiteboards).
+embed_sites = []
+
 # Access codes: words or phrases, each with at least 8 letters and digits,
 # such as ["maple river 42", "Night shift 1836"]. Empty: anyone who can open a
 # slot can edit it. With one or more, a browser edits once a person has

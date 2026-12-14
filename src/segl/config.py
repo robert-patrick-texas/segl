@@ -21,6 +21,7 @@ the working directory when that file exists.
 
 import ipaddress
 import math
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -43,6 +44,7 @@ DEFAULTS: Mapping[str, object] = {
     "bind": DEFAULT_BIND,
     "trusted_proxies": ["127.0.0.1", "::1"],
     "internal_networks": [],
+    "embed_sites": [],
     "access_codes": [],
     "access_secret": "",
     "access_pass_hours": 12,
@@ -85,6 +87,8 @@ class Settings:
     trusted_proxies: tuple[str, ...]
     # The networks segl answers, or none for every address (docs/SECURITY.md).
     internal_networks: tuple[str, ...]
+    # The sites a whiteboard may show a page of, or none for every site.
+    embed_sites: tuple[str, ...]
     # The access codes, each in its normal form (segl.access.normalize). Kept
     # out of the repr, with the secret, so that a logged Settings carries neither.
     access_codes: tuple[str, ...] = field(repr=False)
@@ -206,6 +210,62 @@ def parse_internal_networks(value: object) -> tuple[str, ...]:
             ) from None
         networks.append(str(network))
     return tuple(networks)
+
+
+# A host name or an IPv4 address, `*.` for every name under one, and a port.
+# No more than a browser takes for a host in a Content-Security-Policy: it
+# drops an entry it cannot read, and shows no page for it.
+_EMBED_SITE = re.compile(
+    r"(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(?:\*|[0-9]{1,5}))?",
+)
+
+
+# The longest list, as one line. It goes to the browser in a header, and nginx
+# takes 4 KB of headers from segl by default: with more, every page is a 502.
+MAX_EMBED_SITES_LENGTH = 3000
+
+
+def parse_embed_sites(value: object) -> tuple[str, ...]:
+    """Return the sites a whiteboard may show a page of, in lower case.
+
+    An entry is a host name, such as ``wiki.example.com``, or ``*.gov`` for
+    every name under one. A port follows a colon, and ``:*`` is every port.
+    Without one, it is the usual port of ``http`` or ``https``. An empty list
+    is no limit: a whiteboard shows a page of any site.
+
+    Raises:
+        ConfigError: When the value is not a list of such names, or is longer
+            than ``MAX_EMBED_SITES_LENGTH``.
+    """
+    if not isinstance(value, list):
+        raise ConfigError(f"embed_sites must be a list of host names, not {value!r}")
+    sites: list[str] = []
+    for entry in value:
+        site = entry.strip().lower() if isinstance(entry, str) else ""
+        found = _EMBED_SITE.fullmatch(site)
+        if found is None or not _names_a_host(found[2], under=found[1] is not None):
+            raise ConfigError(
+                f"embed_sites entry {entry!r} is not a host name such as "
+                "'wiki.example.com', '*.example.com', or 'wiki.example.com:8443'"
+            )
+        sites.append(site)
+    if (length := len(" ".join(sites))) > MAX_EMBED_SITES_LENGTH:
+        raise ConfigError(
+            f"embed_sites is {length} characters long, and {MAX_EMBED_SITES_LENGTH} is the most: "
+            "use an entry such as '*.example.com' for several names"
+        )
+    return tuple(sites)
+
+
+def _names_a_host(name: str, *, under: bool) -> bool:
+    """Return whether a name can be a host's. One that ends in a number is an IPv4 address."""
+    if not name.rpartition(".")[2].isdigit():
+        return True
+    try:
+        ipaddress.IPv4Address(name)
+    except ValueError:
+        return False
+    return not under
 
 
 def parse_access_codes(value: object) -> tuple[str, ...]:
@@ -372,6 +432,7 @@ def load_settings(path: Path | None = None) -> Settings:
         port=port,
         trusted_proxies=parse_trusted_proxies(values["trusted_proxies"]),
         internal_networks=parse_internal_networks(values["internal_networks"]),
+        embed_sites=parse_embed_sites(values["embed_sites"]),
         access_codes=codes,
         access_secret=_access_secret(values["access_secret"], codes),
         access_pass_hours=_pass_hours(values["access_pass_hours"]),

@@ -326,7 +326,7 @@ def test_a_pass_does_not_let_an_address_outside_in(repository: Repository, tmp_p
         patch = MUTATIONS[0]
         assert ask(client, patch, Origin=OWN).json()["error"] == "view_only"
         assert ask(client, patch, Origin=OWN, **edit_pass).status_code == 200
-        assert client.get("/api/v1/config").json() == {"editRequired": True}
+        assert client.get("/api/v1/config").json() == {"editRequired": True, "embedSites": []}
 
 
 def test_a_refused_code_from_outside_is_not_a_wrong_code(

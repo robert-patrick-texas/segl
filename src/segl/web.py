@@ -26,6 +26,7 @@ under any path a proxy strips (D2-007).
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -88,20 +89,41 @@ def load_web_build(folder: Path) -> WebBuild | None:
     )
 
 
-def page_config(root: str, edit_required: bool) -> str:
+def page_headers(embed_sites: Sequence[str]) -> dict[str, str]:
+    """Return the headers of a page.
+
+    The page names its files by content hash, so it is the one response a
+    browser must ask for again after an upgrade.
+
+    With ``embed_sites`` set, the browser holds the page's frames to them, so
+    a page on a whiteboard cannot send its frame on to another site. Slot 9's
+    frame is drawio, on segl's own origin.
+    """
+    headers = {"Cache-Control": "no-cache"}
+    if embed_sites:
+        headers["Content-Security-Policy"] = " ".join(("frame-src 'self'", *embed_sites))
+    return headers
+
+
+def page_config(root: str, edit_required: bool, embed_sites: Sequence[str] = ()) -> str:
     """Return the script element that sets ``window.SEGL_CONFIG``.
 
-    It holds the path to segl's root and whether editing needs an access
-    code. No code, no pass, and no secret is ever written into a page.
+    It holds the path to segl's root, whether editing needs an access code,
+    and the sites a whiteboard may show. No code, no pass, and no secret is
+    ever written into a page.
     """
-    config = json.dumps({"root": root, "editRequired": edit_required})
-    # No "</script>" can come out of these two values. Escaped anyway, so that
+    config = json.dumps(
+        {"root": root, "editRequired": edit_required, "embedSites": list(embed_sites)}
+    )
+    # No "</script>" can come out of these values. Escaped anyway, so that
     # a later key cannot end the element early.
     config = config.replace("<", "\\u003c")
     return f"<script>window.SEGL_CONFIG = {config};</script>"
 
 
-def render_page(index: str, *, root: str, edit_required: bool) -> str:
+def render_page(
+    index: str, *, root: str, edit_required: bool, embed_sites: Sequence[str] = ()
+) -> str:
     """Return ``index.html`` for a page whose path to segl's root is ``root``.
 
     ``root`` is ``./`` for a page at the root, and ``../`` for a slot page.
@@ -109,4 +131,5 @@ def render_page(index: str, *, root: str, edit_required: bool) -> str:
     so it has run before the module script that reads it.
     """
     page = index if root == ROOT_PAGE else _RELATIVE_URL.sub(rf'\1="{root}', index)
-    return page.replace(_HEAD_END, f"{page_config(root, edit_required)}\n{_HEAD_END}", 1)
+    config = page_config(root, edit_required, embed_sites)
+    return page.replace(_HEAD_END, f"{config}\n{_HEAD_END}", 1)
