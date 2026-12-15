@@ -2350,3 +2350,9 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py notes` prints the notes of 0.15.2, 15,798 bytes. `### Lines of code` has `| **All** | **321** | **58,655** | **14,419** | **12,485** | **40,792** | **5,378** |`.
   - `git diff --stat v0.15.1 HEAD -- deploy src/segl` lists nothing: no setting, nginx file, or unit changed. There is no migration and no change to the WebSocket's messages. There are no Additional Notes: nothing is held, and no data is lost.
   - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.
+- 2026-12-15: 0.15.2 is published. The user ran `publish-segl.sh`. The run's last line says every check passed, so the entry is from the log, `dist/publish-0.15.2.log`. Evidence:
+  - CI run 49503028470 and Pages run 49503028305 on `d6e126f` succeeded, and then `check --gate` passed.
+  - One run, from 04:13:45, with 17 `ok` and no `FAIL`. `dist/segl_0.15.2_amd64.deb` is the package CI installed and tested.
+  - `v0.15.1 updates to 0.15.2, from the signed files: all 39 checks passed`. Then came `a server on v0.15.1 takes 0.15.2 from GitHub: all 45 checks passed`.
+  - The last line: `done: v0.15.2 is published, and every check passed`. `git ls-remote --tags origin 'v0.15.2^{}'` names `d6e126f`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
