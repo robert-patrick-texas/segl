@@ -500,6 +500,36 @@ class Released:
         return len(steps), failed
 
 
+def after_failed_create(runner: Runner, repo: str, tag: str) -> list[str]:
+    """Return what a failed `gh release create` left, and how to clean it up.
+
+    The tag is on origin by then. gh makes a draft, uploads the files to it,
+    and then publishes it. So a failure can leave a draft, no release, or a
+    release that is out, which nobody should delete unseen.
+    """
+    look = ["gh", "release", "view", tag, "--repo", repo]
+    asked = runner.run([*look, "--json", "isDraft", "--jq", ".isDraft"], check=False)
+    draft = asked.stdout.strip() if asked.returncode == 0 else None
+    if draft == "false":
+        return [
+            f"release {tag} is on GitHub all the same, and servers can take it. Check its files:",
+            f"  {' '.join(look)}",
+        ]
+    remove = [f"git push {REMOTE} --delete refs/tags/{tag}", f"git tag -d {tag}"]
+    if draft is None and "release not found" in asked.stderr:
+        left = [f"left behind: tag {tag}, here and on {REMOTE}. GitHub has no release of it."]
+    else:
+        remove.insert(0, f"gh release delete {tag} --yes --repo {repo}")
+        left = [f"left behind: tag {tag}, here and on {REMOTE}, and a draft no server sees."]
+        if draft is None:
+            left = [
+                f"left behind: tag {tag}, here and on {REMOTE}. GitHub did not say if it has a"
+                " release. Look first, and go on only if it is a draft or is not there:",
+                f"  {' '.join(look)}",
+            ]
+    return [*left, "to clean up, run these, and then publish again:", *(f"  {c}" for c in remove)]
+
+
 def publish(root: Path, runner: Runner, sources: Sources, now: dt.datetime | None = None) -> int:
     """Tag the release and create the GitHub Release. Return the exit status.
 
@@ -572,7 +602,13 @@ def _publish(root: Path, runner: Runner, preflight: Preflight) -> int:
             notes_file.write_text(body, encoding="utf-8")
             create = ["gh", "release", "create", tag, "--verify-tag", "--repo", preflight.repo]
             create += ["--title", f"segl {version}", "--notes-file", str(notes_file)]
-            runner.run(create + packages)
+            try:
+                runner.run(create + packages)
+            except CommandError as exc:
+                print(f"not published: {exc}")
+                for line in after_failed_create(runner, preflight.repo, tag):
+                    print(f"     {line}")
+                return 1
         print(f"published {tag} to {preflight.repo}")
         # As a person sees the release: the tag, the latest, the files, the notes.
         released = Released(runner, preflight.repo, tag, body, [Path(p) for p in packages])

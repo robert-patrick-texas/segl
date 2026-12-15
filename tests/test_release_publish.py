@@ -1174,13 +1174,13 @@ def test_publish_keeps_all_it_prints_in_a_log_and_adds_each_run(
 def test_an_error_that_ends_publish_is_in_its_log(
     repo: Path, fake_runner, fake_sources, run_git, release_key: Path, capsys
 ) -> None:
-    refused = CommandError("gh release create exited with status 1: HTTP 422")
+    refused = CommandError("git push origin exited with status 128: no route to host")
     runner = publishable(
         repo,
         fake_runner,
         fake_sources,
         run_git,
-        {("gh", "release", "list"): releases(), ("gh", "release", "create"): refused},
+        {("gh", "release", "list"): releases(), ("git", "push"): refused},
     )
     capsys.readouterr()  # what `cut` said
     terminal = sys.stdout
@@ -1192,5 +1192,92 @@ def test_an_error_that_ends_publish_is_in_its_log(
     written = (repo / "dist" / "publish-0.1.0.log").read_text()
     assert capsys.readouterr().out in written
     assert written.rstrip().endswith(
-        "CommandError: gh release create exited with status 1: HTTP 422"
+        "CommandError: git push origin exited with status 128: no route to host"
     )
+
+
+DELETE_RELEASE = "       gh release delete v0.1.0 --yes --repo example/segl"
+DELETE_TAG = [
+    "       git push origin --delete refs/tags/v0.1.0",
+    "       git tag -d v0.1.0",
+]
+CLEAN_UP = "     to clean up, run these, and then publish again:"
+LOOK = "       gh release view v0.1.0 --repo example/segl"
+
+
+@pytest.mark.parametrize(
+    ("view", "said"),
+    [
+        pytest.param(
+            Result(0, "true\n"),
+            [
+                "     left behind: tag v0.1.0, here and on origin, and a draft no server sees.",
+                CLEAN_UP,
+                DELETE_RELEASE,
+                *DELETE_TAG,
+            ],
+            id="a draft",
+        ),
+        pytest.param(
+            Result(1, "", "release not found\n"),
+            [
+                "     left behind: tag v0.1.0, here and on origin. GitHub has no release of it.",
+                CLEAN_UP,
+                *DELETE_TAG,
+            ],
+            id="no release",
+        ),
+        pytest.param(
+            Result(0, "false\n"),
+            [
+                "     release v0.1.0 is on GitHub all the same, and servers can take it."
+                " Check its files:",
+                LOOK,
+            ],
+            id="a release that is out",
+        ),
+        pytest.param(
+            Result(1, "", "HTTP 500\n"),
+            [
+                "     left behind: tag v0.1.0, here and on origin. GitHub did not say if it has a"
+                " release. Look first, and go on only if it is a draft or is not there:",
+                LOOK,
+                CLEAN_UP,
+                DELETE_RELEASE,
+                *DELETE_TAG,
+            ],
+            id="no answer",
+        ),
+    ],
+)
+def test_a_release_that_github_does_not_create_says_what_is_left_and_how_to_clean_up(
+    view: Result,
+    said: list[str],
+    repo: Path,
+    fake_runner,
+    fake_sources,
+    run_git,
+    release_key: Path,
+    capsys,
+) -> None:
+    refused = CommandError("gh release create exited with status 1: HTTP 500")
+    runner = publishable(
+        repo,
+        fake_runner,
+        fake_sources,
+        run_git,
+        {
+            ("gh", "release", "list"): releases(),
+            ("gh", "release", "create"): refused,
+            ("gh", "release", "view"): view,
+        },
+    )
+
+    assert publish(repo, runner, fake_sources(runner)) == 1
+
+    out = capsys.readouterr().out.splitlines()
+    failed = out.index("not published: gh release create exited with status 1: HTTP 500")
+    assert out[failed + 1 :] == said
+    # It only says so: nothing is removed.
+    assert runner.called("gh", "release", "delete") == []
+    assert run_git(repo, "tag", "--list").split() == ["v0.1.0"]

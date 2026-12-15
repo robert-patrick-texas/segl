@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+A clean-up message for a release that GitHub does not create.
+
+### Fixed
+
+- When `gh release create` fails, `release.py publish` says what is left behind and prints the commands that remove it. It asks GitHub first. It prints no such command for a release that is out all the same.
+
 ## 0.15.2 — 2026-12-15
 
 A check of each element a whiteboard takes, made with the editor's own code.
