@@ -2377,3 +2377,13 @@ This file is the source of truth for what is done and what to do next. Update it
   - `deploy/debian/real-update-test.sh v0.15.1` passed twice on the new image, `all 45 checks passed`, in 63 and 40 seconds. The lists took 16 seconds and 2.
   - A slow download of a release from GitHub can still make the checks slow. This change does not touch that.
   - `CHANGELOG.md` has both under `Unreleased`: a summary and 3 Fixed, with the one of `742d15c`.
+- 2026-12-15: Version 0.15.3 is cut. The user asked for it. It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at the user's terminal. Evidence:
+  - Before the cut: the tree was clean, three commits ahead of `origin/main` (`71ea877`, `dd0e6e3`, and the entries above). The suite had passed on all but the ledger. `check --gate` gave `gate: every component is current or held`, so nothing moved.
+  - `python3 scripts/release.py cut` printed ``cut 0.15.3. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 44 seconds, from 05:51:54 to 05:54:38:
+    - `known good: the checks of what changed passed here (2026-12-15T05:51:03-05:00). Changed since: 1 file`, and pytest `119 passed`.
+    - `checking the version change to 0.15.3`, 4 files: pytest `2737 passed in 29.71s`, and the browser tests it chose `36 passed` in the dev container.
+  - What it wrote: the version in `versions.toml`, `pyproject.toml`, and `uv.lock`. In `CHANGELOG.md`, the heading `## 0.15.3 — 2026-12-15` stands over what was `Unreleased`, with an empty `Unreleased` above it. The section has the summary and 3 Fixed.
+  - `python3 scripts/release.py notes` prints the notes of 0.15.3, 16,482 bytes. `### Lines of code` has `| **All** | **321** | **58,969** | **14,452** | **12,505** | **41,058** | **5,406** |`.
+  - `git diff --stat v0.15.2 HEAD -- deploy src/segl` lists `deploy/debian/Containerfile.systemd` alone, the image of the install test. No setting, nginx file, or unit changed, and there is no migration. The WebSocket's messages are as they were.
+  - There are no Additional Notes: nothing is held, and a server keeps every element it has.
+  - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.

@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.15.3 — 2026-12-15
+
 A bound on how far a shape on a whiteboard may reach, and a clean-up message for a release that GitHub does not create.
 
 ### Fixed
