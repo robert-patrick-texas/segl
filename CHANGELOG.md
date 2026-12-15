@@ -4,10 +4,11 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-A clean-up message for a release that GitHub does not create.
+A bound on how far a shape on a whiteboard may reach, and a clean-up message for a release that GitHub does not create.
 
 ### Fixed
 
+- A whiteboard takes a shape that stays within 1,000,000 pixels of the canvas's origin, the top left corner of a new canvas. The editor itself calls a new shape past that too large. A shape that reaches past it is left out, and the rest of the drawing shows. A pattern fill of more than about 25,000 lines shows as a solid fill. With the editor's thinnest pen, that is a shape whose width and height add up to more than 100,000. A pen width, roughness, text size, or line height far past the editor's own is left off, and the shape gets the editor's own. T-009 in the test plan holds it.
 - When `gh release create` fails, `release.py publish` says what is left behind and prints the commands that remove it. It asks GitHub first. It prints no such command for a release that is out all the same.
 
 ## 0.15.2 — 2026-12-15

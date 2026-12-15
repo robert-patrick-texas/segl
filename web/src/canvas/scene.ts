@@ -36,6 +36,17 @@ export function isHtmlBox(element: unknown): boolean {
 type Fits = (value: unknown) => boolean;
 const isText: Fits = (value) => typeof value === 'string';
 const isNumber: Fits = (value) => typeof value === 'number';
+/** The fills the editor has: one color, and three patterns of lines. */
+const isFill: Fits = (value) =>
+	['solid', 'hachure', 'cross-hatch', 'zigzag'].includes(value as string);
+/** A number from 0 to `most`. */
+const isUpTo =
+	(most: number): Fits =>
+	(value) =>
+		isNumber(value) && Number(value) >= 0 && Number(value) <= most;
+/** Rounded corners. A shape may set a radius of its own, `value`. */
+const isRoundness: Fits = (value) =>
+	!isRecord(value) || value['value'] == null || isUpTo(Infinity)(value['value']);
 /** One end of an arrow, on a shape. The editor fills in what it has not. */
 const isBinding: Fits = (value) => {
 	if (!isRecord(value)) return false;
@@ -55,11 +66,16 @@ const FIELDS: Record<string, Fits> = {
 	width: isNumber,
 	height: isNumber,
 	angle: isNumber,
-	strokeWidth: isNumber,
-	roughness: isNumber,
+	// The editor offers 1, 2, and 4.
+	strokeWidth: isUpTo(1000),
+	// How uneven a line is drawn. The editor offers 0, 1, and 2.
+	roughness: isUpTo(100),
+	roundness: isRoundness,
+	fillStyle: isFill,
 	opacity: isNumber,
 	seed: isNumber,
-	lineHeight: isNumber,
+	// A part of the text's size: 1.25 in a new text.
+	lineHeight: isUpTo(10),
 	link: isText,
 	name: isText,
 	originalText: isText,
@@ -85,7 +101,9 @@ function withKnownFields(element: Record<string, unknown>): Record<string, unkno
 
 /** The size the editor starts a new text with. */
 const FONT_SIZE = 20;
-const isSize = (value: unknown): value is number => Number.isFinite(value) && Number(value) > 0;
+/** The editor makes a shape larger to fit its label, so a size has a bound too. */
+const isSize = (value: unknown): value is number =>
+	isNumber(value) && Number(value) > 0 && Number(value) <= 100_000;
 
 /**
  * A text with a size the editor can read, since it has none of its own for a
@@ -101,6 +119,20 @@ function withTextSize(text: Record<string, unknown>): Record<string, unknown> {
 	return { ...rest, fontSize: isSize(text['fontSize']) ? text['fontSize'] : FONT_SIZE };
 }
 
+/**
+ * How far from the canvas's origin an element may reach, on every side. The
+ * pinned editor names the same bound: it calls a new element past it too large.
+ */
+const FARTHEST = 1_000_000;
+
+/** The most lines in the pattern of one shape. The editor draws each of them again at each zoom. */
+const MOST_LINES = 25_000;
+
+/** About how many lines a pattern over a shape of this size has. */
+function patternLines(width: number, height: number, strokeWidth: number): number {
+	return (width + height) / Math.max(4 * strokeWidth, 0.1);
+}
+
 /** A shape with no place in the drawing order. The editor gives it the one after its neighbor's. */
 const NEIGHBOR = { id: 'neighbor', type: 'rectangle', width: 1, height: 1 };
 
@@ -110,19 +142,26 @@ const NEIGHBOR = { id: 'neighbor', type: 'rectangle', width: 1, height: 1 };
  * scene. Here a field of the wrong kind is made null (`FIELDS`), and a text with
  * no size gets one. Then the editor's own code is the judge: it restores the
  * element, beside another so that it reads the element's `index` too, and
- * measures it in numbers. The result is thrown away. An element whose `index`
- * alone is at fault loses it, and the editor gives it a new place in the
- * drawing order.
+ * measures it in numbers, none of them past `FARTHEST`. The result is thrown
+ * away. An element whose `index` alone is at fault loses it, and the editor
+ * gives it a new place in the drawing order. A pattern of more than
+ * `MOST_LINES` is made a solid fill.
  */
 export function readable<T>(element: T): T | null {
 	if (!isRecord(element)) return null;
 	const fields = withKnownFields(element);
-	const known = (fields['type'] === 'text' ? withTextSize(fields) : fields) as T;
+	const known = fields['type'] === 'text' ? withTextSize(fields) : fields;
 	for (const each of [known, { ...known, index: null }]) {
 		try {
-			const pair = [each, NEIGHBOR] as unknown as ExcalidrawElement[];
-			const bounds = getCommonBounds(restoreElements(pair, null, { repairBindings: true }));
-			if (bounds.every(Number.isFinite)) return each;
+			// Measured with a solid fill: the editor draws a line, with its
+			// pattern, to measure it.
+			const pair = [{ ...each, fillStyle: 'solid' }, NEIGHBOR] as unknown as ExcalidrawElement[];
+			const [own] = restoreElements(pair, null, { repairBindings: true });
+			const bounds = getCommonBounds([own!]);
+			if (!bounds.every((side) => Math.abs(side) <= FARTHEST)) continue;
+			const [left, top, right, bottom] = bounds;
+			const lines = patternLines(right - left, bottom - top, own!.strokeWidth);
+			return (lines > MOST_LINES ? { ...each, fillStyle: 'solid' } : each) as T;
 		} catch {
 			// Not in this form.
 		}

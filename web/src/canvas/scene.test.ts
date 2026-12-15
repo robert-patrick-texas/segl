@@ -25,11 +25,24 @@ vi.mock('@excalidraw/excalidraw', () => {
 	};
 	const [restore, order, measure] = [refuse('points'), refuse('index'), refuse('pressures')];
 	return {
-		restoreElements: (elements: Record<string, unknown>[]) => order(restore(elements)),
-		getCommonBounds: (elements: Record<string, unknown>[]) =>
-			measure(elements).some((each) => each['pressures'] === 'no numbers')
-				? [0, 0, NaN, 0]
-				: [0, 0, 1, 1]
+		restoreElements: (elements: Record<string, unknown>[]) =>
+			order(restore(elements)).map((each) => ({ ...each, strokeWidth: each['strokeWidth'] || 2 })),
+		getCommonBounds: (elements: Record<string, unknown>[]) => {
+			const sides = measure(elements).map((element) => {
+				if (element['fillStyle'] !== 'solid') throw new Error('its pattern was drawn');
+				if (element['pressures'] === 'no numbers') return [0, 0, NaN, 0] as const;
+				const [x, y, width, height] = ['x', 'y', 'width', 'height'].map((field) =>
+					Number(element[field] ?? 0)
+				) as [number, number, number, number];
+				return [x, y, x + width, y + height] as const;
+			});
+			return [
+				Math.min(...sides.map(([left]) => left)),
+				Math.min(...sides.map(([, top]) => top)),
+				Math.max(...sides.map(([, , right]) => right)),
+				Math.max(...sides.map(([, , , bottom]) => bottom))
+			];
+		}
 	};
 });
 
@@ -93,7 +106,15 @@ test.each([
 	['height', [5]],
 	['angle', true],
 	['strokeWidth', 'a'],
+	['strokeWidth', 1001],
+	['strokeWidth', -1],
 	['roughness', 'a'],
+	['roughness', 101],
+	['roughness', -1],
+	['roundness', { type: 3, value: -1 }],
+	['roundness', { type: 3, value: 'a' }],
+	['fillStyle', 5],
+	['fillStyle', 'dots'],
 	['opacity', {}],
 	['seed', 'a'],
 	['name', {}],
@@ -108,6 +129,8 @@ test.each([
 	['boundElements', 5],
 	['boundElements', [null]],
 	['lineHeight', {}],
+	['lineHeight', 10.5],
+	['lineHeight', -1],
 	['startBinding', 5],
 	['startBinding', { elementId: 5, focus: 0, gap: 1 }],
 	['endBinding', { elementId: 'b', focus: 'a', gap: 1 }],
@@ -120,7 +143,7 @@ test.each([
 	});
 });
 
-test.each(['a', null, undefined, {}, 0, -5])(
+test.each(['a', null, undefined, {}, 0, -5, 100_001, 1e300])(
 	'a text of size %j gets the size of a new one',
 	(fontSize) => {
 		const text = { id: 'a', type: 'text', text: 'router', fontSize };
@@ -137,20 +160,23 @@ test('an old text has its size in `font`, and its size is that number too', () =
 	expect(initialDataFrom({ elements: [text] })).toEqual({ elements: [{ ...text, fontSize: 36 }] });
 });
 
-test.each(['a', '', 5, null, '0px Virgil'])('a `font` that is %j is left off', (font) => {
-	const text = { id: 'a', type: 'text', text: 'router' };
-	const elements = [
-		{ ...text, font },
-		{ ...text, font, fontSize: 28 }
-	];
+test.each(['a', '', 5, null, '0px Virgil', '1e300px Virgil'])(
+	'a `font` that is %j is left off',
+	(font) => {
+		const text = { id: 'a', type: 'text', text: 'router' };
+		const elements = [
+			{ ...text, font },
+			{ ...text, font, fontSize: 28 }
+		];
 
-	expect(initialDataFrom({ elements })).toStrictEqual({
-		elements: [
-			{ ...text, fontSize: 20 },
-			{ ...text, fontSize: 28 }
-		]
-	});
-});
+		expect(initialDataFrom({ elements })).toStrictEqual({
+			elements: [
+				{ ...text, fontSize: 20 },
+				{ ...text, fontSize: 28 }
+			]
+		});
+	}
+);
 
 test('what is not an element is left out', () => {
 	expect(initialDataFrom({ elements: [null, 5, 'a', []] })).toEqual({ elements: [] });
@@ -161,6 +187,7 @@ test('an element with every field of the right kind is handed on as it is', () =
 		...{ id: 'a', type: 'frame', name: 'Site A', index: 'a1V', link: null, seed: 1 },
 		...{ x: 0, y: -5.5, width: 80, height: 50, angle: 0, strokeWidth: 1, roughness: 0 },
 		...{ opacity: 100, groupIds: [], boundElements: [{ id: 'b', type: 'arrow' }] },
+		...{ fillStyle: 'cross-hatch', roundness: { type: 3, value: 32 } },
 		...{ originalText: '', customData: { other: { tool: 5 } }, fontSize: 20, lineHeight: 1.25 },
 		startBinding: { elementId: 'b', focus: -0.2, gap: 1, fixedPoint: [0.5, 1] },
 		endBinding: { elementId: 'c', focus: 0, gap: 5, fixedPoint: null }
@@ -200,3 +227,61 @@ test('an element with an index the editor cannot use stays, with none', () => {
 		elements: [shape, { ...misplaced, index: null }]
 	});
 });
+
+test.each([
+	{ x: 1_000_001 },
+	{ x: -1_000_001 },
+	{ y: 1e300 },
+	{ x: 999_990, width: 20 },
+	{ y: -999_990, height: -20 },
+	{ width: 1e308 }
+])('an element that reaches past the bound is left out: %j', (place) => {
+	const shape = { id: 'a', type: 'rectangle' };
+
+	expect(initialDataFrom({ elements: [shape, { id: 'b', type: 'ellipse', ...place }] })).toEqual({
+		elements: [shape]
+	});
+});
+
+test('an element that reaches the bound and no further stays as it is', () => {
+	const wide = { x: -1_000_000, y: 999_950, width: 2_000_000, height: 50, fillStyle: 'solid' };
+	const element = { id: 'a', type: 'rectangle', ...wide };
+
+	expect(initialDataFrom({ elements: [element] })).toEqual({ elements: [element] });
+});
+
+test.each([{ type: 3 }, { type: 2, value: null }, { type: 3, value: 0 }])(
+	'rounded corners stay as they are: %j',
+	(roundness) => {
+		const element = { id: 'a', type: 'rectangle', roundness };
+
+		expect(initialDataFrom({ elements: [element] }).elements![0]).toBe(element);
+	}
+);
+
+test('a small shape far from the origin keeps its pattern', () => {
+	const place = { x: 999_000, y: -999_000, width: 80, height: 50, strokeWidth: 1 };
+	const element = { id: 'a', type: 'rectangle', fillStyle: 'hachure', ...place };
+
+	expect(initialDataFrom({ elements: [element] }).elements![0]).toBe(element);
+});
+
+test.each([
+	{ strokeWidth: 1, most: 100_000 },
+	{ strokeWidth: 4, most: 400_000 },
+	{ strokeWidth: 0.001, most: 2_500 },
+	// The editor's own pen, for an element that names none.
+	{ strokeWidth: null, most: 200_000 }
+])(
+	'a pattern over a shape $most wide and high together stays, and over a larger one is solid',
+	({ strokeWidth, most }) => {
+		const shape = { id: 'a', type: 'line', fillStyle: 'hachure', strokeWidth, height: most / 4 };
+		const full = { ...shape, width: most - most / 4 };
+		const over = { ...shape, width: full.width + 1 };
+
+		expect(initialDataFrom({ elements: [full] }).elements![0]).toBe(full);
+		expect(initialDataFrom({ elements: [over] })).toEqual({
+			elements: [{ ...over, fillStyle: 'solid' }]
+		});
+	}
+);

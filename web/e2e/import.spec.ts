@@ -681,6 +681,127 @@ test('an element with a field the editor cannot read is left out in every browse
 	}
 });
 
+test('a shape past the bound of the canvas is left out, and a pattern of too many lines is solid', async ({
+	page,
+	person,
+	request,
+	baseURL
+}) => {
+	// The server keeps each element as it came. Each browser holds what it takes
+	// to the bound the editor itself has, 1,000,000 from the canvas's origin.
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const filled = { backgroundColor: '#ffc9c9', strokeWidth: 1 };
+	const far: Record<string, Record<string, unknown>> = {
+		'far-right': { x: 1e300 },
+		'far-up': { y: -1_000_100 },
+		'wide-ellipse': { type: 'ellipse', width: 1e308, height: 1e308 },
+		'wide-line': {
+			type: 'line',
+			points: [
+				[0, 0],
+				[1e300, 10]
+			]
+		}
+	};
+	const near: Record<string, Record<string, unknown>> = {
+		'edge-hachure': { ...filled, fillStyle: 'hachure', x: 999_900 },
+		'wide-solid': { ...filled, fillStyle: 'solid', width: 900_000, height: 900_000 },
+		'small-hachure': { ...filled, fillStyle: 'hachure' },
+		'wide-hachure': { ...filled, fillStyle: 'hachure', width: 900_000, height: 900_000 },
+		'wide-zigzag': { ...filled, fillStyle: 'zigzag', type: 'ellipse', width: 900_000 },
+		'wide-loop': {
+			...{ ...filled, fillStyle: 'cross-hatch', type: 'line', strokeWidth: 0.01 },
+			points: [
+				[0, 0],
+				[900_000, 0],
+				[900_000, 900_000],
+				[0, 0]
+			]
+		},
+		'rough-ellipse': { ...filled, fillStyle: 'hachure', type: 'ellipse', roughness: 1e12 },
+		'round-corners': { ...filled, roundness: { type: 3, value: -1e300 } },
+		'wide-pen': {
+			...{ type: 'arrow', strokeWidth: 1e100, endArrowhead: 'circle' },
+			points: [
+				[0, 0],
+				[80, 40]
+			]
+		}
+	};
+	const last = `last-${run}`;
+	const given = [
+		...Object.entries({ ...far, ...near }).map(([name, fields]) => [`${name}-${run}`, fields]),
+		[last, {}]
+	].map(([id, fields], place) =>
+		stored(id as string, `a${place.toString(36)}`, 260 + (place % 8) * 110, {
+			y: 200 + Math.floor(place / 8) * 90,
+			...(fields as Record<string, unknown>)
+		})
+	);
+	const shown = [...Object.keys(near).map((name) => `${name}-${run}`), last].sort();
+	const shownIn = async (browser: Page) => (await elementIds(browser)).sort();
+	const fills = async (browser: Page) => {
+		const elements = (await sceneDocument(browser)).elements as unknown as {
+			id: string;
+			fillStyle: string;
+		}[];
+		return Object.fromEntries(
+			elements
+				.filter(({ id }) => id.includes('hachure') || id.includes('zigzag') || id.includes('loop'))
+				.map(({ id, fillStyle }) => [id.replace(`-${run}`, ''), fillStyle])
+		);
+	};
+
+	// A browser that opens the slot loads the stored scene, as the file had it.
+	const data = { type: 'excalidraw', version: 2, elements: given, files: {} };
+	const imported = await request.post(`api/v1/slots/${slot}/import`, { data });
+	expect(imported.status()).toBe(200);
+	const head = (await (await request.get(`api/v1/slots/${slot}/scene`)).json()) as {
+		scene: { elements: Record<string, unknown>[] };
+	};
+	expect(head.scene.elements).toEqual(expect.arrayContaining(given));
+	const other = await person('Bea');
+	for (const browser of [page, other]) {
+		await joinSlot(browser, slot);
+		expect(await shownIn(browser)).toEqual(shown);
+		expect(await fills(browser)).toEqual({
+			'edge-hachure': 'hachure',
+			'small-hachure': 'hachure',
+			'wide-hachure': 'solid',
+			'wide-zigzag': 'solid',
+			'wide-loop': 'solid'
+		});
+	}
+
+	// The editor can fit all of them in view, and a person can draw there. The
+	// shape has its place in numbers, and reaches the other browser.
+	const canvas = (await page.locator('.excalidraw canvas.interactive').boundingBox())!;
+	await page.mouse.click(canvas.x + 900, canvas.y + 560);
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Shift+1');
+	await page.locator('[data-testid="toolbar-rectangle"]').click({ force: true });
+	await page.mouse.move(canvas.x + 600, canvas.y + 480);
+	await page.mouse.down();
+	await page.mouse.move(canvas.x + 680, canvas.y + 530, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(async () => (await elementIds(page)).length).toBe(shown.length + 1);
+	const drawn = (await elementIds(page)).find((id) => !shown.includes(id))!;
+	expect(await elementOf(page, drawn)).toMatchObject({ x: expect.any(Number), width: 800 });
+	await expect.poll(() => elementIds(other)).toContain(drawn);
+
+	// A newer copy from a socket that reaches past the bound takes the element
+	// off every canvas. The shape sent after it shows.
+	const sent = `sent-${run}`;
+	const url = collabUrl(baseURL, slot);
+	await sendElements(page, url, [stored(last, 'az', 1e300, { version: 2 })]);
+	await sendElements(page, url, [stored(sent, 'azV', 300, {})]);
+	for (const browser of [page, other]) {
+		await expect.poll(() => elementIds(browser)).toContain(sent);
+		expect(await elementIds(browser)).not.toContain(last);
+	}
+});
+
 test("the editor's own way to open a file is gone, and its export is there", async ({ page }) => {
 	// The editor would open a file in this browser's canvas alone.
 	await withoutFilePickers(page);
