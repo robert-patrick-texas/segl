@@ -2362,3 +2362,18 @@ This file is the source of truth for what is done and what to do next. Update it
   - A push of the tag that fails still ends in a traceback, and leaves the tag here alone. `test_an_error_that_ends_publish_is_in_its_log` now uses that case.
   - `python3 scripts/suite.py --changed` passed from 04:28:34 to 04:28:41 by `date`, with pytest `345 passed` in the files it chose. ruff and ty passed on the whole tree.
   - `CHANGELOG.md` has it under `Unreleased`: a summary and 1 Fixed.
+- 2026-12-15: a whiteboard holds each shape to the editor's own bound (`71ea877`). The user asked for it. No task in `TASKS.md` holds it, and Next task stays NONE. Evidence:
+  - `readable` in `web/src/canvas/scene.ts` leaves out an element that reaches past 1,000,000 from the canvas's origin (`FARTHEST`). The pinned editor names the same number: it calls a new element past it too large.
+  - A pattern fill of more than about 25,000 lines is made solid (`MOST_LINES`). `FIELDS` gives a range for the pen width, roughness, line height, and corner radius, and names the editor's four fills. A text's size has a bound in `withTextSize`.
+  - The numbers come from measurements in the pinned editor, in the browser. Each kind of shape was opened, fitted in view, moved, copied, and zoomed at sizes from 10,000 up, and each number field at its extremes. They ran again on the new code.
+  - The new test in `import.spec.ts` opens a slot with such shapes in two browsers. It fits the view, draws a shape, and sends one past the bound on a socket. It failed on the code before it.
+  - A Reviewer who built none of it read the change twice. Its findings are fixed but for one, kept on purpose: a text's size may be as large as 100,000. It read all but the last two edits: a test row and a changelog sentence.
+  - The Reviewer ran 6,119 elements through the check, as the editor and segl's library make them. All but 6 came back as the same object. Five of the 6 were past a limit on purpose, and the sixth is one the editor cannot read.
+  - `python3 scripts/suite.py --changed` passed twice. The first run covered all 8 files: pytest `2704 passed`, `485 passed, 0 failed, 0 flaky, 0 skipped` in the browser, and `systemd-test: all 234 checks passed`. The second covered the last two edits, with the browser tests again.
+- 2026-12-15: the install test's image keeps Ubuntu's `main` component alone (`dd0e6e3`). The user asked why the update checks in `publish` had become slow. Evidence:
+  - The wait was in `apt-get update`, in the container. The same file came from each of the 12 IPv4 addresses of `archive.ubuntu.com` in two rounds. Two addresses were slow in both, at under 1 MB/s, and one in the first round alone. The others gave 6 to 15 MB/s.
+  - In six new containers on the old lists, `apt-get update` took 86 seconds once and 4 to 6 seconds five times.
+  - The package brings in `openssh-client`, which is in `main`. With `main` alone the lists are 4,698 kB, and they were 28.5 MB.
+  - `deploy/debian/real-update-test.sh v0.15.1` passed twice on the new image, `all 45 checks passed`, in 63 and 40 seconds. The lists took 16 seconds and 2.
+  - A slow download of a release from GitHub can still make the checks slow. This change does not touch that.
+  - `CHANGELOG.md` has both under `Unreleased`: a summary and 3 Fixed, with the one of `742d15c`.
