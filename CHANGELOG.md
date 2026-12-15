@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.15.1 — 2026-12-14
+
 A fix for the links of elements on the whiteboards.
 
 ### Fixed

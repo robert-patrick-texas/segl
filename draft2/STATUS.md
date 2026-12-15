@@ -2312,3 +2312,12 @@ This file is the source of truth for what is done and what to do next. Update it
   - After them it passed again, from 20:18:09 to 20:19:06, for the 3 files changed since: pytest `491 passed`, and `27 passed` in `import.spec.ts`.
   - On the final tree it passed again, from 20:28:10 to 20:34:34. It gave pytest `2708 passed`, and Vitest `28 passed` in the files it chose. The browser tests gave `6 group(s) in 4.9 minutes: 479 passed, 0 failed, 0 flaky, 0 skipped`.
   - `CHANGELOG.md` has it under `Unreleased`: a summary and 1 Fixed.
+- 2026-12-14: Version 0.15.1 is cut. The user said "cut 0.16.0", then chose 0.15.1: by the rule, a release with only a Fixed bullet is a patch step. It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at the user's terminal. Evidence:
+  - Before the cut: the tree was clean, two commits ahead of `origin/main` (`05c97ae`, and `a055139`, the entry above). The suite had passed on it. `check --gate` gave `gate: every component is current or held`, so nothing moved.
+  - `python3 scripts/release.py cut` printed ``cut 0.15.1. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 44 seconds, from 21:01:56 to 21:04:40:
+    - `known good: the checks of what changed passed here (2026-12-14T20:34:34-05:00). Changed since: 1 file`, and pytest `119 passed`.
+    - `checking the version change to 0.15.1`, 4 files: pytest `2733 passed in 31.57s`, and `e2e/slot.spec.ts` `36 passed` in the dev container.
+  - What it wrote: `version = "0.15.1"` in `versions.toml`, `pyproject.toml`, and `uv.lock`. In `CHANGELOG.md`, the heading `## 0.15.1 — 2026-12-14` stands over what was `Unreleased`, with an empty `Unreleased` above it. The section has the summary and 1 Fixed.
+  - `python3 scripts/release.py notes` prints the notes of 0.15.1, 15,577 bytes. `### Lines of code` has `| **All** | **321** | **58,307** | **14,374** | **12,408** | **40,521** | **5,378** |`.
+  - `git diff --stat v0.15.0 HEAD -- deploy src/segl` lists nothing: no setting, nginx file, or unit changed. There is no migration and no change to the WebSocket's messages. There are no Additional Notes: nothing is held, and no data is lost.
+  - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.
