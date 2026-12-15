@@ -2387,3 +2387,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `git diff --stat v0.15.2 HEAD -- deploy src/segl` lists `deploy/debian/Containerfile.systemd` alone, the image of the install test. No setting, nginx file, or unit changed, and there is no migration. The WebSocket's messages are as they were.
   - There are no Additional Notes: nothing is held, and a server keeps every element it has.
   - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.
+- 2026-12-15: vite 8.4.4 moves into 0.15.3 before its publish. CI run 49523621589 and Pages run 49523621544 succeeded on `d56084d`, and then `check --gate` passed at 06:04. vite 8.4.4 came out at 06:26. Evidence:
+  - The user ran `publish-segl.sh` at 09:52 and at 09:54. Each run stopped in its preflight with `web vite 8.4.3: newer 8.4.4` and `FAIL every component is current or held`. Nothing was tagged, signed, or published.
+  - `python3 scripts/release.py upgrade` exited 0, from 09:58:06 to 10:05:10 by `date`. It printed `web vite 8.4.3: moved to 8.4.4` and `web/package-lock.json: refreshed`.
+  - The whole suite passed with the move: pytest `2737 passed`, Vitest `1388 passed`, and in the dev container `6 group(s) in 4.9 minutes: 485 passed, 0 failed, 0 flaky, 0 skipped`.
+  - Below the pin, rolldown moved to 1.5.0, magic-string to 1.5.0, and `@oxc-project/types` to 0.162.0. Nothing is held.
+  - The 0.15.3 section of `CHANGELOG.md`, not yet published, names vite under Additional Notes. A Changed bullet would make it a minor step (`docs/RELEASING.md`), and vite only builds the page.
+  - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.

@@ -55,7 +55,7 @@ react-router = "8.5.4"
 "@vitejs/plugin-react" = "6.3.1"
 prettier = "3.10.3"
 typescript = "7.0.2"
-vite = "8.4.3"
+vite = "8.4.4"
 vitest = "5.1.2"
 
 # drawio's editor, Diagram mode on slot 9 (D2-039), from its GitHub

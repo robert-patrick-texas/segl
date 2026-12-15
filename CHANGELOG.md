@@ -14,6 +14,10 @@ A bound on how far a shape on a whiteboard may reach, and a clean-up message for
 - The package's install test and `publish`'s update checks take their package lists from Ubuntu's `main` component alone, which has all they need. The lists are 5 MB, not 29, so a slow Ubuntu server holds a test up for less time.
 - When `gh release create` fails, `release.py publish` says what is left behind and prints the commands that remove it. It asks GitHub first. It prints no such command for a release that is out all the same.
 
+### Additional Notes
+
+- vite 8.4.4, which builds the web page, moved by `scripts/release.py upgrade` after the whole suite passed with it. Below it, rolldown moved to 1.5.0 and magic-string to 1.5.0. Nothing is held.
+
 ## 0.15.2 — 2026-12-15
 
 A check of each element a whiteboard takes, made with the editor's own code.
