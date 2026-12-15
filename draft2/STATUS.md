@@ -2,7 +2,7 @@
 
 This file is the source of truth for what is done and what to do next. Update it at the end of every task. Do not mark a task complete unless its acceptance commands were run and passed.
 
-- Updated: 2026-12-14
+- Updated: 2026-12-15
 - Phase: P1, network objects and Diagram mode (`docs/ROADMAP.md`). P0's gate passed (T13)
 - Next task: NONE
 - Completed: T00, T00b, T01, T01b, T02, T03, T04, T05, T06, T07, T08, T09, T10, T10b, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21
@@ -2330,3 +2330,14 @@ This file is the source of truth for what is done and what to do next. Update it
   - Then came `a server on v0.15.0 takes 0.15.1 from GitHub: all 45 checks passed`, at 2:05.
   - The last line: `done: v0.15.1 is published, and every check passed`. `git ls-remote --tags origin 'v0.15.1^{}'` names `3272c99`.
   - `dist/` holds the packages of 0.15.0 and 0.15.1. The older one goes only at the user's word.
+- 2026-12-15: a whiteboard checks each element it takes (`a210eb6`). The user asked for it. No task in `TASKS.md` holds it, and Next task stays NONE. Evidence:
+  - `readable` in `web/src/canvas/scene.ts` is the one check, for the scene a page loads and for what the server sends. Its table, `FIELDS`, says what the editor reads a field as. A field of another kind is made null, and the element stays. `withTextSize` gives a text with no size one. An old text's size comes from its `font`.
+  - Then the editor's own `restoreElements` and `getCommonBounds` judge the element, and the bounds must be numbers. An element that fails is left out. One that fails only for its `index` gets a new place.
+  - When a newer copy cannot be read, `restored` in `editor.ts` takes the canvas's own copy as deleted, at its own place. `imageFiles` looks a file up among the names the editor holds, and no other.
+  - The new test in `import.spec.ts` opens a slot that holds such elements. It changes three texts, fits the view, draws, and moves every shape. Then it imports the file into two open browsers and sends a newer copy on a socket. It failed on the code before it.
+  - Faults put in on purpose: the test failed with each of 15 parts of the check taken out. Twelve of those runs came before the Reviewer's last findings were fixed, and three after. Vitest holds the rules of the table and of the text size.
+  - A Reviewer who built none of it read the change twice, with scripts and browser runs of its own. The faults it found in the change are fixed. Its scripts and its scenes ran again on the fixed code, and each scene opened. It did not read the last fixes.
+  - Its random search ran on the final code in the editor's production build: 400,000 scenes, and none made the editor's restore or bounds fail.
+  - Cost on the final code, in Node: 5,000 elements take 29 to 94 ms, by kind. Each came out as the same object.
+  - `python3 scripts/suite.py --changed` passed on the final tree, from 03:49:25 to 03:56:19 by `date`. It gave pytest `2700 passed`, and Vitest `72 passed` in the files it chose. The browser tests gave `6 group(s) in 5.0 minutes: 482 passed, 0 failed, 0 flaky, 0 skipped`.
+  - `CHANGELOG.md` has it under `Unreleased`: a summary and 1 Fixed.
