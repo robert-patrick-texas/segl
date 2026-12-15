@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.15.2 — 2026-12-15
+
 A check of each element a whiteboard takes, made with the editor's own code.
 
 ### Fixed
