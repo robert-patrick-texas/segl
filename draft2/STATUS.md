@@ -2356,3 +2356,9 @@ This file is the source of truth for what is done and what to do next. Update it
   - `v0.15.1 updates to 0.15.2, from the signed files: all 39 checks passed`. Then came `a server on v0.15.1 takes 0.15.2 from GitHub: all 45 checks passed`.
   - The last line: `done: v0.15.2 is published, and every check passed`. `git ls-remote --tags origin 'v0.15.2^{}'` names `d6e126f`.
   - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+- 2026-12-15: `publish` says how to clean up after a release that GitHub does not create (`742d15c`). The user asked for it, read its four cases, and approved the wording. Evidence:
+  - When `gh release create` fails, `after_failed_create` in `scripts/release_publish.py` asks GitHub with `gh release view`. It tells four cases apart: a draft, no release, a release that is out, and no answer. `publish` prints what is left and the commands, removes nothing, and exits 1.
+  - `tests/test_release_publish.py` holds the four cases. They failed on the code before it, and the file's 61 tests pass with it. Each uses a stand-in for `gh`: none was tried on a real draft.
+  - A push of the tag that fails still ends in a traceback, and leaves the tag here alone. `test_an_error_that_ends_publish_is_in_its_log` now uses that case.
+  - `python3 scripts/suite.py --changed` passed from 04:28:34 to 04:28:41 by `date`, with pytest `345 passed` in the files it chose. ruff and ty passed on the whole tree.
+  - `CHANGELOG.md` has it under `Unreleased`: a summary and 1 Fixed.
