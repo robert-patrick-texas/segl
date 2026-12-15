@@ -2394,3 +2394,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - Below the pin, rolldown moved to 1.5.0, magic-string to 1.5.0, and `@oxc-project/types` to 0.162.0. Nothing is held.
   - The 0.15.3 section of `CHANGELOG.md`, not yet published, names vite under Additional Notes. A Changed bullet would make it a minor step (`docs/RELEASING.md`), and vite only builds the page.
   - Not done: the tag, the signature, and the GitHub Release, which are the user's `publish`, once CI has passed on this commit.
+- 2026-12-15: 0.15.3 is published. The user ran `publish-segl.sh`. The run's last line says every check passed, so the entry is from the log, `dist/publish-0.15.3.log`. Evidence:
+  - CI run 49571402185 and Pages run 49571402027 succeeded on `1d170a8`, and then `check --gate` passed.
+  - The log holds three runs. The first two stopped at the gate for vite (the entry above). The third, from 11:33:32, has 17 `ok` and no `FAIL`. `dist/segl_0.15.3_amd64.deb` is the package CI installed and tested.
+  - `v0.15.2 updates to 0.15.3, from the signed files: all 39 checks passed`, at 0:38. Then came `a server on v0.15.2 takes 0.15.3 from GitHub: all 45 checks passed`, at 0:55. They took 2:17 and 2:52 at 0.15.2.
+  - The last line: `done: v0.15.3 is published, and every check passed`. `git ls-remote --tags origin 'v0.15.3^{}'` names `1d170a8`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.15.2 and 0.15.3. The older one goes only at the user's word.
