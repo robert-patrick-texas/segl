@@ -7,7 +7,11 @@
 # Ubuntu, nginx, the tool that makes the snakeoil certificate, and curl. It
 # has no Python, so segl can only be running its own.
 FROM docker.io/library/ubuntu:26.04
-RUN apt-get update \
+# Ubuntu's main component has all that segl and this test need. The package
+# lists are then 5 MB, not 29, each time a test asks for them. That matters
+# when apt picks one of Ubuntu's slow servers.
+RUN sed -i 's/^Components: .*/Components: main/' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl dbus nginx ssl-cert systemd systemd-sysv \
     && rm -rf /var/lib/apt/lists/*
