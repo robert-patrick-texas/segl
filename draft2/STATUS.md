@@ -2302,3 +2302,13 @@ This file is the source of truth for what is done and what to do next. Update it
   - Then came `a server on v0.14.0 takes 0.15.0 from GitHub: all 45 checks passed`, at 0:37. That test keeps every line of the site's settings, and `segl check` passes on them under 0.15.0. It does not look for the new setting, `embed_sites`. A Reviewer merged the new example into the example of each earlier release, and each gained `embed_sites` alone.
   - The last line: `done: v0.15.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.15.0^{}'` names `bc6b376`.
   - `dist/` holds the packages of 0.13.0, 0.14.0, and 0.15.0. The older two go only at the user's word.
+- 2026-12-14: a whiteboard takes an element's `link` only as text (`05c97ae`). The user asked for it. No task in `TASKS.md` holds it, and Next task stays NONE. Evidence:
+  - The pinned editor reads an element's `link` as text. The canvas adapter now takes a link of any other kind as none (`withTextLink`). It does so in the scene a page loads and in what the server sends.
+  - The new test in `import.spec.ts` imports such a file into two open browsers, and opens the slot in a third. Then it sends one more such element on a socket. It failed on the code before it, at all three mounts.
+  - A Reviewer who built none of it found the fix complete for `link`. Its test finding is fixed: the test's elements had no `index`, so an open browser wrote them back with no link. The test now gives each a place, and checks that the server still holds the links as the file had them. With the load half of the fix taken out, the test fails where the later browser opens the slot.
+  - Two more of its findings are fixed. Two test plan sentences now say only what the test checks, and a changelog sentence that could mislead is gone.
+  - Vitest: with each half of the fix taken out, its own new cases fail (6 in `scene.test.ts`, 1 in `editor.test.ts`).
+  - Before the Reviewer's fixes, `python3 scripts/suite.py --changed` passed from 19:58:30 to 20:05:07 by `date`. It gave pytest `2700 passed`, and Vitest `28 passed` in the files it chose. The browser tests gave `6 group(s) in 4.9 minutes: 479 passed, 0 failed, 0 flaky, 0 skipped`.
+  - After them it passed again, from 20:18:09 to 20:19:06, for the 3 files changed since: pytest `491 passed`, and `27 passed` in `import.spec.ts`.
+  - On the final tree it passed again, from 20:28:10 to 20:34:34. It gave pytest `2708 passed`, and Vitest `28 passed` in the files it chose. The browser tests gave `6 group(s) in 4.9 minutes: 479 passed, 0 failed, 0 flaky, 0 skipped`.
+  - `CHANGELOG.md` has it under `Unreleased`: a summary and 1 Fixed.
