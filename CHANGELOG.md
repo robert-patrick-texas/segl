@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+A fix for the links of elements on the whiteboards.
+
+### Fixed
+
+- A whiteboard takes an element's `link` only as text. A link of another kind, such as a number or a list, is left off, and the element shows with no link. T-009 in the test plan holds it.
+
 ## 0.15.0 — 2026-12-14
 
 A list of the sites whose web pages a whiteboard may show, and a fix for posts on X, Reddit, and GitHub Gist. The list is empty as installed, which takes any site, as before.

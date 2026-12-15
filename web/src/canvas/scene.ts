@@ -32,16 +32,29 @@ export function isHtmlBox(element: unknown): boolean {
 }
 
 /**
+ * Return an element with a `link` that is not text made null, the editor's
+ * "no link": the editor reads a link as text. The server keeps an element as
+ * it came, from a file, a socket, or the stored scene.
+ */
+export function withTextLink<T>(element: T): T {
+	if (!isRecord(element)) return element;
+	const { link } = element;
+	return link == null || typeof link === 'string' ? element : { ...element, link: null };
+}
+
+/**
  * Pick the parts of a stored document the editor restores: its elements, less
- * any box of HTML, the app state it saved, and its files. The editor checks
- * and repairs each element itself. Anything else, such as a document that is not an object,
- * gives an empty canvas, not an error.
+ * any box of HTML and any link that is not text, the app state it saved, and
+ * its files. The editor checks and repairs each element itself. Anything else,
+ * such as a document that is not an object, gives an empty canvas, not an error.
  */
 export function initialDataFrom(document: unknown): ExcalidrawInitialDataState {
 	if (!isRecord(document)) return { elements: [] };
 	const { elements, appState, files } = document;
 	return {
-		elements: Array.isArray(elements) ? elements.filter((each) => !isHtmlBox(each)) : [],
+		elements: Array.isArray(elements)
+			? elements.filter((each) => !isHtmlBox(each)).map(withTextLink)
+			: [],
 		...(isRecord(appState) ? { appState } : {}),
 		...(isRecord(files) ? { files: files as ExcalidrawInitialDataState['files'] } : {})
 	};

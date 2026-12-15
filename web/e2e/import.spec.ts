@@ -21,10 +21,11 @@
  * limits, and an import across a kill of the server.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import {
 	canvasImages,
 	chooseImport,
+	collabUrl,
 	confirmImport,
 	connectionStatus,
 	drawRectangle,
@@ -385,6 +386,143 @@ test('a file that is not a scene is refused in words, and nothing changes', asyn
 	await expect(control.getByRole('alert')).toHaveText('That file is larger than this segl takes.');
 	expect(await slotEpoch(request, slot)).toBe(epoch);
 	expect(await elementIds(page)).toContain(drawn);
+});
+
+/**
+ * A rectangle as a scene file or a socket carries one, with `link` as given.
+ * It has its place in the drawing order, `index`: an editor gives one that has
+ * none a place of its own, and sends it back as a new version.
+ */
+function linked(id: string, index: string, x: number, link: unknown): Record<string, unknown> {
+	return {
+		id,
+		type: 'rectangle',
+		version: 1,
+		versionNonce: 1,
+		index,
+		isDeleted: false,
+		x,
+		y: -220,
+		width: 80,
+		height: 50,
+		link
+	};
+}
+
+/** The link of each of these elements on the page's canvas, by id. */
+async function linksOf(page: Page, ids: readonly string[]): Promise<Record<string, unknown>> {
+	const elements = (await sceneDocument(page)).elements as unknown as {
+		id: string;
+		link: unknown;
+	}[];
+	return Object.fromEntries(
+		elements.filter((element) => ids.includes(element.id)).map(({ id, link }) => [id, link])
+	);
+}
+
+/**
+ * Send one element on a socket of the page's own, as a client other than the
+ * editor could, and wait until the server says it is saved.
+ */
+async function sendElement(page: Page, url: string, element: unknown): Promise<void> {
+	const answer = await page.evaluate(
+		([address, sent]) =>
+			new Promise<string>((resolve) => {
+				const socket = new WebSocket(address);
+				const done = (said: string) => {
+					socket.close();
+					resolve(said);
+				};
+				socket.onopen = () =>
+					socket.send(
+						JSON.stringify({ type: 'hello', clientId: 'raw-1', displayName: null, editToken: '' })
+					);
+				socket.onmessage = (event) => {
+					const message = JSON.parse(String(event.data)) as Record<string, unknown>;
+					if (message['type'] === 'scene') {
+						socket.send(
+							JSON.stringify({
+								type: 'elements',
+								epoch: message['epoch'],
+								seq: 1,
+								elements: [sent]
+							})
+						);
+					}
+					if (message['type'] === 'saved' || message['type'] === 'error') {
+						done(String(message['type']));
+					}
+				};
+				socket.onclose = () => resolve('closed');
+				setTimeout(() => done('no answer'), 5000);
+			}),
+		[url, element] as const
+	);
+	expect(answer).toBe('saved');
+}
+
+test('a link that is not text is dropped in every browser', async ({
+	page,
+	person,
+	request,
+	baseURL
+}) => {
+	// The editor reads a link as text. The server keeps each element as it
+	// came, and each browser leaves off a link of any other kind.
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const given = [
+		linked(`number-${run}`, 'a0', -300, 5),
+		linked(`list-${run}`, 'a1', -150, ['https://example.com/']),
+		linked(`object-${run}`, 'a2', 0, { url: 'https://example.com/' }),
+		linked(`text-${run}`, 'a3', 150, 'https://example.com/')
+	];
+	const ids = given.map((element) => element.id as string);
+	const expected = {
+		[`number-${run}`]: null,
+		[`list-${run}`]: null,
+		[`object-${run}`]: null,
+		[`text-${run}`]: 'https://example.com/'
+	};
+	const other = await person('Bea');
+	await joinSlot(page, slot);
+	await joinSlot(other, slot);
+
+	// An import: both open browsers put the file's scene in place of theirs.
+	const file = {
+		name: 'links.excalidraw',
+		text: JSON.stringify({ type: 'excalidraw', version: 2, elements: given, files: {} })
+	};
+	await confirmImport(await chooseImport(page, file));
+	for (const browser of [page, other]) {
+		await expect.poll(() => linksOf(browser, ids)).toEqual(expected);
+	}
+	// A shape drawn in the second browser still reaches the first.
+	const drawn = await drawRectangle(other, 250, 60);
+	await expect.poll(() => elementIds(page)).toContain(drawn);
+
+	// A browser that opens the slot now loads the stored scene, which still
+	// holds each link as the file had it.
+	const stored = (await (await request.get(`api/v1/slots/${slot}/scene`)).json()) as {
+		scene: { elements: { id: string; link: unknown }[] };
+	};
+	expect(
+		Object.fromEntries(
+			stored.scene.elements
+				.filter((element) => ids.includes(element.id))
+				.map(({ id, link }) => [id, link])
+		)
+	).toEqual(Object.fromEntries(given.map((element) => [element.id, element.link])));
+	const later = await person('Cy');
+	await joinSlot(later, slot);
+	expect(await linksOf(later, ids)).toEqual(expected);
+
+	// An edit from a socket: each open browser merges it into its canvas.
+	const sent = `sent-${run}`;
+	await sendElement(page, collabUrl(baseURL, slot), linked(sent, 'a8', 300, [7]));
+	for (const browser of [page, other, later]) {
+		await expect.poll(() => linksOf(browser, [sent])).toEqual({ [sent]: null });
+	}
 });
 
 test("the editor's own way to open a file is gone, and its export is there", async ({ page }) => {

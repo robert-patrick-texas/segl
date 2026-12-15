@@ -44,7 +44,7 @@ import type { CanvasFile } from '../collab/files.ts';
 import type { Participant } from '../collab/protocol.ts';
 import type { CanvasPeer, SceneEditor } from '../collab/session.ts';
 import { fitArea } from './fit.ts';
-import { isHtmlBox } from './scene.ts';
+import { isHtmlBox, withTextLink } from './scene.ts';
 
 type Remote = Parameters<typeof reconcileElements>[1];
 
@@ -55,11 +55,11 @@ export const UNNAMED = 'Unnamed';
  * Elements as they came off the socket, made into elements the editor can
  * hold: it checks each one and fills in what an older editor left out. A box
  * of HTML is taken as a deleted embed, so every canvas on the slot shows the
- * same: none.
+ * same: none. A link that is not text is taken as none.
  */
 function restored(elements: readonly WireElement[]): Remote {
 	const taken = elements.map((each) =>
-		isHtmlBox(each) ? { ...each, type: 'embeddable', isDeleted: true } : each
+		withTextLink(isHtmlBox(each) ? { ...each, type: 'embeddable', isDeleted: true } : each)
 	);
 	// The package marks elements from elsewhere with a type of their own.
 	return restoreElements(taken as unknown as ExcalidrawElement[], null) as unknown as Remote;

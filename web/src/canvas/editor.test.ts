@@ -122,22 +122,23 @@ describe('a web embed waits for its address', () => {
 	});
 });
 
+/** A mounted editor that holds these elements, and the call that changes its scene. */
+function canvas(elements: object[]) {
+	const updateScene = vi.fn();
+	const api = {
+		getSceneElementsIncludingDeleted: () => elements,
+		getAppState: () => ({}),
+		history: { clear: vi.fn() },
+		updateScene
+	};
+	return { api: api as unknown as Parameters<typeof makeEditor>[0], updateScene };
+}
+
 describe('a box of HTML', () => {
 	const shape = { id: 'a', type: 'rectangle', version: 1, versionNonce: 1 };
 	const own = { id: 'b', type: 'embeddable', version: 1, versionNonce: 1 };
 	const html = { id: 'c', type: 'iframe', version: 1, versionNonce: 1 };
 	const gone = { ...html, type: 'embeddable', isDeleted: true };
-
-	function canvas(elements: object[]) {
-		const updateScene = vi.fn();
-		const api = {
-			getSceneElementsIncludingDeleted: () => elements,
-			getAppState: () => ({}),
-			history: { clear: vi.fn() },
-			updateScene
-		};
-		return { api: api as unknown as Parameters<typeof makeEditor>[0], updateScene };
-	}
 
 	test('from the server is taken as a deleted embed', () => {
 		const { api, updateScene } = canvas([own]);
@@ -167,5 +168,32 @@ describe('a box of HTML', () => {
 			elements: [shape],
 			captureUpdate: 'NEVER'
 		});
+	});
+});
+
+describe('a link that is not text', () => {
+	const text = {
+		id: 'a',
+		type: 'rectangle',
+		version: 1,
+		versionNonce: 1,
+		link: 'https://x.example/'
+	};
+	const number = { id: 'b', type: 'rectangle', version: 1, versionNonce: 1, link: 5 };
+	const html = { id: 'c', type: 'iframe', version: 1, versionNonce: 1, link: { url: 'x' } };
+
+	test('from the server is taken as none, by a merge and by a replace', () => {
+		const { api, updateScene } = canvas([]);
+		const editor = makeEditor(api);
+		const taken = [
+			text,
+			{ ...number, link: null },
+			{ ...html, type: 'embeddable', isDeleted: true, link: null }
+		];
+
+		editor.reconcile([text, number, html]);
+		expect(updateScene).toHaveBeenLastCalledWith({ elements: taken, captureUpdate: 'NEVER' });
+		editor.replace([text, number, html]);
+		expect(updateScene).toHaveBeenLastCalledWith({ elements: taken, captureUpdate: 'NEVER' });
 	});
 });

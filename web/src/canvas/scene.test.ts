@@ -53,3 +53,28 @@ test.each([null, undefined, 'text', 7, [], { elements: 'x', appState: [], files:
 		expect(initialDataFrom(document)).toEqual({ elements: [] });
 	}
 );
+
+test.each([
+	{ kind: 'a number', link: 5 },
+	{ kind: 'a list', link: ['https://example.com/'] },
+	{ kind: 'an object', link: { url: 'https://example.com/' } },
+	{ kind: 'true', link: true },
+	{ kind: '0', link: 0 },
+	{ kind: 'false', link: false }
+])('a link that is $kind is no link, and the element stays', ({ link }) => {
+	const element = { id: 'a', type: 'rectangle', link };
+
+	expect(initialDataFrom({ elements: [element] })).toEqual({
+		elements: [{ ...element, link: null }]
+	});
+});
+
+test('a link that is text, null, or left out stays as it is', () => {
+	const elements = [
+		{ id: 'a', type: 'rectangle', link: 'https://wiki.example.com/' },
+		{ id: 'b', type: 'rectangle', link: null },
+		{ id: 'c', type: 'rectangle' }
+	];
+
+	expect(initialDataFrom({ elements })).toEqual({ elements });
+});
