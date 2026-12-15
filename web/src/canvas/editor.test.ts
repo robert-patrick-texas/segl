@@ -17,6 +17,7 @@ import type { CanvasPeer } from '../collab/session.ts';
 import {
 	collaborators,
 	holdNewEmbeds,
+	imageFiles,
 	makeEditor,
 	removeHtmlBoxes,
 	UNNAMED,
@@ -24,10 +25,15 @@ import {
 } from './editor.ts';
 
 // The editor's package cannot load here (docs/DEVELOPMENT.md). What is tested
-// calls none of it, but for the scene handed over: these pass it on as it is.
+// calls none of it, but for the scene handed over: these pass it on as it is,
+// and refuse an element whose `points` are wrong, as the editor's code does.
 vi.mock('@excalidraw/excalidraw', () => ({
 	CaptureUpdateAction: { NEVER: 'NEVER' },
-	restoreElements: (elements: unknown) => elements,
+	restoreElements(elements: Record<string, unknown>[]) {
+		if (elements.some((each) => each['points'] === 'wrong')) throw new TypeError('points');
+		return elements;
+	},
+	getCommonBounds: () => [0, 0, 0, 0],
 	reconcileElements: (local: unknown[], remote: unknown[]) => [...local, ...remote]
 }));
 
@@ -196,4 +202,40 @@ describe('a link that is not text', () => {
 		editor.replace([text, number, html]);
 		expect(updateScene).toHaveBeenLastCalledWith({ elements: taken, captureUpdate: 'NEVER' });
 	});
+});
+
+describe('an element the editor cannot read', () => {
+	const shape = { id: 'a', type: 'rectangle', version: 1, versionNonce: 1 };
+	const line = { id: 'b', type: 'line', version: 1, versionNonce: 1, points: [[0, 0]] };
+	const wrong = { ...line, version: 2, versionNonce: 7, points: 'wrong' };
+
+	test('is left out of a merge and of a replace', () => {
+		const { api, updateScene } = canvas([]);
+		const editor = makeEditor(api);
+
+		editor.reconcile([wrong, shape]);
+		expect(updateScene).toHaveBeenLastCalledWith({ elements: [shape], captureUpdate: 'NEVER' });
+		editor.replace([wrong, shape]);
+		expect(updateScene).toHaveBeenLastCalledWith({ elements: [shape], captureUpdate: 'NEVER' });
+	});
+
+	test('deletes the older copy on the canvas in a merge', () => {
+		const { api, updateScene } = canvas([line]);
+		const editor = makeEditor(api);
+
+		editor.reconcile([wrong]);
+		expect(updateScene).toHaveBeenLastCalledWith({
+			elements: [line, { ...line, version: 2, versionNonce: 7, isDeleted: true }],
+			captureUpdate: 'NEVER'
+		});
+	});
+});
+
+test('an image whose file id is a name every object has is an image with no file', () => {
+	const image = { id: 'a', type: 'image', isDeleted: false, fileId: '__proto__' };
+	const api = { getFiles: () => ({}), getSceneElementsIncludingDeleted: () => [image] };
+
+	const files = imageFiles(api as unknown as Parameters<typeof imageFiles>[0]);
+
+	expect([...files]).toEqual([['__proto__', null]]);
 });

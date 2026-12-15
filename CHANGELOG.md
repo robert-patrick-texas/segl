@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+A check of each element a whiteboard takes, made with the editor's own code.
+
+### Fixed
+
+- A whiteboard checks each element it takes. It leaves off a field of the wrong kind that the editor can do without, such as a frame's name that is a number, and keeps the element. A text with no size gets the size of a new text. It leaves out an element the editor cannot read, such as a line whose points are null, and the rest of the drawing shows. T-009 in the test plan holds it.
+
 ## 0.15.1 — 2026-12-14
 
 A fix for the links of elements on the whiteboards.

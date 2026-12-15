@@ -44,7 +44,7 @@ import type { CanvasFile } from '../collab/files.ts';
 import type { Participant } from '../collab/protocol.ts';
 import type { CanvasPeer, SceneEditor } from '../collab/session.ts';
 import { fitArea } from './fit.ts';
-import { isHtmlBox, withTextLink } from './scene.ts';
+import { isHtmlBox, readable } from './scene.ts';
 
 type Remote = Parameters<typeof reconcileElements>[1];
 
@@ -55,14 +55,32 @@ export const UNNAMED = 'Unnamed';
  * Elements as they came off the socket, made into elements the editor can
  * hold: it checks each one and fills in what an older editor left out. A box
  * of HTML is taken as a deleted embed, so every canvas on the slot shows the
- * same: none. A link that is not text is taken as none.
+ * same: none. An element the editor cannot read is left out. Where `held`, the
+ * canvas's own elements, has a copy of it, that copy is taken as deleted.
  */
-function restored(elements: readonly WireElement[]): Remote {
-	const taken = elements.map((each) =>
-		withTextLink(isHtmlBox(each) ? { ...each, type: 'embeddable', isDeleted: true } : each)
-	);
+function restored(
+	elements: readonly WireElement[],
+	held: readonly ExcalidrawElement[] = []
+): Remote {
+	const taken: WireElement[] = [];
+	const gone: ExcalidrawElement[] = [];
+	for (const each of elements) {
+		const { id, version, versionNonce } = each;
+		const element = readable(
+			isHtmlBox(each) ? { ...each, type: 'embeddable', isDeleted: true } : each
+		);
+		if (element !== null) {
+			taken.push(element);
+			continue;
+		}
+		const own = held.find((mine) => mine.id === id);
+		if (own) gone.push({ ...own, version, versionNonce, isDeleted: true });
+	}
+	// `gone` is not restored: its places in the drawing order are the canvas's
+	// own, and among the new ones they would move other elements.
+	const read = restoreElements(taken as unknown as ExcalidrawElement[], null);
 	// The package marks elements from elsewhere with a type of their own.
-	return restoreElements(taken as unknown as ExcalidrawElement[], null) as unknown as Remote;
+	return [...read, ...gone] as unknown as Remote;
 }
 
 /**
@@ -164,7 +182,7 @@ export function imageFiles(api: ExcalidrawImperativeAPI): Map<string, CanvasFile
 	const named = new Map<string, CanvasFile | null>();
 	for (const element of api.getSceneElementsIncludingDeleted()) {
 		if (element.type !== 'image' || element.isDeleted || !element.fileId) continue;
-		const file = held[element.fileId];
+		const file = Object.hasOwn(held, element.fileId) ? held[element.fileId] : undefined;
 		named.set(
 			element.fileId,
 			file ? { id: file.id, mimeType: file.mimeType, dataURL: file.dataURL } : null
@@ -196,11 +214,8 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 				.filter((each) => worthSending(each) && embeds.ready(each)) as unknown as WireElement[],
 		reconcile(remote) {
 			embeds.onSlot(remote);
-			const elements = reconcileElements(
-				api.getSceneElementsIncludingDeleted(),
-				restored(remote),
-				api.getAppState()
-			);
+			const held = api.getSceneElementsIncludingDeleted();
+			const elements = reconcileElements(held, restored(remote, held), api.getAppState());
 			// NEVER: someone else's edit is not on this browser's undo stack.
 			api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
 		},
