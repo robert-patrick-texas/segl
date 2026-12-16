@@ -2401,3 +2401,18 @@ This file is the source of truth for what is done and what to do next. Update it
   - The last line: `done: v0.15.3 is published, and every check passed`. `git ls-remote --tags origin 'v0.15.3^{}'` names `1d170a8`.
   - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
   - `dist/` holds the packages of 0.15.2 and 0.15.3. The older one goes only at the user's word.
+- 2026-12-15: Out of the queue, at the user's word: two faults from the review of 0.15.3, the recorded small items, and the main menu's links. A team of agents built it in three parts. Each part had a Builder, a Reviewer who built none of it, a Fixer, and a second Reviewer after a must-fix. A final Reviewer read the merge. Evidence:
+  - A browser keeps each tie to an element it leaves out (`serverTies` and `keptTies` in `editor.ts`). In the new browser test, a third browser deletes and moves shapes, and the server's arrow and label keep their ties. On the old editor code, the server's arrow got `startBinding: null` and the label `containerId: null`.
+  - A browser holds no copy of an element it leaves out. A merge that takes one off clears the person's undo and redo lists. The shape at the back stays live at version 2 on the server; the old code sent it deleted at version 3. An undo after another browser moved a shape past the bound sends nothing; e34a9fa sent the shape deleted.
+  - `readable` leaves out an element that the editor drops, such as one of a type it does not know, or of no size. On the old code, both open canvases kept the older copies.
+  - A wrong value that the check makes none goes back as none when someone edits its element. It is kept so: no browser of this version can read such a value.
+  - A Web Embed box with no address counts as on the slot only from a live copy (`onSlot`). On the old code, after an undo and a reconnect, the other browser held an empty box.
+  - The main menu is segl's own `MAIN_MENU` in `Canvas.tsx`: the editor's default items, less Open and the group of links. `access.spec.ts` checks the items in order, with a pass and without, and finds no link to another site.
+  - `publish`: a failed push of the tag prints what is left and `git tag -d` with the tag, and exits 1. `build_docs.py ""` prints the usage and a reason, and exits 2.
+  - Tests: `tests/test_stops.py` counts a process that is being reaped as ended, and catches the race of its kill. `tests/test_build_docs.py` refuses `shutil.rmtree`. Four browser tests run the page's timers a second ahead with Playwright's clock.
+  - `names.spec.ts` keeps its 500 ms wait. No timer and no page event follows the drop of the late answer, so only a fixed wait catches a wrong name that comes late.
+  - Fault runs: each new test failed on the old code. Each part of each fix, taken out alone, failed a test. The one exception is half of a guard, which changes only speed.
+  - Measured in Node on 3,000 elements: a merge of the whole scene took 33.5 to 33.8 ms on e34a9fa, and about 1 ms now. One edit's list of elements to send took 0.09 to 0.10 ms, and 0.20 to 0.22 ms now.
+  - `python3 scripts/suite.py --changed` passed on the merged tree, 22 files: Vitest `344 passed`, pytest `2714 passed`, and in the dev container `6 group(s) in 5.4 minutes: 500 passed, 0 failed, 0 flaky, 0 skipped`.
+  - In the final Reviewer's tree, Vitest passed 1,405, and the three changed browser specs passed 138.
+  - `CHANGELOG.md` `Unreleased` holds a summary, 1 Changed, and 7 Fixed. The Changed bullet makes the next cut 0.16.0.
