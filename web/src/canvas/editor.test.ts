@@ -27,14 +27,18 @@ import {
 // The editor's package cannot load here (docs/DEVELOPMENT.md). What is tested
 // calls none of it, but for the scene handed over: these pass it on as it is,
 // and refuse an element whose `points` are wrong, as the editor's code does.
+// A merge takes the server's copy of an element in place of the canvas's.
 vi.mock('@excalidraw/excalidraw', () => ({
 	CaptureUpdateAction: { NEVER: 'NEVER' },
+	isInvisiblySmallElement: () => false,
 	restoreElements(elements: Record<string, unknown>[]) {
 		if (elements.some((each) => each['points'] === 'wrong')) throw new TypeError('points');
 		return elements;
 	},
 	getCommonBounds: () => [0, 0, 0, 0],
-	reconcileElements: (local: unknown[], remote: unknown[]) => [...local, ...remote]
+	reconcileElements: (local: { id: string }[], remote: { id: string }[]) => [
+		...new Map([...local, ...remote].map((each) => [each.id, each])).values()
+	]
 }));
 
 const ALPHA: CanvasPeer = {
@@ -120,6 +124,15 @@ describe('a web embed waits for its address', () => {
 		expect(ready(embed(null))).toBe(true);
 	});
 
+	test('one the slot holds only as deleted waits for its address', () => {
+		const { onSlot, ready } = holdNewEmbeds();
+
+		// Its deletion went out and came back, and an undo brought it back empty.
+		onSlot([{ id: 'e1', isDeleted: true }]);
+		expect(ready(embed(null))).toBe(false);
+		expect(ready(embed('https://wiki.example.com/'))).toBe(true);
+	});
+
 	test('a deleted one, and any other shape, goes out at once', () => {
 		const { ready } = holdNewEmbeds();
 
@@ -130,14 +143,21 @@ describe('a web embed waits for its address', () => {
 
 /** A mounted editor that holds these elements, and the call that changes its scene. */
 function canvas(elements: object[]) {
-	const updateScene = vi.fn();
+	let scene = elements;
+	const updateScene = vi.fn((update: { elements?: object[] }) => {
+		scene = update.elements ?? scene;
+	});
 	const api = {
-		getSceneElementsIncludingDeleted: () => elements,
+		getSceneElementsIncludingDeleted: () => scene,
 		getAppState: () => ({}),
 		history: { clear: vi.fn() },
 		updateScene
 	};
-	return { api: api as unknown as Parameters<typeof makeEditor>[0], updateScene };
+	/** The person changed the canvas: the editor holds these now. */
+	const edit = (elements: object[]) => {
+		scene = elements;
+	};
+	return { api: api as unknown as Parameters<typeof makeEditor>[0], updateScene, edit };
 }
 
 describe('a box of HTML', () => {
@@ -219,15 +239,145 @@ describe('an element the editor cannot read', () => {
 		expect(updateScene).toHaveBeenLastCalledWith({ elements: [shape], captureUpdate: 'NEVER' });
 	});
 
-	test('deletes the older copy on the canvas in a merge', () => {
-		const { api, updateScene } = canvas([line]);
+	test('takes the older copy off the canvas in a merge, so the canvas never sends it', () => {
+		const { api, updateScene } = canvas([line, shape]);
 		const editor = makeEditor(api);
 
 		editor.reconcile([wrong]);
+		expect(updateScene).toHaveBeenLastCalledWith({ elements: [shape], captureUpdate: 'NEVER' });
+		expect(editor.elements()).toEqual([shape]);
+	});
+
+	test('clears the undo list when a merge takes a copy off the canvas', () => {
+		const { api } = canvas([line, shape]);
+		const editor = makeEditor(api);
+
+		editor.reconcile([shape]);
+		expect(api.history.clear).not.toHaveBeenCalled();
+		editor.reconcile([wrong]);
+		expect(api.history.clear).toHaveBeenCalledOnce();
+	});
+
+	test('leaves a newer copy on the canvas as it is', () => {
+		const newer = { ...line, version: 3 };
+		const { api, updateScene } = canvas([newer]);
+		const editor = makeEditor(api);
+
+		editor.reconcile([wrong]);
+		expect(updateScene).toHaveBeenLastCalledWith({ elements: [newer], captureUpdate: 'NEVER' });
+	});
+});
+
+describe('a tie to an element the canvas does not hold', () => {
+	const stamp = { version: 1, versionNonce: 1 };
+	const binding = { elementId: 'gone', focus: 0, gap: 1 };
+	const ties = [
+		['startBinding', binding, null],
+		['endBinding', binding, null],
+		['containerId', 'gone', null],
+		['frameId', 'gone', null],
+		[
+			'boundElements',
+			[
+				{ id: 'kept', type: 'arrow' },
+				{ id: 'gone', type: 'text' }
+			],
+			[{ id: 'kept', type: 'arrow' }]
+		]
+	] as const;
+
+	test.each(ties)('%s goes back where the editor dropped it', (field, tie, dropped) => {
+		const server = { id: 'a', type: 'arrow', ...stamp, [field]: tie };
+		const kept = { id: 'kept', type: 'arrow', ...stamp };
+		// The editor's load drops the tie.
+		const loaded = { ...server, [field]: dropped };
+		const { api, updateScene, edit } = canvas([loaded, kept]);
+		const editor = makeEditor(api);
+		editor.loaded([server, kept]);
+
+		expect(editor.elements()).toEqual([server, kept]);
+		editor.reconcile([]);
 		expect(updateScene).toHaveBeenLastCalledWith({
-			elements: [line, { ...line, version: 2, versionNonce: 7, isDeleted: true }],
+			elements: [server, kept],
 			captureUpdate: 'NEVER'
 		});
+		// The person moves it, and the editor drops the tie again.
+		const moved = { ...loaded, version: 2, x: 5 };
+		edit([moved, kept]);
+		expect(editor.elements()).toEqual([{ ...moved, [field]: tie }, kept]);
+	});
+
+	test('a tie the editor drops to an element the canvas holds stays dropped', () => {
+		const shape = { id: 'gone', type: 'rectangle', ...stamp };
+		const arrow = { id: 'a', type: 'arrow', ...stamp, startBinding: binding };
+		const { api } = canvas([{ ...arrow, version: 2, startBinding: null }, shape]);
+		const editor = makeEditor(api);
+		editor.loaded([arrow, shape]);
+
+		expect(editor.elements()[0]).toMatchObject({ startBinding: null });
+	});
+
+	test('a tie the person made to another element stays', () => {
+		const other = { elementId: 'other', focus: 0, gap: 1 };
+		const arrow = { id: 'a', type: 'arrow', ...stamp, startBinding: binding };
+		const shape = { id: 'other', type: 'rectangle', ...stamp };
+		const { api } = canvas([{ ...arrow, version: 2, startBinding: other }, shape]);
+		const editor = makeEditor(api);
+		editor.loaded([arrow, shape]);
+
+		expect(editor.elements()[0]).toMatchObject({ startBinding: other });
+	});
+
+	test('a restore forgets the ties of the scene it replaced', () => {
+		const arrow = { id: 'a', type: 'arrow', ...stamp, version: 5, startBinding: binding };
+		const { api, edit } = canvas([arrow]);
+		const editor = makeEditor(api);
+		editor.loaded([arrow]);
+
+		const older = { ...arrow, version: 2, startBinding: null };
+		editor.replace([older]);
+		edit([{ ...older, version: 3, x: 5 }]);
+		expect(editor.elements()[0]).toMatchObject({ startBinding: null });
+	});
+
+	test('a tie the server took away is not put back', () => {
+		const arrow = { id: 'a', type: 'arrow', ...stamp, startBinding: binding };
+		const untied = { ...arrow, version: 2, startBinding: null };
+		const { api } = canvas([arrow]);
+		const editor = makeEditor(api);
+		editor.loaded([arrow]);
+
+		editor.reconcile([untied]);
+		expect(editor.elements()).toEqual([untied]);
+	});
+
+	test("an older copy the editor keeps does not replace the server's ties", () => {
+		// The editor keeps its own copy of an element the person is changing.
+		const arrow = { id: 'a', type: 'arrow', ...stamp, startBinding: binding };
+		const newer = { ...arrow, version: 3, startBinding: { ...binding, elementId: 'far' } };
+		const { api, edit } = canvas([arrow]);
+		const editor = makeEditor(api);
+
+		editor.reconcile([newer]);
+		edit([arrow]);
+		expect(editor.elements()).toEqual([arrow]);
+		// The change ends, and the editor drops the tie.
+		edit([{ ...arrow, version: 4, startBinding: null }]);
+		expect(editor.elements()[0]).toMatchObject({ startBinding: newer.startBinding });
+	});
+
+	test('a tie the canvas cannot read is not put back', () => {
+		const arrow = {
+			id: 'a',
+			type: 'arrow',
+			...stamp,
+			startBinding: { elementId: 'gone', focus: 'a' }
+		};
+		const { api } = canvas([{ ...arrow, startBinding: null }]);
+		const editor = makeEditor(api);
+		editor.loaded([arrow]);
+
+		expect(editor.elements()[0]).toMatchObject({ startBinding: null });
 	});
 });
 

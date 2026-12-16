@@ -137,6 +137,9 @@ def out_dir(argv: list[str]) -> Path:
     out = parser.parse_args(argv).out
     if out is None:
         return DEFAULT_OUT
+    # An empty name would build in the current folder.
+    if not out:
+        parser.error("OUT_DIR must not be empty")
     # argparse takes "-", "-1", and a name after "--" as OUT_DIR. Such a name
     # is most likely a mistyped option, and must not become a folder.
     if out.startswith("-"):

@@ -23,11 +23,15 @@
 import { readFileSync } from 'node:fs';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import {
+	connectionStatus,
+	drawRectangle,
 	dropFile,
+	expectLive,
 	expectSaved,
 	joinSlot,
 	sceneDocument,
 	SLOTS,
+	socketSwitch,
 	test,
 	type SceneElement
 } from './pages.ts';
@@ -222,6 +226,43 @@ test('a page added with the Web Embed tool shows for everyone, and works as on i
 	await serveSites(later);
 	await joinSlot(later, SLOTS.importing);
 	await expect(wiki(later).getByRole('heading')).toHaveText('Runbook');
+});
+
+test('a box deleted and brought back by undo waits for its address, also after a reconnect', async ({
+	page,
+	person
+}) => {
+	const drawer = await person('Ann');
+	const network = await socketSwitch(drawer);
+	await serveSites(drawer);
+	await joinSlot(drawer, SLOTS.importing);
+
+	// A box with no address, deleted, and brought back by undo. Only the deletion goes out.
+	const address = await drawEmbed(drawer);
+	await drawer.keyboard.press('Escape');
+	await drawer.mouse.click(400, 425);
+	await drawer.keyboard.press('Delete');
+	await expectSaved(drawer);
+	await drawer.keyboard.press('Control+z');
+	await expect.poll(() => onCanvas(drawer)).toEqual(['embeddable']);
+
+	// The socket drops and comes back. The scene it gets holds the deleted box.
+	await network.kill();
+	await expect(connectionStatus(drawer)).toHaveAttribute('data-state', 'disconnected');
+	network.restore();
+	await expectLive(drawer);
+
+	// A shape drawn after the box would pass it on the way.
+	await drawRectangle(drawer, 400, -100);
+	await expect.poll(() => onCanvas(page)).toEqual(['rectangle']);
+
+	// With its address, both show the page.
+	await drawer.mouse.click(400, 425);
+	await drawer.keyboard.press('Control+k');
+	await enter(address, WIKI);
+	for (const each of [drawer, page]) {
+		await expect(wiki(each).getByRole('heading')).toHaveText('Runbook');
+	}
 });
 
 test('an address with no page to show says why in the box, and names no project on GitHub', async ({

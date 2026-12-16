@@ -105,12 +105,19 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 
 def _gone(pid: int) -> bool:
-    """Report whether a process has ended (a zombie counts as ended)."""
+    """Report whether a process has ended. A zombie counts, and so does one being reaped (X)."""
     try:
         state = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0]
     except FileNotFoundError, ProcessLookupError, IndexError:
         return True
-    return state == "Z"
+    return state in "ZX"
+
+
+def _end(pid: int) -> None:
+    """Kill a process that has not ended. It can end and be reaped between the look and the kill."""
+    if pid and not _gone(pid):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
 
 
 @pytest.fixture
@@ -255,9 +262,8 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
         process.wait()
-        if command and not _gone(command):
-            # Without the stop, the command outlives the script.
-            os.kill(command, signal.SIGKILL)
+        # Without the stop, the command outlives the script.
+        _end(command)
         for end in (terminal, its_end):
             if end >= 0:
                 os.close(end)
@@ -422,8 +428,7 @@ def test_a_shell_job_can_ask_after_fg_and_each_stop_of_the_job_reaches_it_once(
         assert _gone(started)
     finally:
         for pid in (started, script):
-            if pid and not _gone(pid):
-                os.kill(pid, signal.SIGKILL)
+            _end(pid)
         shell.close()
 
 
@@ -555,5 +560,4 @@ def test_the_kill_of_a_watched_command_ends_what_it_started_in_groups_of_their_o
     finally:
         cancel.set()
         thread.join(timeout=15)
-        if command and not _gone(command):
-            os.kill(command, signal.SIGKILL)
+        _end(command)

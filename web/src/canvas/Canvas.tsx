@@ -16,7 +16,7 @@
  * The Excalidraw editor. Only the files in this folder import the upstream
  * package. The rest of the application talks to this component.
  */
-import { Excalidraw } from '@excalidraw/excalidraw';
+import { Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
@@ -84,6 +84,25 @@ type PointerUpdate = { pointer: { x: number; y: number } };
  * editor's export stays, as its menu has it (S-011, D2-031).
  */
 const UI_OPTIONS = { canvasActions: { loadScene: false } };
+
+/**
+ * The editor's main menu: its own default items, in its order, without the
+ * group of links to Excalidraw's GitHub, X, and Discord. Open is left out, as
+ * UI_OPTIONS turns it off.
+ */
+const MAIN_MENU = (
+	<MainMenu>
+		<MainMenu.DefaultItems.SaveToActiveFile />
+		<MainMenu.DefaultItems.Export />
+		<MainMenu.DefaultItems.SaveAsImage />
+		<MainMenu.DefaultItems.SearchMenu />
+		<MainMenu.DefaultItems.Help />
+		<MainMenu.DefaultItems.ClearCanvas />
+		<MainMenu.Separator />
+		<MainMenu.DefaultItems.ToggleTheme />
+		<MainMenu.DefaultItems.ChangeCanvasBackground />
+	</MainMenu>
+);
 
 /** Whether the panel would show the same thing for both. */
 function sameObject(a: NetworkObject | null, b: NetworkObject | null): boolean {
@@ -240,7 +259,9 @@ export default function Canvas({
 				validateEmbeddable={embeds.validateEmbeddable}
 				onPaste={embeds.onPaste}
 				renderEmbeddable={embeds.draw}
-			/>
+			>
+				{MAIN_MENU}
+			</Excalidraw>
 			{picked !== null && api !== null && (
 				<NetworkPanel object={picked} onState={setState} onKind={setKind} />
 			)}

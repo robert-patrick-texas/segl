@@ -113,6 +113,13 @@ class FakeEditor implements SceneEditor {
 		this.draw(element);
 	}
 
+	/** The scene the session said the canvas was loaded with. */
+	loadedWith: readonly WireElement[] | null = null;
+
+	loaded(elements: readonly WireElement[]): void {
+		this.loadedWith = elements;
+	}
+
 	elements(): readonly WireElement[] {
 		return this.held;
 	}
@@ -390,6 +397,12 @@ describe('the scene the canvas was loaded with', () => {
 		expect(socket.take()).toEqual([
 			{ type: 'elements', epoch: 1, elements: [element('new', 1)], seq: 1 }
 		]);
+	});
+
+	test('the canvas hears which copies the server sent of the scene it was loaded with', () => {
+		const harness = start(1, [], LOADED);
+
+		expect(harness.editor.loadedWith).toEqual(LOADED);
 	});
 
 	test('a loaded element the person changed before the scene arrives is sent, and the rest is not', () => {

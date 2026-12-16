@@ -603,7 +603,10 @@ test('a browser without a pass cannot import, and follows an import', async ({
 	const choosers: string[] = [];
 	page.on('filechooser', () => choosers.push('opened'));
 	const control = importControl(page);
+	await page.clock.install();
 	await control.getByRole('button', { name: 'Import', exact: true }).click();
+	// Timers due within a second run now: a dialog that a timer delays comes here.
+	await page.clock.runFor(1_000);
 	await expect(control.getByRole('group')).toHaveText('Importing needs an access code.');
 	// A script then opens the file dialog through the control's file field. It is
 	// the first dialog: one from the button would have come before it.
@@ -1334,4 +1337,46 @@ test('the access page stays inside a narrow page, and asks for nothing outside t
 	await enterCode(page, ACCESS_CODE);
 	await expectEditor(page);
 	await expectUnlocked(page);
+});
+
+/**
+ * Open the editor's main menu, and list what it shows, in order. Each part is
+ * an item's label, a title above a group or the background colors, or `—`
+ * for a line.
+ */
+async function menuShows(page: Page): Promise<string[]> {
+	await page.locator('[data-testid="main-menu-trigger"]').click();
+	return page
+		.locator('.excalidraw .dropdown-menu-container')
+		.evaluate((menu) =>
+			[...menu.children].map(
+				(part) =>
+					part.getAttribute('aria-label') ??
+					part.querySelector('.dropdown-menu-group-title, [data-testid="canvas-background-label"]')
+						?.textContent ??
+					'—'
+			)
+		);
+}
+
+test("the editor's menu has its own items and no link to another site, with a pass and without", async ({
+	page,
+	person
+}) => {
+	const editor = await person('Edna', { editor: true });
+	await joinSlot(editor, SLOTS.empty);
+	await joinSlot(page, SLOTS.empty);
+	const both = ['Save to...', 'Export image...', 'Find on canvas', 'Help'];
+
+	expect(await menuShows(editor)).toEqual([
+		...both,
+		'Reset the canvas',
+		'—',
+		'Dark mode',
+		'Canvas background'
+	]);
+	expect(await menuShows(page)).toEqual([...both, '—', 'Dark mode']);
+	for (const browser of [editor, page]) {
+		await expect(browser.locator('.excalidraw .dropdown-menu a')).toHaveCount(0);
+	}
 });

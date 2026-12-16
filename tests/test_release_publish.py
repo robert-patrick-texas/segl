@@ -1174,13 +1174,13 @@ def test_publish_keeps_all_it_prints_in_a_log_and_adds_each_run(
 def test_an_error_that_ends_publish_is_in_its_log(
     repo: Path, fake_runner, fake_sources, run_git, release_key: Path, capsys
 ) -> None:
-    refused = CommandError("git push origin exited with status 128: no route to host")
+    refused = CommandError("git tag exited with status 128: cannot lock ref")
     runner = publishable(
         repo,
         fake_runner,
         fake_sources,
         run_git,
-        {("gh", "release", "list"): releases(), ("git", "push"): refused},
+        {("gh", "release", "list"): releases(), ("git", "tag"): refused},
     )
     capsys.readouterr()  # what `cut` said
     terminal = sys.stdout
@@ -1192,8 +1192,34 @@ def test_an_error_that_ends_publish_is_in_its_log(
     written = (repo / "dist" / "publish-0.1.0.log").read_text()
     assert capsys.readouterr().out in written
     assert written.rstrip().endswith(
-        "CommandError: git push origin exited with status 128: no route to host"
+        "CommandError: git tag exited with status 128: cannot lock ref"
     )
+
+
+def test_a_tag_that_does_not_reach_origin_says_what_is_left_and_how_to_clean_up(
+    repo: Path, fake_runner, fake_sources, run_git, release_key: Path, capsys
+) -> None:
+    refused = CommandError("git push origin exited with status 128: no route to host")
+    runner = publishable(
+        repo,
+        fake_runner,
+        fake_sources,
+        run_git,
+        {("gh", "release", "list"): releases(), ("git", "push"): refused},
+    )
+
+    assert publish(repo, runner, fake_sources(runner)) == 1
+
+    out = capsys.readouterr().out.splitlines()
+    failed = out.index("not published: git push origin exited with status 128: no route to host")
+    assert out[failed + 1 :] == [
+        "     left behind: tag v0.1.0, here. The push to origin failed.",
+        "     to clean up, run this, and then publish again:",
+        "       git tag -d v0.1.0",
+    ]
+    # It only says so: the tag stays, and no release is made.
+    assert run_git(repo, "tag", "--list").split() == ["v0.1.0"]
+    assert runner.called("gh", "release", "create") == []
 
 
 DELETE_RELEASE = "       gh release delete v0.1.0 --yes --repo example/segl"

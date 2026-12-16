@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,12 +28,13 @@ USAGE = "usage: build_docs.py [-h] [OUT_DIR]"
 
 @pytest.fixture(autouse=True)
 def nothing_runs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Fail a test that calls subprocess.run, which starts md2html. Run each in an empty folder."""
+    """Fail a test that starts md2html or empties a folder. Run each in an empty folder."""
 
     def refuse(*args: object, **kwargs: object) -> None:
-        raise AssertionError(f"a command ran: {args}")
+        raise AssertionError(f"the script tried to start a command or remove a folder: {args}")
 
     monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(shutil, "rmtree", refuse)
     monkeypatch.chdir(tmp_path)
     # argparse colors its help when FORCE_COLOR or PYTHON_COLORS=1 is set.
     # PYTHON_COLORS=0 turns the color off. NO_COLOR turns it off under
@@ -67,6 +69,7 @@ def test_help_prints_the_usage_to_stdout_exits_0_and_builds_nothing(
     ("argv", "reason"),
     [
         (["-x"], "unrecognized arguments: -x"),
+        ([""], "OUT_DIR must not be empty"),
         (["-"], "OUT_DIR must not start with '-': -"),
         (["-1"], "OUT_DIR must not start with '-': -1"),
         (["--", "-x"], "OUT_DIR must not start with '-': -x"),

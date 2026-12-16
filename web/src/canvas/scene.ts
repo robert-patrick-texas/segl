@@ -91,7 +91,7 @@ const FIELDS: Record<string, Fits> = {
 };
 
 /** An element with each of `FIELDS` that is of another kind made null. */
-function withKnownFields(element: Record<string, unknown>): Record<string, unknown> {
+export function withKnownFields(element: Record<string, unknown>): Record<string, unknown> {
 	const wrong = Object.entries(FIELDS).filter(
 		([field, fits]) => element[field] != null && !fits(element[field])
 	);
@@ -142,10 +142,11 @@ const NEIGHBOR = { id: 'neighbor', type: 'rectangle', width: 1, height: 1 };
  * scene. Here a field of the wrong kind is made null (`FIELDS`), and a text with
  * no size gets one. Then the editor's own code is the judge: it restores the
  * element, beside another so that it reads the element's `index` too, and
- * measures it in numbers, none of them past `FARTHEST`. The result is thrown
- * away. An element whose `index` alone is at fault loses it, and the editor
- * gives it a new place in the drawing order. A pattern of more than
- * `MOST_LINES` is made a solid fill.
+ * measures it in numbers, none of them past `FARTHEST`. The editor drops an
+ * element of a type it does not know, or of no size, and so does this. The
+ * result is thrown away. An element whose `index` alone is at fault loses it,
+ * and the editor gives it a new place in the drawing order. A pattern of more
+ * than `MOST_LINES` is made a solid fill.
  */
 export function readable<T>(element: T): T | null {
 	if (!isRecord(element)) return null;
@@ -156,7 +157,8 @@ export function readable<T>(element: T): T | null {
 			// Measured with a solid fill: the editor draws a line, with its
 			// pattern, to measure it.
 			const pair = [{ ...each, fillStyle: 'solid' }, NEIGHBOR] as unknown as ExcalidrawElement[];
-			const [own] = restoreElements(pair, null, { repairBindings: true });
+			const [own, neighbor] = restoreElements(pair, null, { repairBindings: true });
+			if (neighbor === undefined) return null;
 			const bounds = getCommonBounds([own!]);
 			if (!bounds.every((side) => Math.abs(side) <= FARTHEST)) continue;
 			const [left, top, right, bottom] = bounds;

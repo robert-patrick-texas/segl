@@ -18,6 +18,8 @@ import { initialDataFrom } from './scene.ts';
 
 // The editor's package cannot load here (docs/DEVELOPMENT.md). These stand for
 // what its code does with an element it cannot read, at each of the two steps.
+// It drops an element of a type it does not know, such as `hexagon`, and one of
+// no size. It gives an element with no pen or fill its own.
 vi.mock('@excalidraw/excalidraw', () => {
 	const refuse = (field: string) => (elements: Record<string, unknown>[]) => {
 		if (elements.some((each) => each[field] === 'wrong')) throw new TypeError(field);
@@ -26,7 +28,15 @@ vi.mock('@excalidraw/excalidraw', () => {
 	const [restore, order, measure] = [refuse('points'), refuse('index'), refuse('pressures')];
 	return {
 		restoreElements: (elements: Record<string, unknown>[]) =>
-			order(restore(elements)).map((each) => ({ ...each, strokeWidth: each['strokeWidth'] || 2 })),
+			order(restore(elements))
+				.filter(
+					(each) => each['type'] !== 'hexagon' && (each['width'] !== 0 || each['height'] !== 0)
+				)
+				.map((each) => ({
+					...each,
+					strokeWidth: each['strokeWidth'] || 2,
+					fillStyle: each['fillStyle'] || 'solid'
+				})),
 		getCommonBounds: (elements: Record<string, unknown>[]) => {
 			const sides = measure(elements).map((element) => {
 				if (element['fillStyle'] !== 'solid') throw new Error('its pattern was drawn');
@@ -218,6 +228,19 @@ test('an element the editor cannot restore or measure is left out, and the other
 		elements: [shape, last]
 	});
 });
+
+test.each([{ type: 'hexagon' }, { width: 0, height: 0 }])(
+	'an element the editor drops is left out: %j',
+	(fields) => {
+		const shape = { id: 'a', type: 'rectangle' };
+
+		expect(initialDataFrom({ elements: [shape, { id: 'b', type: 'ellipse', ...fields }] })).toEqual(
+			{
+				elements: [shape]
+			}
+		);
+	}
+);
 
 test('an element with an index the editor cannot use stays, with none', () => {
 	const shape = { id: 'a', type: 'rectangle', index: 'a0' };

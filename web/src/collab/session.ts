@@ -80,6 +80,8 @@ export interface CanvasPeer extends Peer {
 
 /** What the session needs of the canvas. `web/src/canvas/editor.ts` implements it. */
 export interface SceneEditor extends FileEditor {
+	/** The elements of the scene the canvas was loaded with, as the server sent them. */
+	loaded(elements: readonly WireElement[]): void;
 	/** Every element the canvas holds that is worth sending, deleted ones included. */
 	elements(): readonly WireElement[];
 	/** Merge elements from the server into the canvas, keeping the newer copy of each. */
@@ -259,6 +261,7 @@ export class CollabSession {
 		// The server holds what it served. Without this, a change the canvas
 		// reports before the socket's `scene` arrives would send all of it back.
 		this.known = new Map(this.base.stamps);
+		options.editor.loaded(options.elements);
 		this.files = new FileSync({
 			editor: options.editor,
 			transport: options.transport,

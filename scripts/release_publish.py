@@ -527,7 +527,21 @@ def after_failed_create(runner: Runner, repo: str, tag: str) -> list[str]:
                 " release. Look first, and go on only if it is a draft or is not there:",
                 f"  {' '.join(look)}",
             ]
-    return [*left, "to clean up, run these, and then publish again:", *(f"  {c}" for c in remove)]
+    return _clean_up(left, remove)
+
+
+def _clean_up(left: list[str], remove: list[str]) -> list[str]:
+    """Return what is left behind, then the commands that remove it."""
+    run = "run these" if len(remove) > 1 else "run this"
+    return [*left, f"to clean up, {run}, and then publish again:", *(f"  {c}" for c in remove)]
+
+
+def _not_published(exc: CommandError, left: list[str]) -> int:
+    """Say why `publish` stopped, and what it left behind. Return the exit status."""
+    print(f"not published: {exc}")
+    for line in left:
+        print(f"     {line}")
+    return 1
 
 
 def publish(root: Path, runner: Runner, sources: Sources, now: dt.datetime | None = None) -> int:
@@ -594,7 +608,12 @@ def _publish(root: Path, runner: Runner, preflight: Preflight) -> int:
                 return 1
             print(f"ok   {previous} updates to {version}, from the signed files: {said}")
     runner.run(["git", "tag", "-a", tag, "-m", f"segl {version}"])
-    runner.run(["git", "push", REMOTE, tag])
+    try:
+        runner.run(["git", "push", REMOTE, tag])
+    except CommandError as exc:
+        # The preflight of the next publish stops if origin has the tag after all.
+        left = [f"left behind: tag {tag}, here. The push to {REMOTE} failed."]
+        return _not_published(exc, _clean_up(left, [f"git tag -d {tag}"]))
     ran, failed = 0, 0
     if destinations.get("github"):
         with tempfile.TemporaryDirectory() as folder:
@@ -605,10 +624,7 @@ def _publish(root: Path, runner: Runner, preflight: Preflight) -> int:
             try:
                 runner.run(create + packages)
             except CommandError as exc:
-                print(f"not published: {exc}")
-                for line in after_failed_create(runner, preflight.repo, tag):
-                    print(f"     {line}")
-                return 1
+                return _not_published(exc, after_failed_create(runner, preflight.repo, tag))
         print(f"published {tag} to {preflight.repo}")
         # As a person sees the release: the tag, the latest, the files, the notes.
         released = Released(runner, preflight.repo, tag, body, [Path(p) for p in packages])

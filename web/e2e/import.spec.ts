@@ -52,6 +52,8 @@ import {
 	type SceneElement,
 	type TestFile
 } from './pages.ts';
+import { onPage } from './network.ts';
+import { drawEmbed } from './web-embed.ts';
 
 /** Each project's image is another color, so another file. */
 const COLORS: Record<string, Rgb> = {
@@ -306,8 +308,11 @@ test('a scene file dropped on the canvas is offered for import, and the editor d
 	});
 	const dropped = { name: file.name, type: '', bytes: Buffer.from(file.text) };
 	const panel = importControl(page).getByRole('group');
+	await page.clock.install();
 
 	await dropFile(page, dropped, 500, 300);
+	// Timers due within a second run now: an open of the file that a timer delays comes here.
+	await page.clock.runFor(1_000);
 
 	// The bar asks. Nothing was opened in this browser, and nothing was sent.
 	await expect(panel).toContainText('network.excalidraw');
@@ -467,6 +472,23 @@ async function sendElements(page: Page, url: string, elements: unknown[]): Promi
 	expect(answer).toBe('saved');
 }
 
+/** The server's copy of each element on the slot, by id. */
+async function serverScene(
+	request: APIRequestContext,
+	slot: number
+): Promise<Record<string, Record<string, unknown>>> {
+	const reply = (await (await request.get(`api/v1/slots/${slot}/scene`)).json()) as {
+		scene: { elements: Record<string, unknown>[] };
+	};
+	return Object.fromEntries(reply.scene.elements.map((element) => [element['id'], element]));
+}
+
+/** Click an empty place on the canvas, below the middle and clear of the editor's buttons. */
+async function clickEmpty(page: Page): Promise<void> {
+	const canvas = (await page.locator('.excalidraw canvas.interactive').boundingBox())!;
+	await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height - 150);
+}
+
 test('a link that is not text is dropped in every browser', async ({
 	page,
 	person,
@@ -529,6 +551,224 @@ test('a link that is not text is dropped in every browser', async ({
 	for (const browser of [page, other, later]) {
 		await expect.poll(() => linksOf(browser, [sent])).toEqual({ [sent]: null });
 	}
+});
+
+test('a browser changes no element it leaves out, and keeps each tie to one', async ({
+	page,
+	person,
+	request,
+	baseURL
+}) => {
+	// Each browser leaves out an element the editor cannot read, and the
+	// server keeps it. The browser's own edits leave that element, and each
+	// tie to it, as the server holds them.
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const id = (name: string) => `${name}-${run}`;
+	const tie = (name: string) => ({ elementId: id(name), focus: 0, gap: 1 });
+	const bound = (name: string, type: string) => ({ boundElements: [{ id: id(name), type }] });
+	const line = (length: number) => ({
+		...{ type: 'arrow', width: length, height: 0 },
+		points: [
+			[0, 0],
+			[length, 0]
+		]
+	});
+	const label = { type: 'text', text: 'a', originalText: 'a', fontSize: 20, width: 10, height: 25 };
+	const far = { x: 2_000_000 };
+	// An arrow and a label are tied to shapes that go past the bound. One
+	// shape's arrow is past the bound from the start, and another shape's
+	// frame is past it. An arrow is tied to a web embed that its maker holds
+	// back until it has an address.
+	const given = [
+		stored(id('box'), 'a0', 260, bound('arrow', 'arrow')),
+		stored(id('arrow'), 'a1', 360, { ...line(80), startBinding: tie('box') }),
+		stored(id('holder'), 'a2', 470, bound('label', 'text')),
+		stored(id('label'), 'a3', 480, { ...label, containerId: id('holder') }),
+		stored(id('kept'), 'a4', 580, bound('long', 'arrow')),
+		stored(id('long'), 'a5', 600, { ...line(2_000_000), startBinding: tie('kept') }),
+		stored(id('back'), 'a6', 690, {}),
+		stored(id('frame'), 'a7', 0, { type: 'frame', name: 'f', ...far }),
+		stored(id('child'), 'a8', 260, { y: 300, frameId: id('frame') }),
+		stored(id('pointer'), 'a9', 360, { ...line(80), y: 300, endBinding: tie('embed') }),
+		stored(id('odd'), 'aA', 470, { y: 300 }),
+		stored(id('flat'), 'aB', 580, { y: 300 })
+	];
+	const scene = () => serverScene(request, slot);
+	const tiesOf = (elements: Record<string, Record<string, unknown>>) => ({
+		arrow: elements[id('arrow')]!['startBinding'],
+		label: elements[id('label')]!['containerId'],
+		kept: elements[id('kept')]!['boundElements'],
+		child: elements[id('child')]!['frameId'],
+		pointer: elements[id('pointer')]!['endBinding']
+	});
+	const ties = {
+		arrow: tie('box'),
+		label: id('holder'),
+		kept: bound('long', 'arrow').boundElements,
+		child: id('frame'),
+		pointer: tie('embed')
+	};
+	const data = { type: 'excalidraw', version: 2, elements: given, files: {} };
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	const other = await person('Bea');
+	for (const browser of [page, other]) await joinSlot(browser, slot);
+
+	// Newer copies on a socket: two shapes past the bound, one of them sent to
+	// the back, and two of kinds the editor drops. Then a new shape takes the
+	// old place in the drawing order, with an id that comes first.
+	const url = collabUrl(baseURL, slot);
+	await sendElements(page, url, [
+		stored(id('box'), 'a0', 2_000_000, { version: 2, ...bound('arrow', 'arrow') }),
+		stored(id('holder'), 'a2', 2_000_000, { version: 2, ...bound('label', 'text') }),
+		stored(id('back'), 'Zz', 2_000_000, { version: 2 }),
+		stored(id('odd'), 'aA', 470, { version: 2, y: 300, type: 'hexagon' }),
+		stored(id('flat'), 'aB', 580, { version: 2, y: 300, width: 0, height: 0 })
+	]);
+	await sendElements(page, url, [stored(id('after'), 'a6', 690, { y: 400 })]);
+	const gone = ['box', 'holder', 'back', 'odd', 'flat', 'long', 'frame'].map(id);
+	for (const browser of [page, other]) {
+		await expect.poll(() => elementIds(browser)).toContain(id('after'));
+		expect((await elementIds(browser)).filter((each) => gone.includes(each))).toEqual([]);
+	}
+
+	// The second browser draws a shape and deletes it. The editor's delete
+	// looks at every deleted element on the canvas.
+	const drawn = await drawRectangle(other, 250, 60);
+	await other.keyboard.press('Delete');
+	await expect.poll(async () => (await scene())[drawn]?.['isDeleted']).toBe(true);
+	const held = await scene();
+	expect(held[id('back')]).toMatchObject({ version: 2, isDeleted: false });
+	expect(tiesOf(held)).toEqual(ties);
+
+	// A browser that opens the slot now leaves out the same elements, and
+	// moves every shape it shows.
+	const later = await person('Cy');
+	await joinSlot(later, slot);
+	expect((await elementIds(later)).filter((each) => gone.includes(each))).toEqual([]);
+	await clickEmpty(later);
+	await later.keyboard.press('Control+a');
+	await later.keyboard.press('ArrowRight');
+	const moved = ['arrow', 'kept', 'child', 'pointer'].map(id);
+	await expect
+		.poll(async () => {
+			const now = await scene();
+			return moved.every((each) => Number(now[each]!['version']) > Number(held[each]!['version']));
+		})
+		.toBe(true);
+	expect(tiesOf(await scene())).toEqual(ties);
+
+	// The box comes back inside the bound. The third browser's editor dropped
+	// the arrow's tie when it loaded, and its canvas puts the tie back. So the
+	// arrow follows the box when the third browser moves it.
+	await sendElements(later, url, [
+		stored(id('box'), 'a0', 260, {
+			version: 3,
+			backgroundColor: '#a5d8ff',
+			...bound('arrow', 'arrow')
+		})
+	]);
+	await expect.poll(() => elementIds(later)).toContain(id('box'));
+	const arrow = Number((await scene())[id('arrow')]!['version']);
+	const middle = await onPage(later, 300, 225);
+	await later.keyboard.press('Escape');
+	await later.mouse.click(middle.x, middle.y);
+	await later.keyboard.press('ArrowDown');
+	await expect
+		.poll(async () => Number((await scene())[id('arrow')]!['version']))
+		.toBeGreaterThan(arrow);
+	expect((await scene())[id('arrow')]!['startBinding']).toMatchObject({ elementId: id('box') });
+});
+
+test('an arrow keeps its tie to a web embed that waits for its address', async ({
+	page,
+	person,
+	request
+}) => {
+	// The browser that draws a web embed holds it back until it has an
+	// address. A browser that opens the slot meanwhile does not hold it, and
+	// its editor drops an arrow's tie to it.
+	const slot = SLOTS.importing;
+	const head = () => serverScene(request, slot);
+	const cleared = await request.post(`api/v1/slots/${slot}/import`, {
+		data: JSON.parse(EMPTY.text)
+	});
+	expect(cleared.status()).toBe(200);
+	await joinSlot(page, slot);
+	await drawEmbed(page);
+	await page.keyboard.press('Escape');
+	// An arrow from the left, with its end on the box.
+	await page.locator('[data-testid="toolbar-arrow"]').click({ force: true });
+	await page.mouse.move(250, 420);
+	await page.mouse.down();
+	await page.mouse.move(410, 420, { steps: 5 });
+	await page.mouse.up();
+	const drawn = (await sceneDocument(page)).elements;
+	const embed = drawn.find((element) => element.type === 'embeddable')!.id;
+	const arrow = drawn.find((element) => element.type === 'arrow') as SceneElement & {
+		endBinding: unknown;
+	};
+	const tie = { elementId: embed };
+	expect(arrow['endBinding']).toMatchObject(tie);
+	// The server holds the arrow with its tie, and not the box.
+	await expect.poll(async () => (await head())[arrow.id]?.['endBinding']).toMatchObject(tie);
+	expect(await head()).not.toHaveProperty(embed);
+
+	const other = await person('Bea');
+	await joinSlot(other, slot);
+	await other.mouse.click(330, 420);
+	await other.keyboard.press('ArrowDown');
+	await expect
+		.poll(async () => Number((await head())[arrow.id]!['version']))
+		.toBeGreaterThan(arrow.version);
+	expect((await head())[arrow.id]!['endBinding']).toMatchObject(tie);
+});
+
+test('an undo does not bring back a shape that another browser moved past the bound', async ({
+	page,
+	person,
+	request
+}) => {
+	// The editor keeps a copy it takes off the canvas, deleted, and an undo
+	// would put it back one version newer. The canvas would then send it.
+	const slot = SLOTS.importing;
+	const box = `box-${randomUUID()}`;
+	// Its right side is at 999,998, two short of the bound. Its place in the
+	// drawing order leaves the first place to the shape drawn at the end.
+	const data = {
+		type: 'excalidraw',
+		version: 2,
+		elements: [stored(box, 'a1', 999_918, {})],
+		files: {}
+	};
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	const scene = () => serverScene(request, slot);
+	const other = await person('Bea');
+	for (const browser of [page, other]) await joinSlot(browser, slot);
+
+	// The second browser moves the box. The click after it puts the move on
+	// the editor's undo list.
+	await clickEmpty(other);
+	await other.keyboard.press('Control+a');
+	await other.keyboard.press('ArrowRight');
+	await clickEmpty(other);
+	await expect.poll(async () => (await scene())[box]?.['version']).toBe(2);
+	await expect.poll(async () => (await elementOf(page, box))?.version).toBe(2);
+	// The first browser moves it past the bound in one step.
+	await clickEmpty(page);
+	await page.keyboard.press('Control+a');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect.poll(async () => (await scene())[box]?.['version']).toBe(3);
+	await expect.poll(() => elementIds(other)).not.toContain(box);
+
+	// The second browser undoes its move, then draws a shape. What the undo
+	// sent reaches the first browser and the server before the shape does.
+	await other.keyboard.press('Control+z');
+	const drawn = await drawRectangle(other, 250, 60);
+	await expect.poll(() => elementIds(page)).toContain(drawn);
+	expect(await elementIds(page)).toContain(box);
+	await expect.poll(async () => (await scene())[drawn]).toBeTruthy();
+	expect((await scene())[box]).toMatchObject({ version: 3, isDeleted: false });
 });
 
 test('an element with a field the editor cannot read is left out in every browser', async ({
@@ -818,7 +1058,10 @@ test("the editor's own way to open a file is gone, and its export is there", asy
 
 	// Its shortcut opens nothing either.
 	await page.locator('.excalidraw canvas.interactive').click({ position: { x: 600, y: 500 } });
+	await page.clock.install();
 	await page.keyboard.press('Control+o');
+	// Timers due within a second run now: a dialog that a timer delays comes here.
+	await page.clock.runFor(1_000);
 
 	// The bar's own button does open the file dialog. It is the first one: a
 	// dialog from the shortcut would have come before it.
@@ -845,7 +1088,10 @@ test('importing waits while the page is not in the room of its slot', async ({ p
 	const button = control.getByRole('button', { name: 'Import', exact: true });
 
 	// The button says why, and opens no file dialog.
+	await page.clock.install();
 	await button.click();
+	// Timers due within a second run now: a dialog that a timer delays comes here.
+	await page.clock.runFor(1_000);
 	await expect(control.getByRole('group')).toHaveText('Importing waits for the connection.');
 	// A file dropped meanwhile is named, with the same words and nothing to press.
 	const dropped = { name: 'later.excalidraw', type: '', bytes: Buffer.from(EMPTY.text) };

@@ -133,9 +133,13 @@ browser = [
     "import.spec.ts > a scene file dropped on the canvas is offered for import, and the editor does not open it",
     "import.spec.ts > a file that is not a scene is refused in words, and nothing changes",
     "import.spec.ts > a link that is not text is dropped in every browser",
+    "import.spec.ts > a browser changes no element it leaves out, and keeps each tie to one",
+    "import.spec.ts > an arrow keeps its tie to a web embed that waits for its address",
+    "import.spec.ts > an undo does not bring back a shape that another browser moved past the bound",
     "import.spec.ts > an element with a field the editor cannot read is left out in every browser",
     "import.spec.ts > a shape past the bound of the canvas is left out, and a pattern of too many lines is solid",
     "import.spec.ts > the editor's own way to open a file is gone, and its export is there",
+    "access.spec.ts > the editor's menu has its own items and no link to another site, with a pass and without",
     "import.spec.ts > importing waits while the page is not in the room of its slot",
     "import.spec.ts > with no file, the panel that says importing waits closes once the page is in the room",
 ]

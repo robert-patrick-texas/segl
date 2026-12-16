@@ -4,6 +4,22 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Fixes for elements a whiteboard cannot show, and for an empty Web Embed box after an undo. The editor's main menu has no links to Excalidraw's sites.
+
+### Changed
+
+- The whiteboard editor's main menu has no group of links to Excalidraw's GitHub, X, and Discord. Its other items stay, in their order. The editor's Help dialog and library panel still link to Excalidraw's sites. T-009 in the test plan holds it.
+
+### Fixed
+
+- A browser keeps each tie to an element it does not show. Such an element may be a shape past the bound, or a Web Embed box that waits for its address. An arrow keeps its end on that shape, and a label keeps its shape, when a person there deletes or moves something. T-009 in the test plan holds it.
+- A browser sends no copy of an element it leaves out, so the server and the other browsers keep that element as it is. Another browser's edit can make this browser leave out an element, such as a shape moved past the bound. Then the person's undo and redo lists are cleared, as after a restore. T-009 in the test plan holds it.
+- A browser leaves out a newer copy of an element of a type the editor does not know, or of no size. Open browsers then show the same drawing as one that opens the slot later. T-009 in the test plan holds it.
+- A Web Embed box with no address that is deleted and brought back with undo waits for its address, also after a lost connection. Other browsers then show its page with no reload. T-033 in the test plan holds it.
+- When the push of the tag fails, `release.py publish` says that the tag is left here, prints the command that removes it, and exits 1.
+- `scripts/build_docs.py` refuses an empty `OUT_DIR` with its usage and a reason, and exits 2.
+- Tests: `tests/test_stops.py` passes when a process ends and is reaped between its look and its kill. `tests/test_build_docs.py` fails a test in which `build_docs.py` removes a folder. Four browser tests run the page's timers a second ahead after a press, a drop, or Ctrl+O. A file dialog, or an open of the file, on a timer that the action starts then fails them.
+
 ## 0.15.3 — 2026-12-15
 
 A bound on how far a shape on a whiteboard may reach, and a clean-up message for a release that GitHub does not create.
