@@ -2431,3 +2431,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `git diff --stat v0.15.3 HEAD -- deploy src/segl` lists nothing. No setting, nginx file, or unit changed, and there is no migration. The WebSocket's messages are as they were.
   - There are no Additional Notes: nothing is held, and a server keeps every element it has.
   - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.
+- 2026-12-15: 0.16.0 is published. The user ran `publish-segl.sh`. The run's last line says every check passed, so the entry is from the log, `dist/publish-0.16.0.log`. Evidence:
+  - CI run 49699780790 and Pages run 49699780979 succeeded on `902387b`, and then `check --gate` passed at 21:25.
+  - The log holds one run, from 21:26:23, with 17 `ok` and no `FAIL`. `dist/segl_0.16.0_amd64.deb` is the package CI installed and tested.
+  - `v0.15.3 updates to 0.16.0, from the signed files: all 39 checks passed`, at 0:23. Then came `a server on v0.15.3 takes 0.16.0 from GitHub: all 45 checks passed`, at 0:33.
+  - The last line: `done: v0.16.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.16.0^{}'` names `902387b`, and `releases/latest` is `v0.16.0`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.15.3 and 0.16.0. The older one goes only at the user's word.
