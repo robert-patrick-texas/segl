@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.16.0 — 2026-12-15
+
 Fixes for elements a whiteboard cannot show, and for an empty Web Embed box after an undo. The editor's main menu has no links to Excalidraw's sites.
 
 ### Changed

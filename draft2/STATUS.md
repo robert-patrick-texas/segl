@@ -2421,3 +2421,13 @@ This file is the source of truth for what is done and what to do next. Update it
   - The whole suite passed with the move: Vitest `1405 passed`, pytest `2739 passed`, and in the dev container `6 group(s) in 5.6 minutes: 500 passed, 0 failed, 0 flaky, 0 skipped`.
   - `.venv/bin/shellcheck --version` gives `version: 0.12.0`. Below the pins, `@babel/runtime` moved to 7.29.20. Nothing is held.
   - `CHANGELOG.md` `Unreleased` names the move under Changed, beside the menu's bullet: 2 Changed and 7 Fixed.
+- 2026-12-15: Version 0.16.0 is cut. The user asked for it: "commit and push, then cut 0.16.0". It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at the user's terminal. Evidence:
+  - Before the cut: the tree was clean, one commit ahead of `origin/main` (`d03123d`, the move above). CI and Pages had passed on `bdf03a6`, and the whole suite on the move.
+  - `python3 scripts/release.py cut` printed ``cut 0.16.0. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 36 seconds, from 21:11:33 to 21:14:09:
+    - `known good: the checks of what changed passed here (2026-12-15T21:11:26-05:00). Changed since: 0 files`. `cut` runs `check --gate` first, and it passed.
+    - `checking the version change to 0.16.0`, 4 files: pytest `2739 passed in 30.32s`, and the browser tests it chose `36 passed` in the dev container.
+  - What it wrote: the version in `versions.toml`, `pyproject.toml`, and `uv.lock`. In `CHANGELOG.md`, the heading `## 0.16.0 — 2026-12-15` stands over what was `Unreleased`, with an empty `Unreleased` above it. The section has the summary, 2 Changed, and 7 Fixed.
+  - `python3 scripts/release.py notes` prints the notes of 0.16.0, 17,632 bytes. `### Lines of code` has `| **All** | **321** | **59,526** | **14,559** | **12,607** | **41,502** | **5,417** |`.
+  - `git diff --stat v0.15.3 HEAD -- deploy src/segl` lists nothing. No setting, nginx file, or unit changed, and there is no migration. The WebSocket's messages are as they were.
+  - There are no Additional Notes: nothing is held, and a server keeps every element it has.
+  - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.
