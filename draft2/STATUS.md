@@ -2416,3 +2416,8 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/suite.py --changed` passed on the merged tree, 22 files: Vitest `344 passed`, pytest `2714 passed`, and in the dev container `6 group(s) in 5.4 minutes: 500 passed, 0 failed, 0 flaky, 0 skipped`.
   - In the final Reviewer's tree, Vitest passed 1,405, and the three changed browser specs passed 138.
   - `CHANGELOG.md` `Unreleased` holds a summary, 1 Changed, and 7 Fixed. The Changed bullet makes the next cut 0.16.0.
+- 2026-12-15: shellcheck-py 0.12.0.1 moves in before the cut of 0.16.0. CI run 49697926740 and Pages run 49697926638 succeeded on `bdf03a6`. Then `check --gate` gave `python shellcheck-py 0.11.0.1: newer 0.12.0.1` and `gate: 1 component(s) are not current or held`. Evidence:
+  - `python3 scripts/release.py upgrade` exited 0, from 21:03:09 to 21:10:52 by `date`. It printed `python shellcheck-py 0.11.0.1: moved to 0.12.0.1` and `web/package-lock.json: refreshed`.
+  - The whole suite passed with the move: Vitest `1405 passed`, pytest `2739 passed`, and in the dev container `6 group(s) in 5.6 minutes: 500 passed, 0 failed, 0 flaky, 0 skipped`.
+  - `.venv/bin/shellcheck --version` gives `version: 0.12.0`. Below the pins, `@babel/runtime` moved to 7.29.20. Nothing is held.
+  - `CHANGELOG.md` `Unreleased` names the move under Changed, beside the menu's bullet: 2 Changed and 7 Fixed.

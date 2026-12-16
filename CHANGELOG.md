@@ -9,6 +9,7 @@ Fixes for elements a whiteboard cannot show, and for an empty Web Embed box afte
 ### Changed
 
 - The whiteboard editor's main menu has no group of links to Excalidraw's GitHub, X, and Discord. Its other items stay, in their order. The editor's Help dialog and library panel still link to Excalidraw's sites. T-009 in the test plan holds it.
+- shellcheck-py 0.12.0.1, a test dependency, moved by `scripts/release.py upgrade` after the whole suite passed with it. It runs shellcheck 0.12.0 on the shell scripts. Below the pins, `@babel/runtime` moved to 7.29.20. Nothing is held.
 
 ### Fixed
 

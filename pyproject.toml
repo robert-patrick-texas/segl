@@ -41,7 +41,7 @@ dev = [
     "pytest-xdist==3.9.0",
     "ruff==0.17.7",
     # shellcheck for the shell scripts (tests/test_shell_scripts.py).
-    "shellcheck-py==0.11.0.1",
+    "shellcheck-py==0.12.0.1",
     "ty==1.4.0",
 ]
 # tools/md2html's packages, so pytest and ty can resolve them. md2html keeps
