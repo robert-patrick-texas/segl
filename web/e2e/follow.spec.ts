@@ -280,6 +280,28 @@ test.describe('on slot 9', () => {
 		await expect(following(page)).toBeHidden();
 	});
 
+	test('a follower with a smaller window sees all of the leader’s view, to a pixel, at each zoom', async ({
+		page,
+		person
+	}) => {
+		const leader = await person('Bea');
+		await openDiagram(page);
+		await openDiagram(leader);
+		await press(page, 'Bea');
+		await expect(following(page)).toHaveText(/Following Bea/);
+
+		// Each needs a scale that is no whole percent.
+		await overDiagram(leader);
+		for (const [height, step] of [
+			[540, -300],
+			[660, 600]
+		] as const) {
+			await page.setViewportSize({ width: 1280, height });
+			await zoomDiagram(leader, step);
+			await expect.poll(() => frameFits(page, leader)).toBe('fits');
+		}
+	});
+
 	test('the bar’s stop ends a follow', async ({ page, person }) => {
 		const leader = await person('Bea');
 		await openDiagram(page);

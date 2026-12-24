@@ -321,7 +321,7 @@ window.ICON_SERVICE_PATH = null;
 	}
 
 	// Turn to the view's page, then fit its area in this frame, centred, at
-	// the exact scale: drawio's own fit rounds the scale. A page this diagram
+	// the exact scale: drawio's own fit and its zoomTo round the scale. A page this diagram
 	// does not have yet comes in a patch after the view: see embedLoaded.
 	function turnAndFit(view) {
 		var graph = ui.editor.graph;
@@ -337,7 +337,7 @@ window.ICON_SERVICE_PATH = null;
 		var height = container.clientHeight;
 		var scale = Math.min(width / view.width, height / view.height);
 		if (!(scale > 0) || !isFinite(scale)) return;
-		graph.zoomTo(scale, null, null, mxUtils.hasScrollbars(container));
+		graph.view.setScale(scale);
 		var translate = graph.view.translate;
 		var s = graph.view.scale;
 		container.scrollLeft = (view.x + translate.x) * s - Math.max((width - view.width * s) / 2, 0);
@@ -544,7 +544,7 @@ window.ICON_SERVICE_PATH = null;
 	function scaleAndScroll(scale, x, y) {
 		var graph = ui.editor.graph;
 		var container = graph.container;
-		if (scale > 0 && isFinite(scale)) graph.zoomTo(scale, null, null);
+		if (scale > 0 && isFinite(scale)) graph.view.setScale(scale);
 		var translate = graph.view.translate;
 		var s = graph.view.scale;
 		if (mxUtils.hasScrollbars(container)) {

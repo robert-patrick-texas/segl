@@ -286,6 +286,7 @@ browser = [
     "follow.spec.ts > on a whiteboard > pressing the name again, or the editor’s own stop, ends the follow",
     "follow.spec.ts > on a whiteboard > the leader leaves, and the follow ends",
     "follow.spec.ts > on slot 9 > a take of the pen starts a follow of the holder, who leads until the watcher looks away",
+    "follow.spec.ts > on slot 9 > a follower with a smaller window sees all of the leader’s view, to a pixel, at each zoom",
     "follow.spec.ts > on slot 9 > the bar’s stop ends a follow",
     "follow.spec.ts > on a whiteboard > a follow that would close a loop is refused, and the bar says why",
     "follow.spec.ts > on slot 9 > a follow that would close a loop is refused, and the bar says why",

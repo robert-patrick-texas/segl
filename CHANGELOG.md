@@ -26,6 +26,7 @@ Slot 8 is a second diagram slot, and both diagram slots import `.drawio` files. 
 - What a person types in a text on a whiteboard stays when another person moved that text past the bound meanwhile. Once the move has ended and the person leaves the text, it is back at its old place with their words, for everyone. That holds for a label too, and its shape comes back with it. If the other person also changed the words, the newer copy stands. T-009 in the test plan holds it.
 - Diagram mode: Ctrl+Z and Ctrl+Y go past a step that has nothing left to do, such as a step on a page that another browser deleted. One press almost always reaches the next step that does something. An undo that brings back a shape stops there, also when another browser deleted the group the shape was in. No undo or redo puts back a page that another browser deleted. A person's own delete of a page can still be undone. T-027 in the test plan holds it.
 - Diagram mode: the undo of a page's move moves that page and no other, also after another browser added or deleted a page. The undo of an added page leaves the diagram's only page in place, and what is drawn on it is shared and saved.
+- Follow mode in Diagram mode fits the leader's view to a pixel when the two windows differ in size. drawio's zoom rounds to a whole percent, and segl sets the exact scale. T-025 in the test plan holds it.
 
 ### Additional Notes
 
