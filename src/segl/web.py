@@ -96,8 +96,8 @@ def page_headers(embed_sites: Sequence[str]) -> dict[str, str]:
     browser must ask for again after an upgrade.
 
     With ``embed_sites`` set, the browser holds the page's frames to them, so
-    a page on a whiteboard cannot send its frame on to another site. Slot 9's
-    frame is drawio, on segl's own origin.
+    a page on a whiteboard cannot send its frame on to another site. A
+    diagram slot's frame is drawio, on segl's own origin.
     """
     headers = {"Cache-Control": "no-cache"}
     if embed_sites:

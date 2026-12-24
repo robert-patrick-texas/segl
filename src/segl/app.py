@@ -36,7 +36,8 @@ from segl.access import LOCK_SECONDS, Access, CodeLimit
 from segl.assets import MEDIA_TYPES, AssetStore
 from segl.collab import Rooms, serve
 from segl.config import Settings
-from segl.diagram import DIAGRAM_SLOT, PEN_HELD, PenHeld
+from segl.diagram import DIAGRAM_SLOTS, PEN_HELD, PenHeld
+from segl.drawio_file import read_drawio
 from segl.importing import ImportedFile, InvalidDocument, NotJson, TooLarge, read_document
 from segl.names import AllocationLimit, load_display_names, retry_after
 from segl.networks import InternalNetworks
@@ -95,11 +96,6 @@ _ASSET_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "Cache-Control": "max-age=31536000, immutable",
 }
-
-
-# What an import of slot 9 is told: Import comes to Diagram mode in a later
-# task (D2-039).
-_DIAGRAM_MODE = "Slot 9 is Diagram mode, which has no import yet."
 
 
 class _AskAgain(StaticFiles):
@@ -545,8 +541,9 @@ def create_app(
         # `hello` carries it. A request has no other name.
         label = stored_name(body.get("displayName")) or SYSTEM_LABEL
         # Written, then sent to the slot's room as a `scene` of the new epoch,
-        # or on slot 9 a whole `diagram`. Slot 9 reads which connection sent
-        # the request: while another holds the pen, only the holder restores.
+        # or on a diagram slot a whole `diagram`. A diagram slot reads which
+        # connection sent the request: while another holds the pen, only the
+        # holder restores.
         try:
             replacement = await rooms.restore(number, chosen, label, body.get("connectionId"))
         except PenHeld:
@@ -564,33 +561,43 @@ def create_app(
         number = _slot_number(n)
         if not may_edit(request):
             return _error(403, "view_only", NEEDS_CODE)
-        if number == DIAGRAM_SLOT:
-            return _error(409, "diagram_mode", _DIAGRAM_MODE)
-        # The file as the editor exported it, with the files of its images inside.
+        # The file as the slot's editor saved it, with its images inside.
         body = await _body(request, settings.max_scene_bytes)
         if isinstance(body, JSONResponse):
             return body
+        # Who imported, for the history row. The body is the file, so the
+        # label the browser stores comes in a header.
+        label = header_name(request.headers.get("x-segl-display-name")) or SYSTEM_LABEL
+        diagram = number in DIAGRAM_SLOTS
         try:
-            # A large document takes a while to read, so not on the event loop.
-            document = await run_in_threadpool(
-                read_document,
-                body,
-                max_scene_bytes=settings.max_scene_bytes,
-                max_asset_bytes=settings.max_asset_bytes,
-            )
+            # A large file takes a while to read, so not on the event loop.
+            # Then it is written, and sent to the slot's room as a `scene`, or
+            # a whole `diagram`, of the new epoch.
+            if diagram:
+                stored = await run_in_threadpool(
+                    read_drawio, body, max_scene_bytes=settings.max_scene_bytes
+                )
+                connection_id = request.headers.get("x-segl-connection-id")
+                replacement = await rooms.import_diagram(number, stored, label, connection_id)
+            else:
+                document = await run_in_threadpool(
+                    read_document,
+                    body,
+                    max_scene_bytes=settings.max_scene_bytes,
+                    max_asset_bytes=settings.max_asset_bytes,
+                )
+                # The bytes first, as an upload comes before the message that names it.
+                files = await run_in_threadpool(_store, assets, document.files)
+                replacement = await rooms.import_scene(number, document.elements, files, label)
         except NotJson:
             return _error(400, "bad_request", "The body is a JSON object.")
         except TooLarge as exc:
             return _error(413, "payload_too_large", str(exc))
         except InvalidDocument as exc:
-            return _error(422, "invalid_document", f"That is not an Excalidraw scene: {exc}.")
-        # Who imported, for the history row. The body is the document, so the
-        # label the browser stores comes in a header.
-        label = header_name(request.headers.get("x-segl-display-name")) or SYSTEM_LABEL
-        # The bytes first, as an upload comes before the message that names it.
-        files = await run_in_threadpool(_store, assets, document.files)
-        # Written, then sent to the slot's room as a `scene` of the new epoch.
-        replacement = await rooms.import_scene(number, document.elements, files, label)
+            what = "a drawio diagram" if diagram else "an Excalidraw scene"
+            return _error(422, "invalid_document", f"That is not {what}: {exc}.")
+        except PenHeld:
+            return _error(409, "pen_held", PEN_HELD)
         return JSONResponse(
             {
                 "revision": replacement.revision,

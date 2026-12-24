@@ -71,7 +71,7 @@ echo "==> building in a clean ubuntu:26.04 container: the paths below are inside
 mounts=()
 if [ -n "$uv_cache" ]; then mounts+=(--volume "$uv_cache:/root/.cache/uv"); fi
 if [ -n "$npm_cache" ]; then mounts+=(--volume "$npm_cache:/root/.npm"); fi
-# drawio's war, which the web build fetches and checks by its hash (D2-039).
+# drawio's web files, which the web build fetches and checks by their hash (D2-039).
 if [ -n "$drawio_cache" ]; then mounts+=(--volume "$drawio_cache:/root/.cache/segl"); fi
 docker run --rm --name "$build" \
     --mount "type=bind,source=$stage,target=/in,readonly" \

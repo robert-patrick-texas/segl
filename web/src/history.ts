@@ -18,7 +18,7 @@
  * why one was kept, and for a restore that was refused. No React and no
  * editor here.
  */
-import { DIAGRAM_SLOT } from './slots.ts';
+import { isDiagramSlot } from './slots.ts';
 
 /**
  * Why the server kept a revision: its scene is the one from just before a
@@ -139,19 +139,19 @@ export const NEEDS_CODE = 'Restoring needs an access code.';
 /** What the list says while this browser is not in the slot's room. */
 export const NEEDS_CONNECTION = 'Restoring waits for the connection.';
 
-/** What the list says on slot 9 while another connection holds the pen (T19). */
+/** What the list says on a diagram slot while another connection holds the pen (T19). */
 export const NEEDS_PEN = 'Restoring needs the pen.';
 
 export interface RestoreFacts {
 	/** This browser may edit. */
 	canRestore: boolean;
-	/** Another connection holds slot 9's pen: only the holder restores. */
+	/** Another connection holds a diagram slot's pen: only the holder restores. */
 	penHeld: boolean;
 	/** This browser is in the slot's room, and would see a restore. */
 	connected: boolean;
 }
 
-/** Return the question a restore asks before it replaces the slot for everyone: on slot 9, its diagram. */
+/** Return the question a restore asks before it replaces the slot's canvas or diagram for everyone. */
 export function restoreQuestion(diagram: boolean): string {
 	return diagram ? 'Replace the diagram for everyone?' : 'Replace the canvas for everyone?';
 }
@@ -168,11 +168,11 @@ export function restoreNote({ canRestore, penHeld, connected }: RestoreFacts): s
 export interface RestoreBody {
 	revision: number;
 	displayName: string | null;
-	/** On slot 9, this page's connection, so the server knows whether it holds the pen. */
+	/** On a diagram slot, this page's connection, so the server knows whether it holds the pen. */
 	connectionId?: string;
 }
 
-/** Return what a restore sends. Only slot 9 names the connection: its pen decides who restores. */
+/** Return what a restore sends. Only a diagram slot's names the connection: the pen decides who restores. */
 export function restoreBody(
 	slot: number,
 	revision: number,
@@ -180,7 +180,7 @@ export function restoreBody(
 	connectionId: string | null
 ): RestoreBody {
 	const body: RestoreBody = { revision, displayName };
-	if (slot === DIAGRAM_SLOT && connectionId !== null) body.connectionId = connectionId;
+	if (isDiagramSlot(slot) && connectionId !== null) body.connectionId = connectionId;
 	return body;
 }
 
@@ -194,7 +194,7 @@ export function restoreProblem(error: unknown): string {
 			? (error as { code: unknown }).code
 			: null;
 	if (code === 'view_only') return NEEDS_CODE;
-	// Someone else took slot 9's pen since the list was read.
+	// Someone else took the diagram's pen since the list was read.
 	if (code === 'pen_held') return NEEDS_PEN;
 	// The rules the server keeps revisions by dropped it since the list was read.
 	if (code === 'revision_not_found') return 'That version is no longer kept.';

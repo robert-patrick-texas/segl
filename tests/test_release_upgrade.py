@@ -25,9 +25,9 @@ from pathlib import Path
 
 import pytest
 from release_components import LookupFailed
-from release_proc import Result
+from release_proc import Result, Runner
 from release_upgrade import NARROW_PYTHON, NARROW_WEB, suite_commands, upgrade
-from suite import recorded_pass, step_of, work_tree
+from suite import TEST_PLAN, recorded_pass, step_of, work_tree
 
 TODAY = dt.date(2026, 11, 12)
 
@@ -43,7 +43,7 @@ def suite_that_fails_on(root: Path, text: str) -> Callable[[Sequence[str]], Resu
 
     def reply(argv: Sequence[str]) -> Result:
         failing = text in (root / "versions.toml").read_text()
-        if failing and list(argv) == ["uv", "run", "pytest"]:
+        if failing and list(argv[:3]) == ["uv", "run", "pytest"]:
             return pytest_failure("tests/test_scene.py::test_reconcile")
         return Result(0)
 
@@ -473,6 +473,85 @@ def test_a_tree_known_to_be_good_is_not_run_again_after_a_failed_try(
     assert f"  CI passed on {head[:7]}: not run again" in out
 
 
+@pytest.fixture
+def rows_runner(repo: Path, fake_runner, run_git) -> Callable[[str, str], Runner]:
+    """Provide a runner for ``repo`` with a web package, whose commit CI passed on.
+
+    A row of the test plan fails while versions.toml contains the first text,
+    and pytest while it contains the second.
+    """
+    (repo / "web").mkdir()
+    (repo / "web" / "package.json").write_text("{}\n")
+    run_git(repo, "add", ".")
+    run_git(repo, "commit", "-q", "-m", "web")
+    head = run_git(repo, "rev-parse", "HEAD").strip()
+
+    def make(row: str, test: str) -> Runner:
+        def judge(argv: Sequence[str]) -> Result:
+            failing = row in (repo / "versions.toml").read_text()
+            return Result(1, "FAILED: T-012, T-013\n") if failing else Result(0)
+
+        replies = {
+            ("uv",): suite_that_fails_on(repo, test),
+            ("npm",): "",
+            (sys.executable,): "",
+            TEST_PLAN: judge,
+            ("gh", "run", "list"): json.dumps([{"headSha": head}]),
+        }
+        return fake_runner(repo, replies)
+
+    return make
+
+
+@pytest.mark.parametrize(
+    ("test", "runs"),
+    # The moves together, and the tree before any move. When a test fails with
+    # the first move, both also run alone, and the first one's hold goes again.
+    [("no test fails", 2), ('good = "1.1.0"', 4)],
+    ids=["no-other", "a-bad-move"],
+)
+def test_a_row_that_fails_on_this_host_before_any_move_holds_nothing(
+    repo: Path, rows_runner, fake_sources, capsys, test: str, runs: int
+) -> None:
+    """CI passed on the tree, but a test that a row names skips on this host."""
+    runner = rows_runner("[project]", test)
+    before = (repo / "versions.toml").read_text()
+
+    assert (
+        upgrade(repo, runner, fake_sources(runner, {"good": "1.1.0", "bad": "2.0.0"}), TODAY) == 1
+    )
+
+    assert (repo / "versions.toml").read_text() == before
+    assert len(runner.called("uv", "run", "pytest")) == runs
+    assert "the suite fails before any move (the test plan: T-012, T-013); nothing was changed" in (
+        capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    ("test", "reason"),
+    [
+        ("no test fails", None),
+        ('bad = "2.0.0"', "tests/test_scene.py::test_reconcile"),
+    ],
+    ids=["no-other", "a-bad-move"],
+)
+def test_a_row_that_fails_only_with_a_move_holds_that_move(
+    repo: Path, rows_runner, fake_sources, test: str, reason: str | None
+) -> None:
+    runner = rows_runner('good = "1.1.0"', test)
+
+    assert (
+        upgrade(repo, runner, fake_sources(runner, {"good": "1.1.0", "bad": "2.0.0"}), TODAY) == 0
+    )
+
+    held = {name: hold["reason"] for name, hold in versions(repo)["held"].items()}
+    assert held.pop("good") == "the test plan: T-012, T-013"
+    assert held.pop("bad", None) == reason
+    # Together, each move alone, and once before any move.
+    assert len(runner.called("uv", "run", "pytest")) == 4
+
+
 # The images and the Go tool the container files pin (CONTAINERS in conftest.py)
 
 INSTALL = ("deploy/debian/package-test.sh",)
@@ -676,19 +755,19 @@ def test_the_pass_upgrade_records_is_of_the_tree_it_leaves(
     assert kept[0] == work_tree(repo)
 
 
-def test_a_drawio_move_writes_its_version_and_the_new_wars_hash(
+def test_a_drawio_move_writes_its_version_and_the_hash_of_its_web_files(
     tree: Path, fake_runner, fake_sources
 ) -> None:
     path = tree / "versions.toml"
-    path.write_text(path.read_text() + f'\n[drawio]\nversion = "32.7.7"\nsha256 = "{"e" * 64}"\n')
+    path.write_text(path.read_text() + f'\n[drawio]\nversion = "32.7.7"\ntree = "{"e" * 40}"\n')
     runner = fake_runner(tree)
     sources = fake_sources(runner, {"jgraph/drawio": "32.7.8"})
 
     assert upgrade(tree, runner, sources, TODAY) == 0
 
     pin = tomllib.loads(path.read_text())["drawio"]
-    assert pin == {"version": "32.7.8", "sha256": "d" * 64}
-    assert sources.digests_asked == ["jgraph/drawio:v32.7.8:draw.war"]
+    assert pin == {"version": "32.7.8", "tree": "d" * 40}
+    assert sources.digests_asked == ["jgraph/drawio:v32.7.8:src/main/webapp"]
 
 
 def test_a_moved_component_loses_its_hold_before_the_suite_runs(
@@ -830,18 +909,18 @@ def test_a_stop_puts_back_every_file_upgrade_changed(
 ) -> None:
     """Ctrl+C, or SIGTERM, after the refresh and one move, during the next."""
     path = repo / "versions.toml"
-    path.write_text(path.read_text() + f'\n[drawio]\nversion = "32.7.7"\nsha256 = "{"e" * 64}"\n')
+    path.write_text(path.read_text() + f'\n[drawio]\nversion = "32.7.7"\ntree = "{"e" * 40}"\n')
     runner = fake_runner(repo, Locks(repo).replies())
     sources = fake_sources(runner, {"good": "1.1.0", "jgraph/drawio": "32.7.8"})
     before = {name: (repo / name).read_text() for name in ("versions.toml", "pyproject.toml")}
     before["uv.lock"] = (repo / "uv.lock").read_text()
 
-    def stop(name: str, tag: str, asset: str) -> str:
+    def stop(name: str, tag: str, folder: str) -> str:
         assert "below = 1.1" in (repo / "uv.lock").read_text(), "refreshed by now"
         assert "good==1.1.0" in (repo / "pyproject.toml").read_text(), "moved by now"
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(sources, "release_digest", stop)
+    monkeypatch.setattr(sources, "tree_hash", stop)
 
     with pytest.raises(KeyboardInterrupt):
         upgrade(repo, runner, sources, TODAY)

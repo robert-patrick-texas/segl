@@ -36,11 +36,12 @@ command.
 
 Given reports, it runs no tests. It judges the rows from those files alone,
 and prints the same lines. CI does this after its jobs ran pytest and the
-browser tests' two parts (.github/workflows/ci.yml). `--browser-report` comes
-once for each part. A test fails when it failed in any part. A report that
-is missing fails every row that needs it. This needs no pytest, no build,
-and no browser. It does not judge the suites' exit status: the jobs that ran
-them do. The exit status is 0 when every row passed.
+browser tests' two parts (.github/workflows/ci.yml), and scripts/suite.py at
+the end of a whole run. `--browser-report` comes once for each part. A test
+fails when it failed in any part. A report that is missing fails every row
+that needs it. This needs no pytest, no build, and no browser. It does not
+judge the suites' exit status: the jobs that ran them do. The exit status is
+0 when every row passed.
 """
 
 from __future__ import annotations

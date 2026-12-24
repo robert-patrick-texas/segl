@@ -32,6 +32,7 @@ import {
 	mountOf,
 	openHistory,
 	restoreRow,
+	slotEpoch,
 	SLOTS,
 	test,
 	type SceneElement
@@ -61,10 +62,6 @@ async function revisionElements(
 	expect(response.status()).toBe(200);
 	const body = (await response.json()) as { scene: { elements: SceneElement[] } };
 	return body.scene.elements.filter((element) => !element.isDeleted);
-}
-
-async function slotEpoch(request: APIRequestContext, slot: number): Promise<number> {
-	return ((await (await request.get(`api/v1/slots/${slot}`)).json()) as { epoch: number }).epoch;
 }
 
 /**

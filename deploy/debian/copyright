@@ -115,12 +115,13 @@ Copyright: 2006-2026 JGraph Holdings Ltd and draw.io AG; 2026 segl contributors
  for js/PreConfig.js and js/PostConfig.js
 License: Apache-2.0
 Comment:
- drawio's editor, Diagram mode on slot 9 (https://github.com/jgraph/drawio):
- the web files of its release's draw.war, as released, but for its two
- settings files, js/PreConfig.js and js/PostConfig.js, which are segl's.
- The release carries no copy of the Apache License. segl ships the one in
- drawio's repository as /usr/share/doc/segl/drawio-licenses/LICENSE, and the
- release's own license files beside it, at their paths. draw.io is a
+ drawio's editor, Diagram mode (https://github.com/jgraph/drawio):
+ the web files of its release, src/main/webapp in its repository, as
+ released, but for its two settings files, js/PreConfig.js and
+ js/PostConfig.js, which are segl's. The web files carry no copy of the
+ Apache License. segl ships the one in drawio's repository as
+ /usr/share/doc/segl/drawio-licenses/LICENSE, and the web files' own
+ license files beside it, at their paths. draw.io is a
  trademark of JGraph Holdings Ltd. segl does not use its name or logo for
  the mode, which segl calls Diagram mode.
  .

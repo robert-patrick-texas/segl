@@ -28,7 +28,7 @@ On 2026-12-02 the user queued T20 for the next release: every component at its n
 
 On 2026-12-06 the user queued T21: T19's gaps (the autosave a follow's turn to a page sends after a patch, a test for the editing report's fault, and selections with three or more people), and three limits of the test tooling.
 
-For T22 or later, at the user's word of 2026-11-27: segl's device and link kinds in drawio's library, with no color set by segl; Import of `.drawio` files on slot 9; a second diagram slot; and a smaller package. Then named interfaces, and then P2. T19's fourth gap, a page open across a real update, was seen on 2026-12-02: the user updated a production server from 0.9.0 to 0.10.0 with a page open, and the page said `segl updated`, with `Reload`.
+For T22 or later, at the user's word of 2026-11-27: segl's device and link kinds in drawio's library, with no color set by segl, and a smaller package. Then named interfaces, and then P2. The second diagram slot, slot 8, and Import of `.drawio` files were on that list too. Both were built on 2026-12-24 (D2-039, D2-044). T19's fourth gap, a page open across a real update, was seen on 2026-12-02: the user updated a production server from 0.9.0 to 0.10.0 with a page open, and the page said `segl updated`, with `Reload`.
 
 ## P2 — Inventory files and protected workspaces (L-002, L-004)
 
@@ -56,7 +56,7 @@ Built in T14 (2026-11-16, D2-037). The scene route's answer carries a mark, `hel
 
 These product rules remain in force when their phase starts:
 
-- segl provides the canvas, and Excalidraw is no longer the only one (2026-11-26, D2-039). Slots 1–8 are Excalidraw whiteboards. Slot 9 is Diagram mode, drawio's editor, from T17. A network object's id is not an element id.
+- segl provides the canvas, and Excalidraw is no longer the only one (2026-11-26, D2-039). Slots 1–7 are Excalidraw whiteboards. Slots 8 and 9 are Diagram mode, drawio's editor: slot 9 from T17, and slot 8 from 2026-12-24. A network object's id is not an element id.
 - Observed topology and proposed plans stay distinct.
 - Editing a drawing never changes a production network or an upstream inventory system.
 - Imported inventory is read-only from the whiteboard.

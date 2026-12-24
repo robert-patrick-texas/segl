@@ -13,36 +13,37 @@
 // limitations under the License.
 
 /**
- * JSON import in the segl bar (S-011): choose a file the editor exported, and
- * put its scene in place of this slot's. That replaces the canvas of everyone
- * on the slot, so it takes a second press, as a restore does. The scene that
- * is replaced is kept in the history, and can be restored.
+ * Import in the segl bar (S-011, D2-044): choose a file the slot's editor
+ * exported, and put its scene, or its diagram, in place of this slot's. That
+ * replaces the canvas, or the diagram, of everyone on the slot, so it takes a
+ * second press, as a restore does. What is replaced is kept in the history,
+ * and can be restored.
  *
- * The file may also come from the page: one dropped on the canvas is offered
+ * The file may also come from the page: one dropped on a canvas is offered
  * here, with the same question. The export is the editor's own, in its menu.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { IMPORT_NEEDS_CONNECTION, IMPORT_NEEDS_CODE, importProblem } from '../importing.ts';
+import { importNote, importProblem, type ImportFacts, type ImportKind } from '../importing.ts';
 import { useShiftIntoView } from './inView.ts';
 import { useDismiss } from './useDismiss.ts';
 
-export interface ImportControlProps {
+export interface ImportControlProps extends ImportFacts {
+	/** What an import takes and replaces on this slot. */
+	kind: ImportKind;
 	/** The file that waits for the second press, or null. The page holds it. */
 	file: File | null;
 	/** Take a file the person chose here, or let go of the one that waits. */
 	onChoose: (file: File | null) => void;
-	/** False for a browser that may look and not edit. */
-	canImport: boolean;
-	/** False while this browser is not in the slot's room, and would not see the import. */
-	connected: boolean;
 	/** Import the file. Rejects with the reason when it is refused. */
 	onImport: (file: File) => Promise<void>;
 }
 
 export function ImportControl({
+	kind,
 	file,
 	onChoose,
 	canImport,
+	penHeld,
 	connected,
 	onImport
 }: ImportControlProps) {
@@ -55,7 +56,8 @@ export function ImportControl({
 	const input = useRef<HTMLInputElement>(null);
 	const confirm = useRef<HTMLButtonElement>(null);
 	const panel = useId();
-	const able = canImport && connected;
+	const why = importNote({ canImport, penHeld, connected });
+	const able = why === null;
 	const open = file !== null || explaining;
 
 	const close = () => {
@@ -68,8 +70,8 @@ export function ImportControl({
 	useDismiss(open, wrapper, close);
 	const shift = useShiftIntoView(open, wrapper, panelBox);
 
-	// Another file, or none: what was said of the last one no longer holds.
-	useEffect(() => setProblem(null), [file]);
+	// Another file, or none, or a new reason to wait: what was said before no longer holds.
+	useEffect(() => setProblem(null), [file, why]);
 
 	// Once importing is possible, nothing is left to explain. A dropped file
 	// keeps the panel open, with its question.
@@ -98,13 +100,11 @@ export function ImportControl({
 			// The scene arrives over the socket, as it does for everyone else.
 			onChoose(null);
 		} catch (error) {
-			setProblem(importProblem(error));
+			setProblem(importProblem(error, kind));
 		} finally {
 			setImporting(false);
 		}
 	};
-
-	const why = !canImport ? IMPORT_NEEDS_CODE : !connected ? IMPORT_NEEDS_CONNECTION : null;
 
 	return (
 		<div ref={wrapper} className="segl-bar__import" data-testid="import">
@@ -113,7 +113,7 @@ export function ImportControl({
 				className="segl-bar__import-button"
 				aria-expanded={open}
 				aria-controls={open ? panel : undefined}
-				title="Replace this slot's canvas with an Excalidraw file"
+				title={`Replace this slot's ${kind.replaces} with ${kind.file}`}
 				onClick={press}
 			>
 				Import
@@ -122,8 +122,8 @@ export function ImportControl({
 				ref={input}
 				type="file"
 				className="segl-bar__import-input"
-				accept=".excalidraw,.json,application/json"
-				aria-label="An Excalidraw file to import"
+				accept={kind.accept}
+				aria-label={`Choose ${kind.file} to import`}
 				tabIndex={-1}
 				onChange={(event) => {
 					const chosen = event.target.files?.[0] ?? null;
@@ -150,7 +150,7 @@ export function ImportControl({
 					{file !== null && why === null && (
 						<div className="segl-bar__import-confirm">
 							<span className="segl-bar__import-question">
-								Replace the canvas for everyone? The one there now is kept in History.
+								Replace the {kind.replaces} for everyone? The one there now is kept in History.
 							</span>
 							<button
 								ref={confirm}
@@ -172,7 +172,7 @@ export function ImportControl({
 							</button>
 						</div>
 					)}
-					{problem !== null && (
+					{problem !== null && why === null && (
 						<p className="segl-bar__import-problem" role="alert">
 							{problem}
 						</p>

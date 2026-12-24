@@ -32,6 +32,15 @@
 }
 
 /*
+ * The links at the top of the editor's Help dialog, to Excalidraw's
+ * documentation, blog, GitHub, and YouTube. The editor has no option to leave
+ * them out. Not shown, they are not reached by keyboard or read aloud either.
+ */
+.excalidraw .HelpDialog__header {
+	display: none;
+}
+
+/*
  * A page in the box of a web embed (D2-042). A browser paints a page with no
  * background of its own on white, and here it would show the canvas, which is
  * dark in the editor's dark theme, under the page's black text.

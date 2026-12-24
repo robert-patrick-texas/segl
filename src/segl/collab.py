@@ -15,8 +15,8 @@
 """The collaboration WebSocket, ``/collab?slot=N`` (docs/API.md, "WebSocket").
 
 ``Rooms`` holds the nine rooms and loads each from its head the first time it
-is asked for, with the ``Saver`` that writes it back, and slot 9's with the
-timer that frees an idle pen. It is also where the HTTP routes reach a room:
+is asked for, with the ``Saver`` that writes it back, and a diagram slot's with
+the timer that frees an idle pen. It is also where the HTTP routes reach a room:
 a title change, and a restore. ``serve`` runs one connection: it waits for
 ``hello``, joins the room, and then passes each message to ``Room.receive``
 until the browser goes.
@@ -42,7 +42,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from segl.access import Access
 from segl.assets import AssetStore
 from segl.config import Settings
-from segl.diagram import DIAGRAM_SLOT, DiagramRoom, PenHeld
+from segl.diagram import DIAGRAM_SLOTS, DiagramRoom, PenHeld
 from segl.origin import refuse_websocket
 from segl.reconcile import Element
 from segl.repository import SLOT_NUMBERS, Replacement, Repository, Slot
@@ -85,8 +85,8 @@ class Rooms:
     Each slot's marks begin with a value picked when segl starts, so a mark
     from before a restart names no scene of this process (D2-037).
 
-    Slot 9's room keeps the time its pen's holder has been idle, and has no
-    I/O, so the timer that frees the pen is here, on the event loop (D-004).
+    A diagram slot's room keeps the time its pen's holder has been idle, and has
+    no I/O, so the timer that frees the pen is here, on the event loop (D-004).
     """
 
     def __init__(self, repository: Repository, settings: Settings, assets: AssetStore) -> None:
@@ -99,8 +99,8 @@ class Rooms:
         self._starts = {number: new_start() for number in SLOT_NUMBERS}
         # The version this process runs, which `welcome` carries, read once (T19).
         self._version = app_version()
-        # Slot 9's pen timer, while one waits. There is one at most.
-        self._pen_timer: asyncio.TimerHandle | None = None
+        # By slot: a diagram slot's pen timer, while one waits. A slot has one at most.
+        self._pen_timers: dict[int, asyncio.TimerHandle] = {}
 
     def written(self, slot: int) -> tuple[int, int] | None:
         """Return the epoch and count of a slot's newest head write that finished.
@@ -144,32 +144,32 @@ class Rooms:
             return room
 
     async def close(self) -> None:
-        """Stop slot 9's pen timer, and write every room's unwritten scene. segl is stopping."""
-        if self._pen_timer is not None:
-            self._pen_timer.cancel()
-            self._pen_timer = None
+        """Stop the pen timers, and write every room's unwritten scene. segl is stopping."""
+        for timer in self._pen_timers.values():
+            timer.cancel()
+        self._pen_timers.clear()
         for saver in self._savers.values():
             await saver.close()
 
     def _pen_taken(self, room: DiagramRoom) -> None:
-        """Someone took slot 9's pen: set the timer for when it frees itself.
+        """Someone took a slot's pen: set its timer for when the pen frees itself.
 
         A timer that already waits is kept. A take only moves the time on, so
         that timer fires no later, and is then set again for what is left.
         """
-        if self._pen_timer is None:
+        if room.slot not in self._pen_timers:
             self._wait_for_pen(room, room.pen_idle_in())
 
     def _pen_due(self, room: DiagramRoom) -> None:
         """The timer fired: the room frees the pen, or says how long is left."""
-        self._pen_timer = None
+        del self._pen_timers[room.slot]
         self._wait_for_pen(room, room.free_idle_pen())
 
     def _wait_for_pen(self, room: DiagramRoom, seconds: float | None) -> None:
         # None: the pen is free, and nothing waits until the next take.
         if seconds is not None:
             loop = asyncio.get_running_loop()
-            self._pen_timer = loop.call_later(seconds, self._pen_due, room)
+            self._pen_timers[room.slot] = loop.call_later(seconds, self._pen_due, room)
 
     async def retitle(self, slot: int, title: str) -> Slot:
         """Store a slot's new title, and tell the slot's room.
@@ -192,23 +192,45 @@ class Rooms:
         The scene that is replaced is written first, with a history row, so it
         can be restored in its turn. Every connection on the slot is then sent
         the restored scene (docs/ARCHITECTURE.md, collaboration).
-        ``connection_id`` is the connection the request names, which only
-        slot 9 reads: while another connection holds its pen, only the holder
-        restores.
+        ``connection_id`` is the connection the request names, which only a
+        diagram slot reads: while another connection holds its pen, only the
+        holder restores.
 
         Raises:
             RevisionNotFound: When the slot has no such revision.
-            PenHeld: When another connection holds slot 9's pen. Nothing is written.
+            PenHeld: When another connection holds the slot's pen. Nothing is written.
         """
+        # Read before anything is written. Recording the scene that is going
+        # may be the row that drops the oldest one, which may be this one.
+        found = await run_in_threadpool(self._repository.get_revision, slot, revision)
+        return await self._replace(
+            slot, found.scene_json, editor_label, connection_id, kept="restore"
+        )
+
+    async def import_diagram(
+        self, slot: int, scene_json: str, editor_label: str, connection_id: object
+    ) -> Replacement:
+        """Put a file's diagram in place of a diagram slot's, at a new epoch.
+
+        This is a restore, of a diagram from a file (D2-044).
+
+        Raises:
+            PenHeld: When another connection holds the slot's pen. Nothing is written.
+        """
+        return await self._replace(slot, scene_json, editor_label, connection_id, kept="import")
+
+    async def _replace(
+        self, slot: int, scene_json: str, editor_label: str, connection_id: object, *, kept: str
+    ) -> Replacement:
+        """Put a stored scene in place of a slot's, unless another connection holds its pen."""
         # A slot nobody has opened since segl started has a room made for it:
         # one path, whoever is or is not connected.
         room = await self.room(slot)
         if not room.may_restore(connection_id):
             raise PenHeld
-        # Read before anything is written. Recording the scene that is going
-        # may be the row that drops the oldest one, which may be this one.
-        found = await run_in_threadpool(self._repository.get_revision, slot, revision)
-        work = asyncio.ensure_future(self._savers[slot].replace(found.scene_json, editor_label))
+        work = asyncio.ensure_future(
+            self._savers[slot].replace(scene_json, editor_label, kept=kept)
+        )
         # Shielded: a request that is cancelled while the database is being
         # written must not leave the room on the old epoch.
         return await asyncio.shield(work)
@@ -216,7 +238,7 @@ class Rooms:
     async def import_scene(
         self, slot: int, elements: list[Element], files: list[FileEntry], editor_label: str
     ) -> Replacement:
-        """Put a document's elements in place of a slot's scene, at a new epoch.
+        """Put a document's elements in place of a whiteboard's scene, at a new epoch.
 
         The steps are a restore's (D2-031): the scene that is replaced is
         written first, with a history row, and every connection on the slot is
@@ -231,11 +253,11 @@ class Rooms:
     def _load(self, slot: int) -> tuple[Room, str]:
         """Return the room of a slot as it is stored, and when its head was written.
 
-        Slot 9's is Diagram mode's room (D2-039).
+        A diagram slot's is Diagram mode's room (D2-039).
         """
         found = self._repository.get_slot(slot)
         head = self._repository.get_head(slot)
-        if slot == DIAGRAM_SLOT:
+        if slot in DIAGRAM_SLOTS:
             diagram = DiagramRoom.from_stored(
                 slot,
                 found.title,

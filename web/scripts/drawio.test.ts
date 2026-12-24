@@ -27,21 +27,22 @@ import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
+	archiveUrl,
 	cacheFolder,
 	copyDrawio,
 	drawioFile,
 	drawioPin,
+	editorFiles,
 	ensureDrawio,
 	isWebFile,
-	releaseUrl,
 	SEGL_SETTINGS,
 	SETTINGS_FILES,
-	sha256,
-	unpackWar,
+	treeHash,
+	writeWebFiles,
 	zipEntries
 } from './drawio.ts';
 
-/** A zip archive of these files, folders listed too, as a war has them. */
+/** A zip archive of these files, folders listed too, as GitHub's have them. */
 function zip(files: Record<string, string>, deflate = true): Buffer {
 	const locals: Buffer[] = [];
 	const centrals: Buffer[] = [];
@@ -83,14 +84,24 @@ function zip(files: Record<string, string>, deflate = true): Buffer {
 	return Buffer.concat([...locals, directory, end]);
 }
 
-const WAR = {
-	'index.html': '<!doctype html>',
-	'js/app.min.js': 'var app;',
-	'js/PreConfig.js': '// drawio pre',
-	'js/PostConfig.js': '// drawio post',
-	'WEB-INF/web.xml': '<web-app/>',
-	'META-INF/MANIFEST.MF': 'Manifest-Version: 1.0'
+const WEBAPP = 'drawio-1.2.3/src/main/webapp';
+
+/** drawio's repository at a tag, as GitHub archives it. */
+const REPOSITORY = {
+	[`${WEBAPP}/index.html`]: '<!doctype html>',
+	[`${WEBAPP}/js/app.min.js`]: 'var app;',
+	[`${WEBAPP}/js/PreConfig.js`]: '// drawio pre',
+	[`${WEBAPP}/js/PostConfig.js`]: '// drawio post',
+	[`${WEBAPP}/WEB-INF/web.xml`]: '<web-app/>',
+	[`${WEBAPP}/META-INF/MANIFEST.MF`]: 'Manifest-Version: 1.0',
+	'drawio-1.2.3/VERSION': '1.2.3',
+	'drawio-1.2.3/src/main/server/main.js': 'serve();'
 };
+
+/** The pin of this archive's web files. */
+function pinOf(archive: Buffer) {
+	return { version: '1.2.3', tree: treeHash(editorFiles(archive)).toString('hex') };
+}
 
 let root = '';
 
@@ -103,19 +114,19 @@ afterEach(() => {
 });
 
 describe('the pin', () => {
-	const sha = 'e'.repeat(64);
+	const tree = 'e'.repeat(40);
 
 	test('is read from versions.toml’s [drawio] table', () => {
-		const toml = `[project]\nversion = "1.0.0"\n\n[drawio]\nversion = "32.7.7" # comment\nsha256 = "${sha}"\n`;
+		const toml = `[project]\nversion = "1.0.0"\n\n[drawio]\nversion = "32.7.7" # comment\ntree = "${tree}"\n`;
 
-		expect(drawioPin(toml)).toEqual({ version: '32.7.7', sha256: sha });
+		expect(drawioPin(toml)).toEqual({ version: '32.7.7', tree });
 	});
 
 	test.each([
 		['no table', '[project]\nversion = "1.0.0"\n'],
 		['no hash', '[drawio]\nversion = "32.7.7"\n'],
-		['a short hash', '[drawio]\nversion = "32.7.7"\nsha256 = "abc"\n'],
-		['a range', `[drawio]\nversion = "^32.7"\nsha256 = "${sha}"\n`]
+		['a short hash', '[drawio]\nversion = "32.7.7"\ntree = "abc"\n'],
+		['a range', `[drawio]\nversion = "^32.7"\ntree = "${tree}"\n`]
 	])('is refused with %s', (_, toml) => {
 		expect(() => drawioPin(toml)).toThrow();
 	});
@@ -124,8 +135,8 @@ describe('the pin', () => {
 		const pin = drawioPin(readFileSync(new URL('../../versions.toml', import.meta.url), 'utf8'));
 
 		expect(pin.version).toMatch(/^\d+\.\d+\.\d+$/);
-		expect(releaseUrl(pin.version)).toBe(
-			`https://github.com/jgraph/drawio/releases/download/v${pin.version}/draw.war`
+		expect(archiveUrl(pin.version)).toBe(
+			`https://github.com/jgraph/drawio/archive/refs/tags/v${pin.version}.zip`
 		);
 	});
 });
@@ -135,19 +146,19 @@ test('the cache is SEGL_DRAWIO_CACHE, or under the home folder', () => {
 	expect(cacheFolder({})).toMatch(/\.cache\/segl\/drawio$/);
 });
 
-describe('the war', () => {
+describe('the archive', () => {
 	test('its files are read, folders left out, stored or deflated', () => {
 		for (const deflate of [true, false]) {
-			const entries = zipEntries(zip(WAR, deflate));
+			const entries = zipEntries(zip(REPOSITORY, deflate));
 
-			expect(entries.map((entry) => entry.name).sort()).toEqual(Object.keys(WAR).sort());
+			expect(entries.map((entry) => entry.name).sort()).toEqual(Object.keys(REPOSITORY).sort());
 		}
 	});
 
-	test('only the web files are unpacked, as they were', () => {
+	test('only the web files of src/main/webapp are unpacked, as they were', () => {
 		const target = join(root, 'out');
 
-		expect(unpackWar(zip(WAR), target)).toBe(4);
+		expect(writeWebFiles(editorFiles(zip(REPOSITORY)), target)).toBe(4);
 
 		expect(readFileSync(join(target, 'js/app.min.js'), 'utf8')).toBe('var app;');
 		expect(existsSync(join(target, 'WEB-INF'))).toBe(false);
@@ -173,14 +184,31 @@ describe('the war', () => {
 	});
 });
 
+test('the tree hash is git’s own', () => {
+	// `git write-tree` gave this hash for these files. git sorts `js-lib/` and
+	// `js.txt` before the folder `js/`, and the names by their UTF-8 bytes.
+	const files = {
+		'js/app.min.js': 'var app;',
+		'js-lib/x.js': 'x',
+		'js.txt': 'text',
+		'img/a/empty.svg': '',
+		'😀.png': 'two',
+		'ｆ.png': 'one',
+		'index.html': '<!doctype html>'
+	};
+	const bytes = Object.entries(files).map(([path, text]) => [path, Buffer.from(text)] as const);
+
+	expect(treeHash(new Map(bytes)).toString('hex')).toBe('169933c930d5e742a8a58c23ef0d088ac6e5a27b');
+});
+
 describe('ensureDrawio', () => {
-	test('fetches the war once, checks it, and unpacks it', async () => {
-		const war = zip(WAR);
-		const pin = { version: '1.2.3', sha256: sha256(war) };
+	test('fetches the archive once, checks it, and unpacks it', async () => {
+		const archive = zip(REPOSITORY);
+		const pin = pinOf(archive);
 		const fetched: string[] = [];
 		const download = async (url: string) => {
 			fetched.push(url);
-			return war;
+			return archive;
 		};
 
 		const folder = await ensureDrawio(pin, root, download);
@@ -188,62 +216,58 @@ describe('ensureDrawio', () => {
 
 		expect(folder).toBe(join(root, '1.2.3'));
 		expect(again).toBe(folder);
-		expect(fetched).toEqual([releaseUrl('1.2.3')]);
+		expect(fetched).toEqual([archiveUrl('1.2.3')]);
 		expect(readFileSync(join(folder, 'index.html'), 'utf8')).toBe('<!doctype html>');
 	});
 
-	test('a war whose hash is not the pin’s is refused, and nothing is unpacked', async () => {
-		const pin = { version: '1.2.3', sha256: 'a'.repeat(64) };
+	test.each([
+		['a changed file', 'index.html', '<!doctype html><script src="more.js"></script>'],
+		['one file more', 'js/more.js', 'more();'],
+		['a file of drawio’s server more', 'WEB-INF/more.xml', '<more/>'],
+		['a file in a folder that has a file’s name', 'index.html/more.js', 'more();']
+	])('an archive with %s is refused, and nothing is written', async (_, path, text) => {
+		const pin = pinOf(zip(REPOSITORY));
+		const archive = zip({ ...REPOSITORY, [`${WEBAPP}/${path}`]: text });
 
-		await expect(ensureDrawio(pin, root, async () => zip(WAR))).rejects.toThrow(/SHA-256/);
+		await expect(ensureDrawio(pin, root, async () => archive)).rejects.toThrow(
+			`the hash of src/main/webapp/ is ${pinOf(archive).tree}, not ${pin.tree}`
+		);
 
-		expect(existsSync(join(root, '1.2.3'))).toBe(false);
-		expect(existsSync(join(root, 'draw-1.2.3.war'))).toBe(false);
-	});
-
-	test('a war kept in the cache is used again without a fetch', async () => {
-		const war = zip(WAR);
-		writeFileSync(join(root, 'draw-1.2.3.war'), war);
-
-		const folder = await ensureDrawio({ version: '1.2.3', sha256: sha256(war) }, root, () => {
-			throw new Error('no fetch');
-		});
-
-		expect(existsSync(join(folder, 'js/app.min.js'))).toBe(true);
+		expect(readdirSync(root)).toEqual([]);
 	});
 
 	test('a release without the settings files segl replaces is refused', async () => {
-		const { 'js/PostConfig.js': _gone, ...rest } = WAR;
-		const war = zip(rest);
+		const { [`${WEBAPP}/js/PostConfig.js`]: _gone, ...rest } = REPOSITORY;
+		const archive = zip(rest);
 
-		await expect(
-			ensureDrawio({ version: '1.2.3', sha256: sha256(war) }, root, async () => war)
-		).rejects.toThrow(/PostConfig/);
+		await expect(ensureDrawio(pinOf(archive), root, async () => archive)).rejects.toThrow(
+			/PostConfig/
+		);
 		// The refused build leaves no half behind.
 		expect(readdirSync(root).filter((name) => name.includes('partial'))).toEqual([]);
 	});
 
 	test('a folder another build put in place meanwhile stays, and is used', async () => {
-		const war = zip(WAR);
-		const pin = { version: '1.2.3', sha256: sha256(war) };
+		const archive = zip(REPOSITORY);
+		const pin = pinOf(archive);
 		const theirs = join(root, '1.2.3');
 		// The other build finishes while this one fetches.
 		const download = async () => {
 			mkdirSync(theirs);
 			writeFileSync(join(theirs, 'theirs'), '');
-			writeFileSync(join(theirs, '.segl-sha256'), `${pin.sha256}\n`);
-			return war;
+			writeFileSync(join(theirs, '.segl-tree'), `${pin.tree}\n`);
+			return archive;
 		};
 
 		const folder = await ensureDrawio(pin, root, download);
 
 		expect(folder).toBe(theirs);
 		expect(existsSync(join(folder, 'theirs'))).toBe(true);
-		expect(readdirSync(root).sort()).toEqual(['1.2.3', 'draw-1.2.3.war']);
+		expect(readdirSync(root)).toEqual(['1.2.3']);
 	});
 
 	test('a half a stopped build left goes once it is an hour old', async () => {
-		const war = zip(WAR);
+		const archive = zip(REPOSITORY);
 		const hours = (count: number) => new Date(Date.now() - count * 60 * 60 * 1000);
 		for (const name of ['1.2.3.partial', '1.2.3.partial-Old123', '1.0.0.partial-Old456']) {
 			mkdirSync(join(root, name));
@@ -254,31 +278,27 @@ describe('ensureDrawio', () => {
 		// Another build's, which is unpacking now.
 		mkdirSync(join(root, '1.2.3.partial-New789'));
 
-		await ensureDrawio({ version: '1.2.3', sha256: sha256(war) }, root, async () => war);
+		await ensureDrawio(pinOf(archive), root, async () => archive);
 
-		expect(readdirSync(root).sort()).toEqual(['1.2.3', '1.2.3.partial-New789', 'draw-1.2.3.war']);
+		expect(readdirSync(root).sort()).toEqual(['1.2.3', '1.2.3.partial-New789']);
 	});
 
 	test('a folder of another release under the same name is put right', async () => {
-		const war = zip(WAR);
-		const pin = { version: '1.2.3', sha256: sha256(war) };
+		const archive = zip(REPOSITORY);
+		const pin = pinOf(archive);
 		mkdirSync(join(root, '1.2.3'));
-		writeFileSync(join(root, '1.2.3', '.segl-sha256'), `${'b'.repeat(64)}\n`);
+		writeFileSync(join(root, '1.2.3', '.segl-tree'), `${'b'.repeat(40)}\n`);
 
-		const folder = await ensureDrawio(pin, root, async () => war);
+		const folder = await ensureDrawio(pin, root, async () => archive);
 
-		expect(readFileSync(join(folder, '.segl-sha256'), 'utf8')).toBe(`${pin.sha256}\n`);
+		expect(readFileSync(join(folder, '.segl-tree'), 'utf8')).toBe(`${pin.tree}\n`);
 		expect(existsSync(join(folder, 'js/app.min.js'))).toBe(true);
 	});
 });
 
 test('the copy has segl’s settings files over drawio’s, and no cache mark', async () => {
-	const war = zip(WAR);
-	const folder = await ensureDrawio(
-		{ version: '1.2.3', sha256: sha256(war) },
-		root,
-		async () => war
-	);
+	const archive = zip(REPOSITORY);
+	const folder = await ensureDrawio(pinOf(archive), root, async () => archive);
 	const target = join(root, 'dist', 'drawio');
 
 	copyDrawio(folder, target);
@@ -289,7 +309,7 @@ test('the copy has segl’s settings files over drawio’s, and no cache mark', 
 		);
 	}
 	expect(readFileSync(join(target, 'js/app.min.js'), 'utf8')).toBe('var app;');
-	expect(existsSync(join(target, '.segl-sha256'))).toBe(false);
+	expect(existsSync(join(target, '.segl-tree'))).toBe(false);
 });
 
 test('segl’s settings files keep drawio’s settings and add segl’s', () => {

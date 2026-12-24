@@ -14,7 +14,7 @@
 
 /**
  * One slot: the segl bar, and under it the canvas with that slot's scene,
- * shared live with everyone else on the slot. Slot 9 is Diagram mode, with
+ * shared live with everyone else on the slot. A slot in Diagram mode has
  * drawio's editor in place of the canvas (D2-039).
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
@@ -39,7 +39,7 @@ import { diagramOf } from './diagram/protocol.ts';
 import { useDiagram } from './diagram/useDiagram.ts';
 import { exportName } from './importing.ts';
 import { loadedScene, type Load } from './load.ts';
-import { browserStorage, DIAGRAM_SLOT, writeLastSlot } from './slots.ts';
+import { browserStorage, isDiagramSlot, writeLastSlot } from './slots.ts';
 import type { DisplayName } from './useDisplayName.ts';
 import type { Pass } from './usePass.ts';
 
@@ -67,7 +67,7 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 	const [attempt, setAttempt] = useState(0);
 	// Null on the way to another slot too, while `load` is still the old slot's.
 	const scene = loadedScene(load, slot);
-	const isDiagram = slot === DIAGRAM_SLOT;
+	const isDiagram = isDiagramSlot(slot);
 	const board = isDiagram ? null : scene;
 	const collab = useCollab({
 		config,
@@ -143,7 +143,7 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 
 	// The canvas is not touched here. The server sends the restored scene to
 	// every browser on the slot, this one among them, over the socket. On
-	// slot 9 the request names this page's connection, for the pen.
+	// a diagram slot the request names this page's connection, for the pen.
 	const name = displayName.name;
 	const connectionId = room.connectionId;
 	const restore = useCallback(
@@ -166,9 +166,9 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 	// over the socket.
 	const importFrom = useCallback(
 		async (file: File) => {
-			await importScene(config, slot, file, name, pass);
+			await importScene(config, slot, file, name, pass, connectionId);
 		},
-		[config, slot, name, pass]
+		[config, slot, name, pass, connectionId]
 	);
 
 	const title = titles.get(slot);

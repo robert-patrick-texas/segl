@@ -28,7 +28,8 @@
  * ends, and what this browser selects; it outlines the others' selections,
  * and it keeps the page, the view, and the selection across a load. Since
  * T21 an autosave that comes from a turn to a page, or from an undo or redo
- * of one, says so.
+ * of one, says so. An undo or redo goes past a step that has nothing left to
+ * do, and never puts back a page that another browser deleted.
  */
 // null'ing of global vars need to be after init.js
 window.ICONSEARCH_PATH = null;
@@ -69,11 +70,39 @@ window.ICON_SERVICE_PATH = null;
 // A step that adds or deletes a page (ChangePage) is not marked, nor is a
 // step that turns and changes a shape. Such a step changes the diagram, and
 // its autosave has a patch, but for one corner (D2-041). After another
-// browser deleted the step's page or shape, its undo or redo sometimes
-// only turns. When a patch changed the page shown, that autosave has no
+// browser deleted the step's page or shape, or put the page back, a turn or
+// nothing may be all that is left of the step. The diagram's text can still
+// differ: a patch changed the page the turn leaves, or the person scrolled,
+// zoomed, or resized the frame since the last autosave. That autosave has no
 // patch and no mark, so the page sends a `copy`.
+//
+// An undo or redo goes past a step that has nothing left to do, such as one
+// on a page that another browser deleted. drawio's undo manager goes past a
+// step that is not `significant`. So a step is significant when an autosave
+// of its replay has a patch, when it puts a shape in, moves it, or takes it
+// out, or when it turned to another page. An autosave alone does not say so,
+// since the text holds this frame's view. drawio puts the patch on the
+// message after createLoadMessage returns it, so the replay keeps its
+// messages until it ends. Each page has a root cell of its own. A step into
+// or out of a group is the view's, not the model's, and stays as drawio has
+// it.
+//
+// A shape can come back with no patch. An undo puts it back into its own
+// group, container, or layer, which another browser may have deleted. drawio
+// then moves the shape to a layer that is there, but only after the whole
+// undo, and with no autosave. A redo that takes the shape out right after
+// has no patch either. So the replay compares what holds each shape before
+// and after.
+//
+// Check this when drawio moves. Some of drawio's tools call undo once for
+// each edit they made, such as Arrange my diagram (LayoutPicker.js). An edit
+// with nothing left to undo takes none of those calls, so one of them would
+// undo the person's step before the tool's. segl's frame has that tool off,
+// and drawio's undo toast (UndoToast.js) too, in drawio 33.0.2 and 33.0.9.
 (function () {
 	var turning = 0;
+	// The messages made during the undo or redo that runs now, or null.
+	var messages = null;
 	var selectPage = EditorUi.prototype.selectPage;
 	EditorUi.prototype.selectPage = function () {
 		turning += 1;
@@ -83,6 +112,20 @@ window.ICON_SERVICE_PATH = null;
 			turning -= 1;
 		}
 	};
+	// The shape a change puts in, moves, or takes out, what holds that shape,
+	// and whether the page shown has it.
+	function placeOf(change) {
+		if (!(change instanceof mxChildChange)) return null;
+		var shape = change.child;
+		return { shape: shape, parent: shape.getParent(), shown: change.model.contains(shape) };
+	}
+	// Whether a replay put a shape in, moved it, or took it out. When the shape
+	// is there as a new object, drawio's change takes that object, and nothing
+	// moved. A shape taken out of a group that is gone was not there to see.
+	function moved(was, now) {
+		if (was == null || was.shape !== now.shape || was.parent === now.parent) return false;
+		return now.parent != null || was.shown;
+	}
 	function onlyTurns(edit) {
 		var changes = edit.changes;
 		if (changes == null || changes.length === 0) return false;
@@ -95,11 +138,24 @@ window.ICON_SERVICE_PATH = null;
 		var replay = mxUndoableEdit.prototype[name];
 		mxUndoableEdit.prototype[name] = function () {
 			var turn = onlyTurns(this);
+			var root = this.source.root;
+			var places = this.changes.map(placeOf);
+			messages = [];
 			if (turn) turning += 1;
 			try {
 				return replay.apply(this, arguments);
 			} finally {
 				if (turn) turning -= 1;
+				if (this.source instanceof mxGraphModel) {
+					var patched = messages.some(function (message) {
+						return message.patch != null;
+					});
+					var placed = this.changes.some(function (change, i) {
+						return moved(places[i], placeOf(change));
+					});
+					this.significant = patched || placed || this.source.root !== root;
+				}
+				messages = null;
 			}
 		};
 	});
@@ -110,7 +166,53 @@ window.ICON_SERVICE_PATH = null;
 		message.scroll = { left: container.scrollLeft, top: container.scrollTop };
 		message.pageId = this.currentPage != null ? this.currentPage.getId() : null;
 		if (turning > 0) message.turn = true;
+		if (messages != null) messages.push(message);
 		return message;
+	};
+})();
+
+// segl: an undo or redo leaves alone a page that another browser deleted.
+//
+// drawio's ChangePage takes a page out or puts it in, in turn. When the page
+// is gone already, its replay takes nothing out, and the next one puts the
+// page in again for everyone. So here a step puts a page back only when it
+// took that page out itself, and the page was not `kept` as the diagram's
+// only one (see `watch`). When it does not, it still turns the page as
+// drawio's own does, and its next replay takes the page out. A step that
+// adds a page with no turn, as an import of several does, makes none.
+//
+// drawio's MovePage names the page by its place, which another page may have
+// by now. So here a move keeps its page. While that page is gone, a replay
+// does nothing, and the opposite replay after it does nothing either.
+(function () {
+	var changePage = ChangePage.prototype.execute;
+	ChangePage.prototype.execute = function () {
+		if (this.index == null) {
+			var page = this.ui.getPageById(this.relatedPage.getId());
+			this.tookOut = page != null;
+			if (page != null) page.kept = false;
+		} else if (this.tookOut === false || this.relatedPage.kept) {
+			this.index = null;
+			if (!this.noSelect) SelectPage.prototype.execute.apply(this, arguments);
+			return;
+		}
+		changePage.apply(this, arguments);
+	};
+
+	var movePage = MovePage.prototype.execute;
+	MovePage.prototype.execute = function () {
+		var pages = this.ui.pages;
+		if (this.page == null) {
+			this.page = pages[this.oldIndex];
+		} else {
+			var page = this.ui.getPageById(this.page.getId());
+			if (this.skipped || page == null) {
+				this.skipped = !this.skipped;
+				return;
+			}
+			this.oldIndex = pages.indexOf(page);
+		}
+		movePage.apply(this, arguments);
 	};
 })();
 
@@ -573,6 +675,16 @@ window.ICON_SERVICE_PATH = null;
 		ui.editor.addListener('pageSelected', drawOutlinesSoon);
 		graph.getSelectionModel().addListener(mxEvent.CHANGE, tellSelection);
 		graph.getModel().addListener(mxEvent.CHANGE, drawOutlinesSoon);
+		// A diagram keeps a page. The undo of an added page takes it out even
+		// when another browser has deleted every other page. Then the page shown
+		// stays, and is `kept`: no step took it out. drawio fires this before it
+		// tells of the change.
+		graph.getModel().addListener(mxEvent.END_EDIT, function () {
+			if (ui.pages != null && ui.pages.length === 0) {
+				ui.currentPage.kept = true;
+				ui.pages.push(ui.currentPage);
+			}
+		});
 		// drawio fires this after each patch and load from the page.
 		ui.addListener('embedLoaded', function (sender, event) {
 			if (keeping != null && event.getProperty('action') === 'load') {
@@ -580,6 +692,8 @@ window.ICON_SERVICE_PATH = null;
 				keeping = null;
 				comeBack(kept);
 			}
+			// A load with no view to keep can turn the page and scroll nothing.
+			viewChangedSoon();
 			if (wanted != null && typeof wanted.page === 'string' && wanted.page !== pageId()) {
 				turnAndFit(wanted);
 			}

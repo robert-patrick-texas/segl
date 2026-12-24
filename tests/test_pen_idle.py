@@ -30,7 +30,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from harness import make_settings
+from harness import DIAGRAM_SLOT, make_settings
 from test_diagram import ONE, Browser, numbered_patch
 from test_follow import joined, received
 from test_selection import crowd
@@ -39,7 +39,7 @@ from segl import diagram
 from segl.app import create_app
 from segl.assets import AssetStore
 from segl.collab import Rooms
-from segl.diagram import DIAGRAM_SLOT, EMPTY_DIAGRAM, DiagramRoom
+from segl.diagram import EMPTY_DIAGRAM, DiagramRoom
 from segl.repository import Repository
 
 # The time docs/API.md gives, written here and not read from segl, so that a
@@ -389,20 +389,20 @@ def test_one_timer_frees_the_pen_and_waits_again_when_the_holder_acted(
 
         before = loop.time()
         first.send(TAKE)
-        timer = rooms._pen_timer
+        timer = rooms._pen_timers.get(DIAGRAM_SLOT)
         assert timer is not None
         # Set for the whole time, from the take.
         assert before + 0.05 <= timer.when() <= loop.time() + 0.05
         # One timer at most: a give-back and another take keep it.
         first.send(GIVE_BACK)
         second.send(TAKE)
-        assert rooms._pen_timer is timer
+        assert rooms._pen_timers.get(DIAGRAM_SLOT) is timer
         # The new holder acts before the timer fires, so it fires early.
         clock.at(0.025)
         second.send(ACTS["cursor"])
         clock.at(0.05)
-        await until(lambda: rooms._pen_timer is not timer)
-        again = rooms._pen_timer
+        await until(lambda: rooms._pen_timers.get(DIAGRAM_SLOT) is not timer)
+        again = rooms._pen_timers.get(DIAGRAM_SLOT)
         assert again is not None
         assert room.pen is second.connection
         # Set again, once the first fired, for what the room says is left:
@@ -411,7 +411,7 @@ def test_one_timer_frees_the_pen_and_waits_again_when_the_holder_acted(
 
         clock.at(10)
         await until(lambda: room.pen is None)
-        assert rooms._pen_timer is None
+        assert not rooms._pen_timers
         await asyncio.wait_for(rooms.close(), 10)
         return pen_messages(first)
 
@@ -421,20 +421,54 @@ def test_one_timer_frees_the_pen_and_waits_again_when_the_holder_acted(
     assert told.count(FREED) == 1
 
 
-def test_closing_the_rooms_stops_the_pen_timer(repository: Repository, tmp_path: Path) -> None:
+def test_the_pens_of_two_slots_free_themselves_each_on_its_own_time(
+    repository: Repository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(diagram, "PEN_IDLE_SECONDS", 0.05)
+
     async def main() -> None:
         rooms = Rooms(repository, make_settings(), AssetStore(tmp_path / "assets"))
-        room = await rooms.room(DIAGRAM_SLOT)
-        assert isinstance(room, DiagramRoom)
-        (holder,) = crowd(room, 1)
-        holder.send(TAKE)
-        timer = rooms._pen_timer
-        assert timer is not None
+
+        async def holding(slot: int) -> tuple[DiagramRoom, Clock, Browser]:
+            room, clock = await rooms.room(slot), Clock()
+            assert isinstance(room, DiagramRoom)
+            room._clock = clock
+            (holder,) = crowd(room, 1)
+            taken(room, holder)
+            return room, clock, holder
+
+        # The timer of slot 8 waits as the pen of slot 9 is taken.
+        eight, clock_8, holder_8 = await holding(8)
+        nine, clock_9, holder_9 = await holding(9)
+
+        # Time passes for slot 9 alone, and then for slot 8.
+        clock_9.at(10)
+        await until(lambda: nine.pen is None)
+        assert eight.pen is holder_8.connection
+        assert (pen_messages(holder_8), pen_messages(holder_9)) == ([], [FREED])
+        clock_8.at(10)
+        await until(lambda: eight.pen is None)
+        assert (pen_messages(holder_8), pen_messages(holder_9)) == ([FREED], [])
+        await asyncio.wait_for(rooms.close(), 10)
+
+    asyncio.run(main())
+
+
+def test_closing_the_rooms_stops_the_pen_timers(repository: Repository, tmp_path: Path) -> None:
+    async def main() -> None:
+        rooms = Rooms(repository, make_settings(), AssetStore(tmp_path / "assets"))
+        for slot in (8, 9):
+            room = await rooms.room(slot)
+            assert isinstance(room, DiagramRoom)
+            (holder,) = crowd(room, 1)
+            holder.send(TAKE)
+        timers = list(rooms._pen_timers.values())
+        assert len(timers) == 2
 
         await asyncio.wait_for(rooms.close(), 10)
 
-        assert timer.cancelled()
-        assert rooms._pen_timer is None
+        assert all(timer.cancelled() for timer in timers)
+        assert not rooms._pen_timers
 
     asyncio.run(main())
 

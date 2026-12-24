@@ -18,10 +18,11 @@ homepage: https://github.com/robert-patrick-texas/segl
 license: Apache-2.0
 description: |-
   shared drawing boards for network-operations meetings
-  segl serves nine shared Excalidraw boards. People who open the same board
-  draw on it together, live, and what they draw is saved. One Python process
-  serves the web application, the API, and the live boards on a loopback
-  port. nginx, which the site runs, faces the network and ends TLS.
+  segl serves nine shared boards: seven Excalidraw whiteboards, and two
+  diagrams in drawio's editor. People who open the same board draw on it
+  together, live, and what they draw is saved. One Python process serves the
+  web application, the API, and the live boards on a loopback port. nginx,
+  which the site runs, faces the network and ends TLS.
   .
   Everything is under /opt/segl, with a Python interpreter and a locked
   virtual environment of its own. The system's Python is not used.

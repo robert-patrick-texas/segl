@@ -14,8 +14,8 @@
 
 """Reading a scene document that is handed in: JSON import (S-011, D2-031).
 
-The body of ``POST api/v1/slots/{n}/import`` is the file the editor's own
-export writes, a ``.excalidraw`` file. Of that document segl takes two things:
+The body of ``POST api/v1/slots/{n}/import`` on a whiteboard is the file the
+editor's own export writes, a ``.excalidraw`` file. Of that document segl takes two things:
 the elements, and the files of the images among them. The editor writes each
 file into the document as a ``data:`` URL. segl keeps files outside a scene
 (D2-028), so the bytes come out here, for the caller to store as an upload is
@@ -46,7 +46,7 @@ class NotJson(ValueError):
 
 
 class InvalidDocument(ValueError):
-    """The body is JSON, and is not a scene document segl can take.
+    """The body is not a document segl can take.
 
     The text says what is wrong, for the response. It never repeats anything
     from the document.
@@ -54,7 +54,7 @@ class InvalidDocument(ValueError):
 
 
 class TooLarge(ValueError):
-    """The document's elements, or one of its files, are over a limit."""
+    """The document, or one of its files, is over a limit."""
 
 
 @dataclass(frozen=True)

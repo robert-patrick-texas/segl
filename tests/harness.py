@@ -61,6 +61,9 @@ NGINX_FILES = ROOT / "deploy" / "nginx"
 EMPTY_SCENE_FILE = ROOT / "src" / "segl" / "empty_scene.json"
 EMPTY_SCENE: Any = json.loads(EMPTY_SCENE_FILE.read_text(encoding="utf-8"))
 
+# The diagram slot the tests use.
+DIAGRAM_SLOT = 9
+
 # The packaged display-name list, and the two-word file docs/TEST-PLAN.md
 # T-014 names, which every test server gets unless the test wrote its own.
 DISPLAY_NAMES_FILE = ROOT / "deploy" / "display-names.txt"
@@ -476,6 +479,16 @@ def _stop(process: subprocess.Popen[bytes], what: str, log: Path) -> None:
             f"{log_tails({what: log})}",
             stacklevel=2,
         )
+
+
+def gone(pid: int) -> bool:
+    """Report whether a process has ended. A zombie counts, and so does one being reaped (X)."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0]
+    # A process that ends between the open and the read gives ProcessLookupError.
+    except FileNotFoundError, ProcessLookupError, IndexError:
+        return True
+    return state in "ZX"
 
 
 def _wait_until(

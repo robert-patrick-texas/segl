@@ -21,18 +21,23 @@ held to made-up reports: a row passes only when every test it names ran and
 passed.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import re
 import subprocess
 import sys
 import tomllib
 from collections import Counter
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+import suite
 import testplan
+from release_proc import Result
 from testplan import FAILED, PASSED, SKIPPED, Row, Table
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +58,7 @@ def test_the_table_has_every_row_of_the_test_plan_but_the_three_it_cannot_run() 
     # The two rows of the installed .deb, and the row of the dev container.
     assert elsewhere == {"T-017", "T-018", "T-021"}
     assert [row.name for row in table.rows] == [row for row in plan_rows() if row not in elsewhere]
-    assert len(plan_rows()) == 34
+    assert len(plan_rows()) == 36
 
 
 def test_every_row_names_a_test() -> None:
@@ -688,7 +693,7 @@ def test_the_command_passes_when_every_row_did(
     suites = Suites(*passing_reports())
     status, out = run_main(suites, capsys)
     assert status == 0, out
-    assert "All 31 rows passed." in out
+    assert "All 33 rows passed." in out
     for row in testplan.load_table().rows:
         assert re.search(rf"^  {row.name}  pass  \d+ pytest, \d+ browser$", out, flags=re.MULTILINE)
     assert "T-017  -     not run here: the .deb: deploy/debian/package-test.sh" in out
@@ -882,7 +887,7 @@ def test_given_reports_the_command_merges_the_parts_judges_every_row_and_runs_no
 
     out = capsys.readouterr().out
     assert status == 0, out
-    assert "All 31 rows passed." in out
+    assert "All 33 rows passed." in out
     for row in testplan.load_table().rows:
         assert re.search(rf"^  {row.name}  pass  \d+ pytest, \d+ browser$", out, flags=re.MULTILINE)
     pins = r"^  Python pin [\d.]+, Excalidraw \S+, Playwright \S+$"
@@ -981,6 +986,48 @@ def test_given_reports_in_the_dev_container_the_command_does_not_judge_t018(
     out = capsys.readouterr().out
     assert status == 0, out
     assert "  T-018  -     not judged: no test ran here\n" in out
+
+
+def test_after_a_whole_run_the_suite_judges_the_rows_from_its_own_reports(
+    reports: Path, fake_runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """pytest and the browser tests pass, and a test that a row names was skipped."""
+    root = reports.parent
+    (root / "web" / "package.json").write_text("{}", encoding="utf-8")
+    server, browser = passing_reports()
+
+    def writes(text: str) -> Callable[[Sequence[str]], Result]:
+        def reply(argv: Sequence[str]) -> Result:
+            Path(argv[-1].partition("=")[2]).write_text(text, encoding="utf-8")
+            return Result(0)
+
+        return reply
+
+    def judges(argv: Sequence[str]) -> Result:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            status = testplan.main(argv[2:], run=refuse)
+        return Result(status, out.getvalue())
+
+    def run_whole() -> str | None:
+        replies = {
+            ("npm",): "",
+            suite.PYTHON_TESTS: writes(Suites(server, None).junit()),
+            suite.WEB_E2E: writes(json.dumps(Suites(None, browser).report())),
+            suite.TEST_PLAN: judges,
+        }
+        return suite.run_whole(fake_runner(root, replies), root)
+
+    assert run_whole() is None
+    rows = len(testplan.load_table().rows)
+    assert f"test plan: All {rows} rows passed.\n" in capsys.readouterr().out
+
+    server["tests/test_mount.py::test_all"] = SKIPPED
+
+    assert run_whole() == "the test plan: T-013"
+    # The row and its test are said, not only the last lines of the judge.
+    said = capsys.readouterr().out
+    assert "test plan: T-013  FAIL " in said
+    assert "test plan: skipped: tests/test_mount.py::test_all\n" in said
 
 
 def test_ci_judges_the_rows_from_pytests_report_and_one_report_for_each_browser_part() -> None:

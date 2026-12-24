@@ -39,7 +39,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Self
 
-from segl.diagram import DIAGRAM_SLOT, empty_diagram
+from segl.diagram import DIAGRAM_SLOTS, empty_diagram
 from segl.reconcile import live_count
 from segl.retention import REASONS, Row, staying
 
@@ -81,10 +81,10 @@ def unpack_scene(packed: bytes) -> str:
 def empty_head(n: int) -> str:
     """Return the head a new or cleared slot starts with.
 
-    Slot 9 is Diagram mode, and starts with the empty diagram (D2-039). The
-    others start with the editor's empty scene.
+    A slot in Diagram mode starts with the empty diagram (D2-039). The others
+    start with the editor's empty scene.
     """
-    return empty_diagram() if n == DIAGRAM_SLOT else load_empty_scene()
+    return empty_diagram() if n in DIAGRAM_SLOTS else load_empty_scene()
 
 
 def load_empty_scene() -> str:
@@ -277,7 +277,7 @@ def apply_migrations(connection: sqlite3.Connection, migrations: Sequence[Migrat
         sqlite3.Error: When a migration fails.
     """
     newest = len(migrations)
-    # The functions of segl's own a migration may call: 0003 and 0004.
+    # The functions of segl's own that a migration may call.
     connection.create_function("segl_zstd", 1, pack_scene, deterministic=True)
     connection.create_function("segl_empty_diagram", 0, empty_diagram, deterministic=True)
     # The write lock first: a second process starting now waits, then finds nothing to do.
@@ -385,7 +385,7 @@ class Repository:
         Rows that already exist are left alone, so this runs at every startup.
         The one exception is a head that still holds the placeholder segl
         wrote before it had the editor's empty scene: it gets that scene.
-        Slot 9's head starts as the empty diagram (``empty_head``).
+        A diagram slot's head starts as the empty diagram (``empty_head``).
 
         Raises:
             StorageError: When a migration fails, or a newer segl wrote the database.
@@ -407,7 +407,7 @@ class Repository:
                     "VALUES (?, 1, ?, ?, ?) ON CONFLICT (slot) DO NOTHING",
                     (
                         number,
-                        empty_diagram() if number == DIAGRAM_SLOT else empty_scene,
+                        empty_diagram() if number in DIAGRAM_SLOTS else empty_scene,
                         SYSTEM_LABEL,
                         now,
                     ),
@@ -711,8 +711,8 @@ class Repository:
         """Empty a slot for good, in one transaction: the write behind ``segl slot clear``.
 
         Its history and its file rows are deleted. It gets the empty scene,
-        or slot 9 the empty diagram, its first title, and the next epoch, as
-        a slot that was just made but for the epoch. segl must not be
+        or a diagram slot the empty diagram, its first title, and the next
+        epoch, as a slot that was just made but for the epoch. segl must not be
         running: a room holds the scene in memory and would write it back.
 
         Raises:

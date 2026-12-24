@@ -22,7 +22,9 @@ It does not run the whole suite for every component. A tool that can only
 break its own check gets that check, which takes seconds. The others move
 together and the suite runs once. Only when that run fails does it run the
 suite on the tree as it was, unless that tree is known to be good already
-(scripts/suite.py), and then for each of them alone.
+(scripts/suite.py), and then for each of them alone. A failed row of the test
+plan always needs that run on the tree as it was: a named test may skip on
+this host and not in CI.
 
 Each run also refreshes both lock files, which goes into that one run of the
 suite. When the run fails, the refresh is put back and not tried again until
@@ -38,7 +40,7 @@ from pathlib import Path
 import release_edits as edits
 from release_components import (
     CURRENT,
-    DRAWIO_ASSET,
+    DRAWIO_FOLDER,
     NEWER,
     NODE_IMAGE,
     STALE,
@@ -59,6 +61,7 @@ from suite import (
     PYTHON_CHECKS,
     PYTHON_SYNC,
     PYTHON_TESTS,
+    ROWS_FAILED,
     WEB_FORMAT,
     WEB_SYNC,
     WEB_TYPES,
@@ -252,8 +255,8 @@ def apply_move(root: Path, status: Status, sources: Sources) -> None:
 
     Raises:
         release_edits.EditError: When a mirror does not hold the old pin.
-        LookupFailed: When the commit of an Actions release, or the digest of
-            an image's new tag, cannot be found.
+        LookupFailed: When the commit of an Actions release, the digest of an
+            image's new tag, or drawio's web files cannot be found.
     """
     component, new = status.component, target_of(status)
     old = component.version
@@ -270,10 +273,10 @@ def apply_move(root: Path, status: Status, sources: Sources) -> None:
     elif component.kind == "image":
         move_image(root, sources, component.name, old, new)
     elif component.kind == "drawio":
-        # The build checks the war by this hash: the two move together.
-        digest = sources.release_digest(component.name, f"v{new}", DRAWIO_ASSET)
+        # The build checks the web files by this hash: the two move together.
+        tree = sources.tree_hash(component.name, f"v{new}", DRAWIO_FOLDER)
         rewrite(versions, lambda t: edits.set_entry(t, "drawio", "version", new))
-        rewrite(versions, lambda t: edits.set_entry(t, "drawio", "sha256", digest))
+        rewrite(versions, lambda t: edits.set_entry(t, "drawio", "tree", tree))
     elif component.kind == "go":
         old_major, new_major = (parse_version(v) for v in (old, new))
         if old_major is None or new_major is None or old_major.release[0] != new_major.release[0]:
@@ -435,7 +438,10 @@ def _upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None
             # refresh. The refresh is not tried alone: it waits for the next
             # `upgrade`, and the moves go on without it.
             restore(start)
-            if tree_was_good:
+            # CI's pass says nothing of the test plan's rows here, and a run of
+            # what changed judges none.
+            rows_judged = not tree_was_good or reason.startswith(ROWS_FAILED)
+            if not rows_judged:
                 assert good is not None
                 print(f"the suite fails with those moves ({reason}); before any move,")
                 print(f"  {good.what}: not run again")
@@ -465,8 +471,19 @@ def _upgrade(root: Path, runner: Runner, sources: Sources, today: dt.date | None
                     alone = run_suite(runner, root, containers_changed(root, saved))
                     if alone is None:
                         keep(status)
+                        rows_judged = True
                         continue
                     restore(saved)
+                    if not rows_judged and alone.startswith(ROWS_FAILED):
+                        print(f"the suite fails with it ({alone}); running it without the move")
+                        baseline = run_suite(runner, root)
+                        if baseline is not None:
+                            restore(start)
+                            print(
+                                f"the suite fails before any move ({baseline}); nothing was changed"
+                            )
+                            return 1
+                        rows_judged = True
                     hold(status, alone)
                     held += 1
     if held or (refreshed and reason is not None):

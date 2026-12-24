@@ -16,7 +16,7 @@
 
 First the room alone, as ``tests/test_room.py`` tests a whiteboard's: a test's
 browser is a list of the messages the room delivered to it. Then the socket,
-a restart, the migration that makes slot 9 a diagram, and the routes.
+a restart, the migrations that make slots 8 and 9 diagrams, and the routes.
 """
 
 import asyncio
@@ -31,8 +31,8 @@ import anyio
 import pytest
 from fastapi.testclient import TestClient
 from harness import (
+    DIAGRAM_SLOT,
     GATED,
-    PASS_HEADER,
     MarkOf,
     issue_pass,
     make_settings,
@@ -44,7 +44,6 @@ from starlette.testclient import WebSocketTestSession
 
 from segl.app import create_app
 from segl.diagram import (
-    DIAGRAM_SLOT,
     EMPTY_DIAGRAM,
     PEN_HELD,
     DiagramRoom,
@@ -52,7 +51,7 @@ from segl.diagram import (
     diagram_of,
     empty_diagram,
 )
-from segl.repository import Repository, apply_migrations, load_migrations
+from segl.repository import SLOT_NUMBERS, Repository
 from segl.room import NEEDS_CODE, Connection, Hello
 from segl.saver import Saver
 
@@ -464,6 +463,16 @@ def test_slot_9_knows_no_whiteboard_message(room: DiagramRoom, kind: str) -> Non
     assert alpha.errors() == ["unknown_type"]
 
 
+def test_the_refusal_of_an_unknown_type_names_its_own_slot() -> None:
+    alpha = Browser(DiagramRoom(8, "Workspace 8", 1, EMPTY_DIAGRAM))
+    alpha.take()
+
+    alpha.send({"type": "elements"})
+
+    (error,) = alpha.take()
+    assert error["message"].startswith("Slot 8 is Diagram mode")
+
+
 # The pen.
 
 
@@ -735,90 +744,91 @@ def test_a_restart_keeps_slot_9s_head(tmp_path: Path) -> None:
             assert (diagram["whole"], diagram["patches"]) == (False, [])
 
 
-# The migration, and the routes.
+# The migrations, and the routes.
+
+DRAWN_AT = "2026-11-20T10:00:00.000Z"
 
 
-def schema_3(path: Path) -> None:
-    """Make a database as 0.6.0 left it, with slot 9 drawn on as a whiteboard."""
+def drawn_on(path: Path, version: int) -> None:
+    """Make a database as an older segl left it, at this schema, with every slot drawn on."""
     with Repository(path) as repository:
         repository.bootstrap()
     with closing(sqlite3.connect(path)) as db:
-        db.execute("PRAGMA user_version = 3")
+        db.execute(f"PRAGMA user_version = {version:d}")
+        db.execute("UPDATE slot SET title = 'Plans', epoch = 4, updated_at = ?", (DRAWN_AT,))
         db.execute(
-            "UPDATE slot_head SET scene_json = ?, editor_label = 'Bravo2' WHERE slot IN (8, 9)",
-            ('{"elements":[{"id":"a"}]}',),
+            "UPDATE slot_head SET scene_json = ?, epoch = 4, editor_label = 'Bravo2', saved_at = ?",
+            ('{"elements":[{"id":"a"}]}', DRAWN_AT),
         )
-        db.execute("UPDATE slot SET title = 'Plans', epoch = 4 WHERE number = 9")
-        for slot in (8, 9):
+        for slot in range(1, 10):
             db.execute(
                 "INSERT INTO revision (slot, revision, epoch, author_label, created_at, scene_zstd)"
-                " VALUES (?, 1, 1, 'Bravo2', '2026-11-20T10:00:00.000Z', x'00')",
-                (slot,),
+                " VALUES (?, 1, 1, 'Bravo2', ?, x'00')",
+                (slot, DRAWN_AT),
             )
             db.execute(
                 "INSERT INTO slot_file (slot, file_id, hash, media_type, created_at)"
-                " VALUES (?, 'f', ?, 'image/png', '2026-11-20T10:00:00.000Z')",
-                (slot, "a" * 64),
+                " VALUES (?, 'f', ?, 'image/png', ?)",
+                (slot, "a" * 64, DRAWN_AT),
             )
         db.commit()
 
 
-def test_the_migration_makes_slot_9_an_empty_diagram(tmp_path: Path) -> None:
+def rows_of(path: Path, slots: set[int]) -> dict[str, list[tuple[Any, ...]]]:
+    """Return every row these slots have, by table."""
+    columns = {"slot": "number", "slot_head": "slot", "revision": "slot", "slot_file": "slot"}
+    with closing(sqlite3.connect(path)) as db:
+        return {
+            table: [
+                row
+                for slot in sorted(slots)
+                for row in db.execute(f"SELECT * FROM {table} WHERE {column} = ?", (slot,))
+            ]
+            for table, column in columns.items()
+        }
+
+
+@pytest.mark.parametrize(("version", "emptied"), [(3, {8, 9}), (4, {8})], ids=["0.6.0", "0.16.0"])
+def test_a_slot_that_becomes_a_diagram_starts_empty_and_no_other_slot_changes(
+    tmp_path: Path, version: int, emptied: set[int]
+) -> None:
     path = tmp_path / "segl.sqlite"
-    schema_3(path)
+    drawn_on(path, version)
+    others = set(SLOT_NUMBERS) - emptied
+    before = rows_of(path, others)
+    assert [len(rows) for rows in before.values()] == [len(others)] * 4
 
     with Repository(path) as repository:
         repository.bootstrap()
-        head, slot = repository.get_head(9), repository.get_slot(9)
+        for n in emptied:
+            head, slot = repository.get_head(n), repository.get_slot(n)
 
-        assert (head.scene_json, head.editor_label, head.epoch) == (empty_diagram(), "System", 5)
-        assert (slot.title, slot.epoch) == ("Plans", 5)
-        assert repository.list_revisions(9) == []
-        assert repository.list_files(9) == []
-        # Slot 8 is as it was.
-        assert repository.get_head(8).scene_json == '{"elements":[{"id":"a"}]}'
-        assert len(repository.list_revisions(8)) == 1
-        assert [file.hash for file in repository.list_files(8)] == ["a" * 64]
+            assert (head.scene_json, head.editor_label) == (empty_diagram(), "System")
+            assert (slot.title, slot.epoch, head.epoch) == ("Plans", 5, 5)
+            assert min(slot.updated_at, head.saved_at) > DRAWN_AT
+            assert repository.list_revisions(n) == []
+            assert repository.list_files(n) == []
 
-
-def test_the_migration_is_number_4_and_calls_segls_function() -> None:
-    migration = load_migrations()[3]
-
-    assert migration.name == "0004_diagram_slot.sql"
-    assert "segl_empty_diagram()" in migration.sql
-    with closing(sqlite3.connect(":memory:", autocommit=True)) as db:
-        assert apply_migrations(db, load_migrations()) == 4
+    assert rows_of(path, others) == before
 
 
-def test_clearing_slot_9_gives_it_the_empty_diagram(repository: Repository) -> None:
-    repository.flush_head(9, 1, diagram_document(ONE), "Alpha1", history_seconds=0)
+@pytest.mark.parametrize("slot", [8, 9])
+def test_clearing_a_diagram_slot_gives_it_the_empty_diagram(
+    repository: Repository, slot: int
+) -> None:
+    repository.flush_head(slot, 1, diagram_document(ONE), "Alpha1", history_seconds=0)
 
-    cleared = repository.clear_slot(9)
+    cleared = repository.clear_slot(slot)
 
-    assert repository.get_head(9).scene_json == empty_diagram()
-    assert (cleared.epoch, repository.list_revisions(9)) == (2, [])
-
-
-def test_slot_9_has_no_import_yet(repository: Repository) -> None:
-    client = TestClient(create_app(make_settings(), repository))
-
-    reply = client.post("/api/v1/slots/9/import", json={"type": "excalidraw", "elements": []})
-
-    assert reply.status_code == 409
-    assert reply.json()["error"] == "diagram_mode"
-    # Slot 9's restore is tests/test_diagram_history.py's (T19).
+    assert repository.get_head(slot).scene_json == empty_diagram()
+    assert (cleared.epoch, repository.list_revisions(slot)) == (2, [])
 
 
-@pytest.mark.parametrize("route", ["restore", "import"])
-def test_a_viewer_is_told_view_only_before_diagram_mode(repository: Repository, route: str) -> None:
+# The rest of slot 9's restore is tests/test_diagram_history.py's, and its import
+# tests/test_diagram_import.py's.
+def test_a_viewer_restores_nothing_on_slot_9(repository: Repository) -> None:
     client = TestClient(create_app(make_settings(**GATED), repository))
 
-    reply = client.post(f"/api/v1/slots/9/{route}", json={"revision": 1})
+    reply = client.post("/api/v1/slots/9/restore", json={"revision": 1})
 
     assert (reply.status_code, reply.json()["error"]) == (403, "view_only")
-    assert (
-        client.post(
-            "/api/v1/slots/9/import", json={"revision": 1}, headers={PASS_HEADER: issue_pass()}
-        ).json()["error"]
-        == "diagram_mode"
-    )

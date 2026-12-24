@@ -19,6 +19,6 @@
  * this event at the frame's element. The segl bar then closes an open list.
  *
  * Its own small module: the bar loads with the page, and drawio's adapter
- * (`frame.ts`) loads only on slot 9.
+ * (`frame.ts`) loads only on a diagram slot.
  */
 export const FRAME_PRESS = 'segl-framepress';

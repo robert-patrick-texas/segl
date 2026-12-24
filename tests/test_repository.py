@@ -140,7 +140,7 @@ def test_bootstrap_creates_nine_slots(repo: Repository) -> None:
 
 
 def test_a_new_slot_has_the_editors_empty_scene(repo: Repository) -> None:
-    for n in range(1, 9):
+    for n in range(1, 8):
         head = repo.get_head(n)
 
         assert (head.slot, head.epoch, head.editor_label) == (n, 1, "System")
@@ -148,10 +148,11 @@ def test_a_new_slot_has_the_editors_empty_scene(repo: Repository) -> None:
         assert head.saved_at == STARTED
 
 
-def test_a_new_slot_9_has_the_empty_diagram(repo: Repository) -> None:
-    head = repo.get_head(9)
+@pytest.mark.parametrize("n", [8, 9])
+def test_a_new_diagram_slot_has_the_empty_diagram(repo: Repository, n: int) -> None:
+    head = repo.get_head(n)
 
-    assert (head.slot, head.epoch, head.editor_label) == (9, 1, "System")
+    assert (head.slot, head.epoch, head.editor_label) == (n, 1, "System")
     assert head.scene_json == empty_diagram()
     assert json.loads(head.scene_json) == {"diagram": EMPTY_DIAGRAM}
     assert head.saved_at == STARTED

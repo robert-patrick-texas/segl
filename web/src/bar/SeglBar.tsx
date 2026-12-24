@@ -15,15 +15,15 @@
 /**
  * The segl bar. It sits above the canvas, outside it. It holds the slot
  * buttons, the shared title (S-003), and who is on the slot (S-010). It holds
- * the state of the connection (S-013), the slot's history (S-005), and JSON
- * import (S-011). It holds this browser's display name (S-009), and a notice
- * of where it stands with the edit gate (S-016). A browser that may not edit
- * gets the way to the access page (S-008). On slot 9, Diagram mode, it shows
- * the pen beside History, in place of Import (D2-039), and whom this browser
- * follows (T18). On every slot it says for a few seconds why a follow did not
- * start. It also says that segl was updated while the page was open, with a
- * button that reloads it (T19). After the name, a menu button opens About,
- * which names segl's version.
+ * the state of the connection (S-013), the slot's history (S-005), and
+ * import (S-011, D2-044). It holds this browser's display name (S-009), and a
+ * notice of where it stands with the edit gate (S-016). A browser that may not
+ * edit gets the way to the access page (S-008). On a diagram slot, it shows
+ * the pen beside History (D2-039), and whom this browser follows (T18).
+ * On every slot it says for a few seconds why a follow did not start. It also
+ * says that segl was updated while the page was open, with a button that
+ * reloads it (T19). After the name, a menu button opens About, which names
+ * segl's version.
  */
 import { useRef } from 'react';
 import { Link, NavLink } from 'react-router';
@@ -31,6 +31,7 @@ import type { Participant } from '../collab/protocol.ts';
 import type { CameFrom } from '../access.ts';
 import type { ConnectionStatus } from '../collab/session.ts';
 import type { RevisionInfo } from '../history.ts';
+import { importKind } from '../importing.ts';
 import { SLOT_NUMBERS } from '../slots.ts';
 import './bar.css';
 import { useFitBar } from './fitBar.ts';
@@ -86,11 +87,12 @@ export interface SeglBarProps {
 	importFile: File | null;
 	/** Take a file to import, or let go of the one that waits. */
 	onChooseImport: (file: File | null) => void;
-	/** Put the scene of an exported file in place of this slot's, for everyone. */
+	/** Put the scene, or the diagram, of a file in place of this slot's, for everyone. */
 	onImport: (file: File) => Promise<void>;
 	/**
-	 * Slot 9's pen: who holds it, by display name or null, and whether this
-	 * browser does. `freed`: the server freed it from this browser for being idle.
+	 * A diagram slot's pen: who holds it, by display name or null, and whether
+	 * this browser does. `freed`: the server freed it from this browser for being
+	 * idle.
 	 */
 	diagram?: {
 		holder: string | null;
@@ -130,7 +132,7 @@ export function SeglBar({
 	// Where the access page sends the person back to.
 	const cameFrom: CameFrom = { slot };
 	const leader = participants.find((person) => person.connectionId === following);
-	// Slot 9's pen is someone else's: only its holder restores.
+	// The pen is someone else's: only its holder restores or imports.
 	const penHeld = diagram !== undefined && diagram.holder !== null && !diagram.mine;
 	const noticePart = useRef<HTMLParagraphElement>(null);
 	useFitBar(noticePart);
@@ -200,17 +202,16 @@ export function SeglBar({
 			{diagram !== undefined && leader !== undefined && (
 				<FollowingControl name={leader.displayName ?? UNNAMED} onStop={() => onFollow(null)} />
 			)}
-			{/* Not on slot 9 yet: an import there would replace the diagram for everyone. */}
-			{diagram === undefined && (
-				<ImportControl
-					key={`import-${slot}`}
-					file={importFile}
-					onChoose={onChooseImport}
-					canImport={canEdit}
-					connected={connected}
-					onImport={onImport}
-				/>
-			)}
+			<ImportControl
+				key={`import-${slot}`}
+				kind={importKind(slot)}
+				file={importFile}
+				onChoose={onChooseImport}
+				canImport={canEdit}
+				penHeld={penHeld}
+				connected={connected}
+				onImport={onImport}
+			/>
 			{/* The menu is in the name's part, so the bar never puts it on a row of its own. */}
 			<div className="segl-bar__you">
 				{/* The button's own label says the same to a screen reader. */}

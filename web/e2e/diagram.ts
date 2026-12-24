@@ -14,7 +14,7 @@
 
 /**
  * Diagram mode in a browser test (T-024): drawio's editor in its frame on
- * slot 9. A test draws by clicking the first shape of drawio's General set,
+ * a diagram slot. A test draws by clicking the first shape of drawio's General set,
  * a rectangle, which adds one vertex. It reads the diagram through
  * `window.SEGL_DIAGRAM` and counts the vertices, since the slot is shared and
  * outlasts a test.
@@ -42,7 +42,7 @@ export function shapes(page: Page): Locator {
  */
 export const DRAWIO_START_MS = 30_000;
 
-/** Open slot 9, or another path to it, and wait until drawio and the room are ready. */
+/** Open the tests' diagram slot, or another path, and wait until drawio and the room are ready. */
 export async function openDiagram(page: Page, path = `s/${SLOTS.diagram}`): Promise<void> {
 	await page.goto(path);
 	await diagramReady(page);
@@ -87,10 +87,10 @@ export function penStatus(page: Page): Locator {
 /**
  * The controls of drawio's toolbar that insert, by their titles: Shapes, a
  * picker of shapes; Table, a grid of rows and columns; the Insert menu; and
- * Freehand, to draw a line by hand. drawio 32.8.0 turns Shapes and Table off
+ * Draw, to draw a line by hand. drawio 32.8.0 turns Shapes and Table off
  * in a read-only frame, where they inserted before (jgraph/drawio#5865).
  */
-export const INSERTING = ['Shapes', 'Table', 'Insert', 'Freehand'] as const;
+export const INSERTING = ['Shapes', 'Table', 'Insert', 'Draw'] as const;
 
 /** One control of drawio's toolbar, by the start of its title. */
 export function toolbarControl(page: Page, title: string): Locator {
@@ -114,7 +114,7 @@ export function opened(shown: readonly string[]): string[] {
  * Press each control of drawio's toolbar that inserts, as a person would,
  * and take the first thing each offers: a shape of the picker, a cell of the
  * table's grid, the first item of a menu that drawio does not grey out, or,
- * after Freehand, a stroke across the diagram. A control that drawio greys
+ * after Draw, a stroke across the diagram. A control that drawio greys
  * out is pressed all the same. Returns what each press showed and how many
  * vertices the frame then held, for the test's message.
  */
@@ -140,7 +140,7 @@ export async function pressInserts(page: Page): Promise<string[]> {
 		} else if ((await items.count()) > 0) {
 			what = 'a menu';
 			await items.first().click({ force: true });
-		} else if (title === 'Freehand') {
+		} else if (title === 'Draw') {
 			what = 'a stroke';
 			const { x, y } = await overDiagram(page);
 			await page.mouse.down();
@@ -201,9 +201,9 @@ export async function expectLoads(page: Page, count: number): Promise<void> {
 	await diagramXml(page);
 }
 
-/** Slot 9's head, as the scene route answers: drawio's XML. */
-export async function headXml(page: Page): Promise<string> {
-	const reply = await page.request.get(`api/v1/slots/${SLOTS.diagram}/scene`);
+/** A diagram slot's head, as the scene route answers: drawio's XML. */
+export async function headXml(page: Page, slot: number = SLOTS.diagram): Promise<string> {
+	const reply = await page.request.get(`api/v1/slots/${slot}/scene`);
 	expect(reply.status()).toBe(200);
 	return ((await reply.json()) as { scene: { diagram: string } }).scene.diagram;
 }
@@ -312,7 +312,7 @@ export async function pageIds(page: Page): Promise<string[]> {
 /** Add pages until the diagram has at least this many. drawio turns to each page it adds. */
 export async function atLeastPages(page: Page, count: number): Promise<void> {
 	for (let pages = (await pageIds(page)).length; pages < count; pages += 1) {
-		await drawio(page).locator('.geControlTab[title="Insert Page"]').click();
+		await drawio(page).locator('.geControlTab[title="Insert page" i]').click();
 		await expect.poll(async () => (await pageIds(page)).length).toBe(pages + 1);
 	}
 }

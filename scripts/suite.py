@@ -19,21 +19,22 @@
     python3 scripts/suite.py --changed --plan   # say what that would run, and why
     python3 scripts/suite.py --changed --base origin/main
 
-The whole suite is CI's checks, in three stages. Both environments come to
+The whole suite is CI's checks, in four stages. Both environments come to
 the pins first (`uv sync`, `npm install`). The quick checks then run side by
 side: ruff, ty, tsc, Vitest, Prettier, and the web build. The long ones come
-last. The longest starts first, and the next starts beside it when
-scripts/capacity.py finds a core free twice in a row, or when it ends. A
-failure stops the rest.
+next. The longest starts first, and the next starts beside it when
+scripts/capacity.py finds a core free twice in a row, or when it ends. Last,
+scripts/testplan.py judges the test plan's rows from the reports of pytest
+and the browser tests, as CI does. A failure stops the rest.
 
 A pass is kept against the tree it ran on, in the git folder: of the whole
 suite, or of what covered the changes. `--changed` starts from a tree known
 to be good: that one, or a commit CI passed on, whichever differs least from
 the work tree. It runs
-only the checks that cover the files that differ (`plan`). Where no tree is
-known to be good, it runs everything. CI still runs everything on every
-push, and a release is published only after CI passed on its commit
-(docs/RELEASING.md).
+only the checks that cover the files that differ (`plan`), and judges no
+rows. Where no tree is known to be good, it runs everything. CI still runs
+everything on every push, and a release is published only after CI passed on
+its commit (docs/RELEASING.md).
 
 The scripts run under the host's python3, so this is the standard library
 alone (docs/DEVELOPMENT.md).
@@ -58,7 +59,7 @@ from pathlib import Path, PurePosixPath
 import capacity
 import e2e
 from release_proc import CommandError, Runner, stop_once
-from release_progress import PACKAGE_STAGES, SUITE_STAGES, Progress, say
+from release_progress import PACKAGE_STAGES, ROW_STAGES, SUITE_STAGES, Progress, say
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -82,6 +83,8 @@ SYNC_WRITES: dict[tuple[str, ...], str] = {
 }
 # The browser tests, in as many groups at once as the machine has room for.
 WEB_E2E: tuple[str, ...] = (sys.executable, "scripts/e2e.py")
+# The judge of the test plan's rows, given the reports of the two above.
+TEST_PLAN: tuple[str, ...] = (sys.executable, "scripts/testplan.py")
 # The browser of the pinned Playwright, fetched into the user's cache before
 # the browser tests. Each Playwright release has a browser build of its own,
 # so a moved pin needs a new one, and the command is quick when the build is
@@ -105,7 +108,7 @@ WEB_RELATED: tuple[str, ...] = (
 DOCS: tuple[str, ...] = (sys.executable, "scripts/build_docs.py")
 INSTALL_TEST: tuple[str, ...] = ("deploy/debian/package-test.sh",)
 
-SYNC, QUICK, LONG = "sync", "quick", "long"
+SYNC, QUICK, LONG, ROWS = "sync", "quick", "long", "rows"
 # About how long each long step takes on the development host, in minutes.
 # The longest starts first, and the shorter ones run beside it when there
 # is room.
@@ -120,10 +123,16 @@ WHOLE = "the whole suite"
 CHANGES = "the checks of what changed"
 # Which lines of a step's output are said as they come. The install test says
 # each of its sections, as `publish` shows it.
-STAGE_LINES = {"install test": PACKAGE_STAGES}
+STAGE_LINES = {"install test": PACKAGE_STAGES, "test plan": ROW_STAGES}
+# Starts the name of the folder that holds a whole run's reports, under the
+# system's temporary directory.
+REPORTS = "segl-suite-reports-"
+# Starts what a failed run of the test plan's rows reports. `upgrade` looks for it.
+ROWS_FAILED = "the test plan: "
 # How many of CI's newest passes are compared with the work tree.
 CI_PASSES = 20
 _FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (\S+)", flags=re.MULTILINE)
+_FAILED_ROWS = re.compile(r"^FAILED: (.+)", flags=re.MULTILINE)
 
 
 def has_web(root: Path) -> bool:
@@ -176,7 +185,11 @@ class Step:
 
     @property
     def command(self) -> str:
-        return " ".join(self.argv)
+        """The command as it is said, without the paths of this run's reports.
+
+        A failure's words may go in versions.toml, as the reason of a hold.
+        """
+        return " ".join(arg for arg in self.argv if REPORTS not in arg)
 
 
 def label_of(argv: Sequence[str]) -> str:
@@ -195,6 +208,8 @@ def label_of(argv: Sequence[str]) -> str:
         return f"web {rest[1]}" if rest[0] == "run" and len(rest) > 1 else f"web {rest[0]}"
     if len(argv) > 1 and argv[1] == WEB_E2E[1]:
         return "e2e"
+    if len(argv) > 1 and argv[1] == TEST_PLAN[1]:
+        return "test plan"
     if len(argv) > 1 and argv[1] == DOCS[1]:
         return "docs"
     if argv[:1] == INSTALL_TEST:
@@ -203,19 +218,24 @@ def label_of(argv: Sequence[str]) -> str:
 
 
 def step_of(argv: Sequence[str]) -> Step:
-    """Return the step of one command: environments first, the long ones last."""
+    """Return the step of one command: environments first, the test plan's rows last."""
     label = label_of(argv)
     if tuple(argv) in (PYTHON_SYNC, WEB_SYNC):
         stage = SYNC
     elif label in LONG_MINUTES:
         stage = LONG
+    elif label == "test plan":
+        stage = ROWS
     else:
         stage = QUICK
     return Step(label, tuple(argv), stage)
 
 
 def first_failure(step: Step, output: str) -> str:
-    """Return what a failed step reports: the first failing test, or the command."""
+    """Return what a failed step reports: its first failing test, its rows, or the command."""
+    rows = _FAILED_ROWS.search(output) if step.stage == ROWS else None
+    if rows:
+        return f"{ROWS_FAILED}{rows[1]}"
     failed = _FAILED_TEST.search(output)
     return failed[1] if failed else f"`{step.command}` failed"
 
@@ -288,7 +308,7 @@ def run(
     """
     steps = [replace(step_of(argv), order=order) for order, argv in enumerate(commands)]
     cancel = threading.Event()
-    for stage in (SYNC, QUICK, LONG):
+    for stage in (SYNC, QUICK, LONG, ROWS):
         now = [step for step in steps if step.stage == stage]
         if not now:
             continue
@@ -959,13 +979,34 @@ def run_kept(
     return failure
 
 
+def with_rows(commands: Iterable[Sequence[str]], folder: str) -> tuple[tuple[str, ...], ...]:
+    """Return a whole run's commands with the judge of the test plan's rows after them.
+
+    pytest and the browser tests each leave a report in ``folder``.
+    scripts/testplan.py reads the two, as in CI's `testplan` job: a test that
+    a row names and that was skipped fails its row here too.
+    """
+    junit, browser = f"{folder}/pytest.xml", f"{folder}/browser.json"
+    report = {PYTHON_TESTS: (f"--junitxml={junit}",), WEB_E2E: (f"--report={browser}",)}
+    return (
+        *((*argv, *report.get(tuple(argv), ())) for argv in commands),
+        (*TEST_PLAN, f"--pytest-report={junit}", f"--browser-report={browser}"),
+    )
+
+
 def run_whole(runner: Runner, root: Path, extra: Sequence[Sequence[str]] = ()) -> str | None:
     """Run the whole suite, and keep the tree when it passes. Return what failed.
 
     ``extra`` commands run with it, by stage: `upgrade` adds the install test
-    when a move changed a container file, since the suite builds no image.
+    when a move changed a container file, since the suite builds no image. The
+    test plan's rows are judged last. A tree with no web package has no
+    browser tests, and so no rows.
     """
-    return run_kept(runner, root, (*whole_suite(root), *extra), WHOLE, work_tree(root))
+    commands: tuple[Sequence[str], ...] = (*whole_suite(root), *extra)
+    with tempfile.TemporaryDirectory(prefix=REPORTS) as folder:
+        if has_web(root):
+            commands = with_rows(commands, folder)
+        return run_kept(runner, root, commands, WHOLE, work_tree(root))
 
 
 def run_changed(

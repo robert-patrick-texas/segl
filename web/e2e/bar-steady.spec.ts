@@ -174,6 +174,7 @@ test('on slot 9 at 1280 and 1440 px, a new page leaves the status on one line, m
 			'segl-bar__mode',
 			'segl-bar__pen',
 			'segl-bar__history',
+			'segl-bar__import',
 			'segl-bar__you',
 			'segl-bar__notice'
 		]);

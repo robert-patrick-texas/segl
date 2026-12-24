@@ -13,14 +13,20 @@
 // limitations under the License.
 
 /**
- * drawio's editor, for Diagram mode on slot 9 (D2-039).
+ * drawio's editor, for Diagram mode (D2-039).
  *
- * The build fetches the pinned release's `draw.war` from GitHub, checks it by
- * the SHA-256 in versions.toml, and unpacks its web files, unmodified, into
- * the build as `drawio/`. `WEB-INF/` and `META-INF/` stay out: segl runs none
- * of drawio's Java. Git holds none of it. The war and its unpacked files are
- * kept in a cache folder, `~/.cache/segl/drawio` unless `SEGL_DRAWIO_CACHE`
- * names another, so a second build fetches nothing.
+ * drawio's repository holds the built editor, as static files, in
+ * `src/main/webapp`. The build fetches the source archive of the pinned
+ * release's tag from GitHub, checks that folder by the hash in versions.toml,
+ * and unpacks its web files, unmodified, into the build as `drawio/`.
+ * `WEB-INF/` and `META-INF/` stay out: segl runs none of drawio's server.
+ * Git holds none of it. The unpacked files are kept in a cache folder,
+ * `~/.cache/segl/drawio` unless `SEGL_DRAWIO_CACHE` names another, so a
+ * second build fetches nothing.
+ *
+ * The hash is git's own of the folder, its tree hash. It covers the files,
+ * their names, and nothing else. The archive's own hash would not do: GitHub
+ * makes the archive on request, and may compress it another way one day.
  *
  * Two files are segl's own: drawio's settings files, `js/PreConfig.js` and
  * `js/PostConfig.js`, which a site may replace. The build lays `web/drawio/`
@@ -49,8 +55,8 @@ import type { Plugin } from 'vite';
 /** drawio's release, as versions.toml pins it. */
 export interface DrawioPin {
 	version: string;
-	/** The SHA-256 of the release's `draw.war`, in hex. */
-	sha256: string;
+	/** git's hash of `src/main/webapp` at the release's tag, in hex. */
+	tree: string;
 }
 
 /** The files segl lays over drawio's: its two settings files. */
@@ -75,19 +81,19 @@ export function drawioPin(toml: string): DrawioPin {
 		const entry = table === 'drawio' ? /^(\w+)\s*=\s*"([^"]+)"\s*(?:#.*)?$/.exec(line) : null;
 		if (entry) found[entry[1]!] = entry[2]!;
 	}
-	const { version, sha256 } = found;
+	const { version, tree } = found;
 	if (version === undefined || !/^\d+\.\d+\.\d+$/.test(version)) {
 		throw new Error('versions.toml has no drawio version, such as version = "32.7.7"');
 	}
-	if (sha256 === undefined || !/^[0-9a-f]{64}$/.test(sha256)) {
-		throw new Error('versions.toml has no SHA-256 of drawio\'s war, as sha256 = "<64 hex>"');
+	if (tree === undefined || !/^[0-9a-f]{40}$/.test(tree)) {
+		throw new Error('versions.toml has no hash of drawio\'s web files, as tree = "<40 hex>"');
 	}
-	return { version, sha256 };
+	return { version, tree };
 }
 
-/** Return where GitHub serves a release's war. */
-export function releaseUrl(version: string): string {
-	return `https://github.com/jgraph/drawio/releases/download/v${version}/draw.war`;
+/** Return where GitHub serves the source archive of a release's tag. */
+export function archiveUrl(version: string): string {
+	return `https://github.com/jgraph/drawio/archive/refs/tags/v${version}.zip`;
 }
 
 /** Return the cache folder: `SEGL_DRAWIO_CACHE`, or `~/.cache/segl/drawio`. */
@@ -152,7 +158,58 @@ export function entryBytes(zip: Buffer, entry: ZipEntry): Buffer {
 	return bytes;
 }
 
-/** Whether a war entry is one of drawio's web files: not its Java, and a plain path. */
+/** The folder of drawio's repository that holds the built editor. */
+const WEB_FOLDER = 'src/main/webapp/';
+
+/** Return the files of `src/main/webapp` in a source archive, each by its path in that folder. */
+export function editorFiles(zip: Buffer): Map<string, Buffer> {
+	const files = new Map<string, Buffer>();
+	for (const entry of zipEntries(zip)) {
+		// The archive holds the repository in one folder, such as `drawio-33.0.9/`.
+		const path = entry.name.slice(entry.name.indexOf('/') + 1);
+		if (path.startsWith(WEB_FOLDER)) {
+			files.set(path.slice(WEB_FOLDER.length), entryBytes(zip, entry));
+		}
+	}
+	return files;
+}
+
+/** Return git's hash of a file's bytes, or of a folder's list. */
+function gitHash(type: 'blob' | 'tree', bytes: Buffer): Buffer {
+	return createHash('sha1').update(`${type} ${bytes.length}\0`).update(bytes).digest();
+}
+
+/**
+ * Return git's tree hash of a folder that holds these files, by their paths in it.
+ *
+ * It is what `git rev-parse <tag>:<folder>` prints, and what GitHub reports.
+ * Each file counts as a plain one, git's mode 100644, as all of drawio's web
+ * files are. A folder with a link or a program in it has another hash in git.
+ */
+export function treeHash(files: ReadonlyMap<string, Buffer>): Buffer {
+	const hashes = new Map<string, Buffer>();
+	const folders = new Map<string, Map<string, Buffer>>();
+	for (const [path, bytes] of files) {
+		const name = path.slice(0, path.indexOf('/') + 1);
+		if (name === '') {
+			hashes.set(path, gitHash('blob', bytes));
+			continue;
+		}
+		const inside = folders.get(name) ?? new Map<string, Buffer>();
+		folders.set(name, inside.set(path.slice(name.length), bytes));
+	}
+	for (const [name, inside] of folders) hashes.set(name, treeHash(inside));
+	// git sorts the names by their bytes, a folder's with a slash at its end.
+	const list = [...hashes]
+		.sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+		.flatMap(([name, hash]) => [
+			Buffer.from(name.endsWith('/') ? `40000 ${name.slice(0, -1)}\0` : `100644 ${name}\0`),
+			hash
+		]);
+	return gitHash('tree', Buffer.concat(list));
+}
+
+/** Whether a path in `src/main/webapp` is a web file's: a plain path, and not of drawio's server. */
 export function isWebFile(name: string): boolean {
 	if (name.startsWith('WEB-INF/') || name.startsWith('META-INF/')) return false;
 	const parts = name.split('/');
@@ -161,28 +218,23 @@ export function isWebFile(name: string): boolean {
 	);
 }
 
-/** Unpack a war's web files into `target`. Return how many there were. */
-export function unpackWar(zip: Buffer, target: string): number {
+/** Write the web files among these into `target`. Return how many there were. */
+export function writeWebFiles(files: ReadonlyMap<string, Buffer>, target: string): number {
 	let count = 0;
-	for (const entry of zipEntries(zip)) {
-		if (!isWebFile(entry.name)) continue;
-		const file = join(target, ...entry.name.split('/'));
+	for (const [path, bytes] of files) {
+		if (!isWebFile(path)) continue;
+		const file = join(target, ...path.split('/'));
 		mkdirSync(dirname(file), { recursive: true });
-		writeFileSync(file, entryBytes(zip, entry));
+		writeFileSync(file, bytes);
 		count += 1;
 	}
 	return count;
 }
 
-/** Return the SHA-256 of some bytes, in hex. */
-export function sha256(bytes: Buffer): string {
-	return createHash('sha256').update(bytes).digest('hex');
-}
-
 /** How old a half that a build left is before the next build removes it: no build takes so long. */
 const HALF_LEFT_MS = 60 * 60 * 1000;
 
-/** Remove the halves in the cache that stopped builds left: unpacked folders, and wars. */
+/** Remove the halves in the cache that stopped builds left. */
 function removeLeftHalves(cache: string): void {
 	const now = Date.now();
 	for (const name of readdirSync(cache)) {
@@ -198,19 +250,23 @@ function removeLeftHalves(cache: string): void {
 	}
 }
 
-/** Report whether `folder` holds the whole release whose war has this hash. */
-function unpacked(folder: string, sha: string): boolean {
-	const done = join(folder, '.segl-sha256');
-	return existsSync(done) && readFileSync(done, 'utf8').trim() === sha;
+/** The file in a cached folder that says it is whole, and holds the hash of the pin. */
+const DONE = '.segl-tree';
+
+/** Report whether `folder` holds the whole release with this hash. */
+function unpacked(folder: string, tree: string): boolean {
+	const done = join(folder, DONE);
+	return existsSync(done) && readFileSync(done, 'utf8').trim() === tree;
 }
 
 /**
  * Return the folder of the pinned release's web files, fetching and
  * unpacking it first when the cache lacks it.
  *
- * A war whose hash is not the pin's is refused, and nothing is unpacked.
- * Two builds at once may share the cache: each unpacks into a folder of its
- * own, and the one that finishes second keeps the first one's folder.
+ * An archive whose `src/main/webapp` has not the pin's hash is refused, and
+ * nothing of it is written. Two builds at once may share the cache: each
+ * unpacks into a folder of its own, and the one that finishes second keeps
+ * the first one's folder.
  */
 export async function ensureDrawio(
 	pin: DrawioPin,
@@ -218,41 +274,36 @@ export async function ensureDrawio(
 	download: (url: string) => Promise<Buffer> = fetchBytes
 ): Promise<string> {
 	const folder = join(cache, pin.version);
-	if (unpacked(folder, pin.sha256)) return folder;
-	mkdirSync(cache, { recursive: true });
-	const war = join(cache, `draw-${pin.version}.war`);
-	let bytes: Buffer = existsSync(war) ? readFileSync(war) : Buffer.alloc(0);
-	if (sha256(bytes) !== pin.sha256) {
-		console.log(`drawio: fetching ${releaseUrl(pin.version)}`);
-		bytes = await download(releaseUrl(pin.version));
-		const found = sha256(bytes);
-		if (found !== pin.sha256) {
-			throw new Error(`drawio ${pin.version}: the war's SHA-256 is ${found}, not ${pin.sha256}`);
-		}
-		// Written beside its place and then moved, so no build reads half of it.
-		const fetched = `${war}.${process.pid}.partial`;
-		writeFileSync(fetched, bytes);
-		renameSync(fetched, war);
+	if (unpacked(folder, pin.tree)) return folder;
+	const url = archiveUrl(pin.version);
+	console.log(`drawio: fetching ${url}`);
+	const files = editorFiles(await download(url));
+	const found = treeHash(files).toString('hex');
+	if (found !== pin.tree) {
+		throw new Error(
+			`drawio ${pin.version}: the hash of ${WEB_FOLDER} is ${found}, not ${pin.tree}`
+		);
 	}
+	mkdirSync(cache, { recursive: true });
 	// Unpacked beside its place and then moved, so a stopped build leaves no
 	// half in its place. The folder is this build's own, so another build does
 	// not unpack into it or take it away.
 	removeLeftHalves(cache);
 	const partial = mkdtempSync(`${folder}.partial-`);
 	try {
-		const count = unpackWar(bytes, partial);
+		const count = writeWebFiles(files, partial);
 		for (const path of SETTINGS_FILES) {
 			if (!existsSync(join(partial, path))) {
 				throw new Error(`drawio ${pin.version} has no ${path}, which segl replaces`);
 			}
 		}
-		writeFileSync(join(partial, '.segl-sha256'), `${pin.sha256}\n`);
+		writeFileSync(join(partial, DONE), `${pin.tree}\n`);
 		try {
 			renameSync(partial, folder);
 		} catch {
 			// The folder is there. One that another build put in place meanwhile
 			// stays. One of another release, or a half, is replaced.
-			if (!unpacked(folder, pin.sha256)) {
+			if (!unpacked(folder, pin.tree)) {
 				rmSync(folder, { recursive: true, force: true });
 				renameSync(partial, folder);
 			}
@@ -274,7 +325,7 @@ async function fetchBytes(url: string): Promise<Buffer> {
 export function copyDrawio(source: string, target: string, settings: string = SEGL_SETTINGS): void {
 	cpSync(source, target, {
 		recursive: true,
-		filter: (path) => !path.endsWith(`${sep}.segl-sha256`)
+		filter: (path) => !path.endsWith(`${sep}${DONE}`)
 	});
 	for (const path of SETTINGS_FILES) cpSync(join(settings, path), join(target, path));
 }

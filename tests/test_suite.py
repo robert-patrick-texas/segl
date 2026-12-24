@@ -26,6 +26,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import harness
 import pytest
 import release_proc
 import suite
@@ -320,16 +321,6 @@ time.sleep(60)
 """
 
 
-def gone(pid: int) -> bool:
-    """Report whether a process has ended (a zombie counts as ended)."""
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0]
-    # A process that ends between the open and the read gives ProcessLookupError.
-    except FileNotFoundError, ProcessLookupError, IndexError:
-        return True
-    return state == "Z"
-
-
 @pytest.mark.parametrize(
     "mode",
     ["plain", "ignore", "grandchild-ignores"],
@@ -370,7 +361,7 @@ def test_a_cancelled_command_and_what_it_started_are_stopped(
     took = time.monotonic() - started
     assert took < (5 if mode == "ignore" else 3)
     deadline = time.monotonic() + PATIENCE
-    while not gone(grandchild):
+    while not harness.gone(grandchild):
         assert time.monotonic() < deadline, "what the command started still runs"
         time.sleep(0.05)
 
@@ -532,6 +523,69 @@ def test_a_pass_of_the_whole_suite_is_kept_against_its_tree(checkout: Path, fake
     assert kept[0] == suite.work_tree(checkout)
     # In the git folder, so nothing in the work tree changed.
     assert git(checkout, "status", "--porcelain") == ""
+
+
+@pytest.fixture
+def web_checkout(checkout: Path) -> Path:
+    """The checkout with a web package, whose suite has browser tests."""
+    (checkout / "web").mkdir()
+    (checkout / "web" / "package.json").write_text("{}\n")
+    git(checkout, "add", ".")
+    git(checkout, "commit", "-q", "-m", "web")
+    return checkout
+
+
+def test_a_whole_run_judges_the_test_plans_rows_last_from_its_own_reports(
+    web_checkout: Path, fake_runner
+) -> None:
+    runner = fake_runner(web_checkout, {("npm",): "", (sys.executable,): ""})
+
+    assert suite.run_whole(runner, web_checkout) is None
+
+    ((*_, junit),) = runner.called(*suite.PYTHON_TESTS)
+    ((*_, browser),) = runner.called(*suite.WEB_E2E)
+    assert runner.calls[-1] == [
+        *suite.TEST_PLAN,
+        junit.replace("--junitxml=", "--pytest-report="),
+        browser.replace("--report=", "--browser-report="),
+    ]
+    assert not Path(junit.removeprefix("--junitxml=")).parent.exists(), "the reports are gone"
+    assert suite.recorded_pass(web_checkout) is not None
+
+
+@pytest.mark.parametrize(
+    ("script", "output", "failure"),
+    [
+        (suite.TEST_PLAN, "FAILED: T-009, T-013\n", "the test plan: T-009, T-013"),
+        # A hold's reason goes in versions.toml: the reports' folder is not in it.
+        (suite.WEB_E2E, "1 failed\n", f"`{sys.executable} scripts/e2e.py` failed"),
+        (suite.TEST_PLAN, "KeyError\n", f"`{sys.executable} scripts/testplan.py` failed"),
+    ],
+    ids=["rows", "browser-tests", "no-verdict"],
+)
+def test_a_whole_run_whose_rows_or_browser_tests_fail_says_so_and_keeps_no_pass(
+    web_checkout: Path, fake_runner, script: tuple[str, ...], output: str, failure: str
+) -> None:
+    replies = {("npm",): "", (sys.executable,): "", script: Result(1, output)}
+    runner = fake_runner(web_checkout, replies)
+
+    assert suite.run_whole(runner, web_checkout) == failure
+    assert suite.recorded_pass(web_checkout) is None
+
+
+def test_a_run_of_what_changed_judges_no_rows(web_checkout: Path, fake_runner) -> None:
+    head = git(web_checkout, "rev-parse", "HEAD")
+    replies = {("npm",): "", (sys.executable,): "", ("gh", "run", "list"): ci_passed_on(head)}
+    runner = fake_runner(web_checkout, replies)
+    # These two reach all of pytest and every browser test.
+    (web_checkout / "pyproject.toml").write_text("[project]\n")
+    (web_checkout / "web" / "package.json").write_text('{"private": true}\n')
+
+    assert suite.run_changed(runner, web_checkout) is None
+
+    assert runner.called(*suite.PYTHON_TESTS) == [list(suite.PYTHON_TESTS)]
+    assert runner.called(*suite.WEB_E2E) == [list(suite.WEB_E2E)]
+    assert not runner.called(*suite.TEST_PLAN)
 
 
 def test_a_failed_run_keeps_no_pass(checkout: Path, fake_runner) -> None:

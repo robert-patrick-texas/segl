@@ -16,8 +16,16 @@
 
 export const SLOT_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
-/** Slot 9 is Diagram mode, drawio's editor (D2-039). Slots 1 to 8 are whiteboards. */
-export const DIAGRAM_SLOT = 9;
+/**
+ * The slots in Diagram mode, drawio's editor (D2-039). The others are
+ * whiteboards. The server's list is in src/segl/diagram.py.
+ */
+const DIAGRAM_SLOTS: ReadonlySet<number> = new Set([8, 9]);
+
+/** Whether a slot is in Diagram mode. */
+export function isDiagramSlot(slot: number): boolean {
+	return DIAGRAM_SLOTS.has(slot);
+}
 
 export const FIRST_SLOT = 1;
 

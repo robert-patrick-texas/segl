@@ -19,6 +19,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from release_components import WEB_TABLES
+
 ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -128,11 +130,14 @@ def test_npm_refuses_another_node() -> None:
 def test_every_web_dependency_is_listed_at_the_same_exact_version() -> None:
     assert PACKAGE["dependencies"] == VERSIONS["web"]["dependencies"]
     assert PACKAGE["devDependencies"] == VERSIONS["web"]["dev"]
-    assert set(VERSIONS["web"]) == {"dependencies", "dev"}
-    for group in ("optionalDependencies", "peerDependencies", "overrides"):
+    assert PACKAGE["overrides"] == VERSIONS["web"]["overrides"]
+    # `release.py check` and `upgrade` follow each table.
+    assert set(VERSIONS["web"]) == {"dependencies", "dev", "overrides"} == set(WEB_TABLES)
+    for group in ("optionalDependencies", "peerDependencies"):
         assert group not in PACKAGE, f"{group} needs a versions.toml table"
-    for name, version in (PACKAGE["dependencies"] | PACKAGE["devDependencies"]).items():
-        assert EXACT_NPM.fullmatch(version), f"{name} {version!r} is not an exact version"
+    for table in VERSIONS["web"].values():
+        for name, version in table.items():
+            assert EXACT_NPM.fullmatch(version), f"{name} {version!r} is not an exact version"
 
 
 def test_the_web_lockfile_holds_the_same_versions() -> None:
@@ -143,6 +148,19 @@ def test_the_web_lockfile_holds_the_same_versions() -> None:
     assert root["devDependencies"] == PACKAGE["devDependencies"]
     for name, version in (PACKAGE["dependencies"] | PACKAGE["devDependencies"]).items():
         assert lock["packages"][f"node_modules/{name}"]["version"] == version, name
+
+
+def test_the_web_lockfile_holds_no_other_copy_of_an_override() -> None:
+    """`npm install` can leave a nested copy at its old version, and says nothing."""
+    lock = json.loads((WEB / "package-lock.json").read_text(encoding="utf-8"))
+
+    for name, version in PACKAGE["overrides"].items():
+        copies = {
+            path: package["version"]
+            for path, package in lock["packages"].items()
+            if path.endswith(f"node_modules/{name}")
+        }
+        assert set(copies.values()) == {version}, copies
 
 
 def test_the_web_package_carries_no_version_of_its_own() -> None:

@@ -45,7 +45,7 @@ const ELEMENTS = 2 ** DOUBLINGS;
 /** The slot each project uses: both run against the one server. */
 const SLOTS: Record<string, { editors: number; elements: number }> = {
 	direct: { editors: 5, elements: 6 },
-	board: { editors: 7, elements: 8 }
+	board: { editors: 7, elements: 4 }
 };
 
 /** Print one measurement, and keep it with the test's result. */

@@ -27,6 +27,7 @@ import {
 } from '@excalidraw/excalidraw';
 import type {
 	ExcalidrawElement,
+	ExcalidrawTextElement,
 	FileId,
 	OrderedExcalidrawElement
 } from '@excalidraw/excalidraw/element/types';
@@ -298,7 +299,13 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 	const embeds = holdNewEmbeds();
 	embeds.onSlot(api.getSceneElementsIncludingDeleted());
 	const ties = serverTies();
-	return {
+	// The text the person is typing in, and all it has said here since they
+	// opened it.
+	let typing: { id: string; said: Set<unknown> } | null = null;
+	// The server's copies of that text, and of the shape it labels, while the
+	// canvas cannot show them.
+	const aside = new Map<string, WireElement>();
+	const editor: SceneEditor = {
 		images: () => imageFiles(api),
 		addFiles(files) {
 			// The editor loads each into its image cache and paints the elements
@@ -328,6 +335,22 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 			embeds.onSlot(remote);
 			const scene = new Map(api.getSceneElementsIncludingDeleted().map((each) => [each.id, each]));
 			const { read, refused } = restored(remote, scene);
+			for (const { id } of read) aside.delete(id);
+			// The text the person is typing in stays until they leave it, and so
+			// does the shape it labels.
+			const text = api.getAppState().editingTextElement as ExcalidrawTextElement | null;
+			if (text != null) {
+				for (const each of remote) {
+					const kept = each.id === text.id || each.id === text.containerId;
+					if (kept && refused.delete(each.id)) aside.set(each.id, each);
+				}
+				// Another person changed the words too: the server's copies stand.
+				const theirs = remote.find((each) => each.id === text.id);
+				if (theirs !== undefined && !typing?.said.has(theirs['originalText'])) {
+					for (const [id, copy] of aside) if (beats(copy, scene.get(id)!)) refused.add(id);
+					aside.clear();
+				}
+			}
 			// The canvas's own copy of an element it cannot read goes, as on a
 			// page that opens later. A tie the editor dropped goes back.
 			const held = [...scene.values()]
@@ -349,6 +372,7 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 		replace(elements) {
 			embeds.onSlot(elements);
 			const { read } = restored(elements);
+			aside.clear();
 			ties.clear();
 			ties.note(read as unknown as WireElement[]);
 			api.updateScene({ elements: read, captureUpdate: CaptureUpdateAction.NEVER });
@@ -371,6 +395,33 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 			});
 		}
 	};
+	// When the person leaves a text that was moved to where the canvas cannot
+	// show it, their copy goes out if they changed its words, and its shape
+	// comes back with it. If not, the server's copy stands.
+	api.onChange((scene, { editingTextElement }) => {
+		const wordsOf = (id: string) =>
+			(scene.find((each) => each.id === id) as ExcalidrawTextElement | undefined)?.originalText;
+		const left = typing;
+		const id = editingTextElement?.id;
+		if (id === undefined) typing = null;
+		else {
+			if (id !== left?.id) typing = { id, said: new Set() };
+			typing?.said.add(wordsOf(id));
+		}
+		if (left === null || left.id === id || aside.size === 0) return;
+		const copies = new Map(aside);
+		aside.clear();
+		// The shape alone is here when this browser's text was the newer one.
+		const theirs = copies.get(left.id);
+		const typed = theirs ? theirs['originalText'] !== wordsOf(left.id) : left.said.size > 1;
+		if (!typed) return editor.reconcile([...copies.values()]);
+		const elements = scene.map((each) => {
+			const copy = copies.get(each.id);
+			return copy ? { ...each, version: Math.max(each.version, copy.version) + 1 } : each;
+		});
+		api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+	});
+	return editor;
 }
 
 /** The editor's record of whom this browser follows. Its badge shows the name. */

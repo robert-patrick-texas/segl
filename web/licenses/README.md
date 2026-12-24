@@ -77,9 +77,9 @@ A new `@excalidraw/excalidraw` can bundle a package with no license file, ship a
 
 ## drawio
 
-Diagram mode on slot 9 serves the web files of drawio's release, as released, but for its two settings files (D2-039, `web/scripts/drawio.ts`). The release carries no copy of the Apache License 2.0, under which drawio's code is. `drawio/LICENSE` is `LICENSE` in <https://github.com/jgraph/drawio> at tag `v32.7.7`, SHA-256 `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`, fetched on 2026-11-27. The package build installs it as `/usr/share/doc/segl/drawio-licenses/LICENSE`, with the license files the release carries beside it, at their paths in the release:
+Diagram mode serves the web files of drawio's release, as released, but for its two settings files (D2-039, `web/scripts/drawio.ts`). The web files carry no copy of the Apache License 2.0, under which drawio's code is. `drawio/LICENSE` is `LICENSE` in <https://github.com/jgraph/drawio> at tag `v32.7.7`, SHA-256 `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`, fetched on 2026-11-27. The package build installs it as `/usr/share/doc/segl/drawio-licenses/LICENSE`, with the license files among the web files beside it, at their paths:
 
-| Path in the release | What it says |
+| Path among the web files | What it says |
 |---|---|
 | `img/LICENSE`, `shapes/LICENSE`, `stencils/LICENSE` | drawio's terms for its icon sets and stencils: no use in Atlassian products or the Atlassian marketplace without written permission. End-user diagram output is not restricted. |
 | `templates/LICENSE` | The Creative Commons Attribution 4.0 International Public License, for drawio's templates. |

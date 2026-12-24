@@ -15,11 +15,11 @@
 """The others' selections on the whiteboards (T20, S-023; docs/API.md, "WebSocket").
 
 A browser sends the ids of the elements it has selected, 1 to 50, or null. On
-slots 1-8 a selection names no page, as a cursor there names none. The server
+a whiteboard a selection names no page, as a cursor there names none. The server
 keeps each connection's newest, sends it to the others, and sends a browser
 that joins the ones already made, right after its scene. A selection is
-presence, as a cursor is: anyone may send one, and it changes no scene. Slot
-9's are ``tests/test_selection.py``'s. First the room alone, then the socket.
+presence, as a cursor is: anyone may send one, and it changes no scene. A
+diagram slot's are ``tests/test_selection.py``'s. First the room alone, then the socket.
 """
 
 import json

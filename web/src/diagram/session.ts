@@ -13,7 +13,7 @@
 // limitations under the License.
 
 /**
- * Slot 9's live connection: Diagram mode's co-editing and its pen (D2-040).
+ * A diagram slot's live connection: Diagram mode's co-editing and its pen (D2-040).
  *
  * The server numbers each patch it takes and sends it to every browser, this
  * one too. The session applies the others' patches in that order, through
@@ -76,7 +76,7 @@ import {
 	type NumberedPatch
 } from './protocol.ts';
 
-/** What the bar shows of slot 9. */
+/** What the bar shows of a diagram slot. */
 export interface DiagramState {
 	status: ConnectionStatus;
 	connectionId: string | null;
@@ -585,9 +585,10 @@ export class DiagramSession {
 			if (!joining) {
 				// A repair, or a restore by anyone, waits for the person: a load
 				// ends a label being typed, and a drag. It keeps where they were
-				// looking, on their page.
+				// looking, on their page. An import opens as at a join: in a file's
+				// diagram that place means nothing.
 				await frame.idle();
-				view = await frame.view();
+				if (!message.imported) view = await frame.view();
 			}
 			await frame.load(message.xml ?? '', this.wantsReadOnly(), view);
 			if (message.epoch !== this.epoch) {

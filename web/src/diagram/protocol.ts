@@ -13,7 +13,7 @@
 // limitations under the License.
 
 /**
- * Diagram mode's messages on the collaboration socket, slot 9's (docs/API.md,
+ * Diagram mode's messages on the collaboration socket (docs/API.md,
  * "Diagram mode"). The rest, `welcome` and `presence` among them, are the
  * whiteboards' (`../collab/protocol.ts`).
  */
@@ -47,6 +47,8 @@ export type DiagramMessage =
 			count: number;
 			xml: string | null;
 			patches: NumberedPatch[];
+			/** An import put it in place of the slot's diagram (D2-044). */
+			imported: boolean;
 	  }
 	| ({ type: 'patch'; epoch: number; mark: string | null } & NumberedPatch)
 	/**
@@ -56,9 +58,6 @@ export type DiagramMessage =
 	| { type: 'pen'; holder: string | null; reason: 'idle' | null }
 	/** What another connection has selected now, or null for nothing (T19). */
 	| { type: 'selection'; connectionId: string; selection: Selection | null };
-
-/** What the server sends on slot 9: one of the above, or a whiteboard's message. */
-export type SlotNineMessage = DiagramMessage | ServerMessage;
 
 export type DiagramClientMessage =
 	| {
@@ -125,11 +124,11 @@ function holderOf(value: unknown): string | null | undefined {
 }
 
 /**
- * Return a message the server sent on slot 9, or null for text that is not
- * one this page knows. A `welcome` comes back as the whiteboards' parser
+ * Return a message the server sent on a diagram slot, or null for text that is
+ * not one this page knows. A `welcome` comes back as the whiteboards' parser
  * reads it. `penOfWelcome` reads who holds the pen from its text.
  */
-export function parseDiagramMessage(text: unknown): SlotNineMessage | null {
+export function parseDiagramMessage(text: unknown): DiagramMessage | ServerMessage | null {
 	let message: unknown;
 	try {
 		message = typeof text === 'string' ? JSON.parse(text) : null;
@@ -152,7 +151,8 @@ export function parseDiagramMessage(text: unknown): SlotNineMessage | null {
 				mark: markOf(message['mark']),
 				count,
 				xml: whole ? (xml as string) : null,
-				patches: list as NumberedPatch[]
+				patches: list as NumberedPatch[],
+				imported: message['imported'] === true
 			};
 		}
 		case 'patch': {
@@ -180,7 +180,7 @@ export function parseDiagramMessage(text: unknown): SlotNineMessage | null {
 	}
 }
 
-/** Return who holds the pen as a `welcome` on slot 9 says, or null. */
+/** Return who holds the pen as a diagram slot's `welcome` says, or null. */
 export function penOfWelcome(text: unknown): string | null {
 	try {
 		const message: unknown = typeof text === 'string' ? JSON.parse(text) : null;
@@ -191,7 +191,7 @@ export function penOfWelcome(text: unknown): string | null {
 	}
 }
 
-/** Return the diagram a stored head of slot 9 holds, `{ "diagram": xml }`, or `''`. */
+/** Return the diagram a diagram slot's stored head holds, `{ "diagram": xml }`, or `''`. */
 export function diagramOf(document: unknown): string {
 	return isFields(document) && typeof document['diagram'] === 'string' ? document['diagram'] : '';
 }

@@ -147,17 +147,27 @@ function canvas(elements: object[]) {
 	const updateScene = vi.fn((update: { elements?: object[] }) => {
 		scene = update.elements ?? scene;
 	});
+	let editingTextElement: object | null = null;
+	let changed: (elements: object[], appState: object) => void = () => {};
 	const api = {
 		getSceneElementsIncludingDeleted: () => scene,
-		getAppState: () => ({}),
+		getAppState: () => ({ editingTextElement }),
 		history: { clear: vi.fn() },
+		onChange: (told: typeof changed) => {
+			changed = told;
+		},
 		updateScene
 	};
 	/** The person changed the canvas: the editor holds these now. */
 	const edit = (elements: object[]) => {
 		scene = elements;
 	};
-	return { api: api as unknown as Parameters<typeof makeEditor>[0], updateScene, edit };
+	/** The person opened this text to type in it, or left the text: null. */
+	const open = (text: object | null) => {
+		editingTextElement = text;
+		changed(scene, { editingTextElement });
+	};
+	return { api: api as unknown as Parameters<typeof makeEditor>[0], updateScene, edit, open };
 }
 
 describe('a box of HTML', () => {
@@ -265,6 +275,162 @@ describe('an element the editor cannot read', () => {
 
 		editor.reconcile([wrong]);
 		expect(updateScene).toHaveBeenLastCalledWith({ elements: [newer], captureUpdate: 'NEVER' });
+	});
+});
+
+describe('a text the person is typing in, moved to where the canvas cannot show it', () => {
+	const stamp = { version: 1, versionNonce: 1 };
+	const shape = { id: 's', type: 'rectangle', ...stamp };
+	const words = { originalText: 'a', fontSize: 20, containerId: 's' };
+	const text = { id: 't', type: 'text', ...stamp, ...words };
+	const typed = { ...text, version: 2, originalText: 'ab' };
+	const far = [shape, text].map((each) => ({ ...each, version: 9, points: 'wrong' }));
+
+	test('stays with its shape, and both go out past the server’s copies', () => {
+		const { api, updateScene, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		editor.reconcile(far);
+		expect(editor.elements()).toEqual([shape, text]);
+		edit([shape, typed]);
+		open(typed);
+		expect(editor.elements()).toEqual([shape, typed]);
+		open(null);
+		expect(editor.elements()).toEqual([
+			{ ...shape, version: 10 },
+			{ ...typed, version: 10 }
+		]);
+		expect(api.history.clear).not.toHaveBeenCalled();
+		// None of it is a step that the person's undo takes back.
+		for (const [update] of updateScene.mock.calls) {
+			expect(update).toMatchObject({ captureUpdate: 'NEVER' });
+		}
+	});
+
+	test.each([
+		['nothing', text, 'a by another'],
+		['words that the other then added to', typed, 'ab by another']
+	])('goes when another person changed the words last, and this one typed %s', (_, own, theirs) => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		edit([shape, own]);
+		open(own);
+		editor.reconcile([far[0]!, { ...far[1]!, originalText: theirs }]);
+		open(null);
+		expect(editor.elements()).toEqual([]);
+	});
+
+	test('keeps its shape when a later copy moves the shape alone', () => {
+		const { api, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		editor.reconcile(far);
+		editor.reconcile([{ ...far[0]!, version: 12 }]);
+		expect(editor.elements()).toEqual([shape, text]);
+	});
+
+	test('goes out when another person moved it with words this one had typed by then', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		edit([shape, typed]);
+		open(typed);
+		editor.reconcile(far.map((each) => ({ ...each, originalText: 'ab' })));
+		edit([shape, { ...typed, version: 3, originalText: 'abc' }]);
+		open(null);
+		expect(editor.elements()[1]).toEqual({ ...typed, version: 10, originalText: 'abc' });
+	});
+
+	test('goes when another person changed the words too, however much this one then types', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		editor.reconcile([far[0]!, { ...far[1]!, originalText: 'a by another' }]);
+		// The editor's text box may stay open over a text that is gone.
+		edit(editor.elements().map((each) => ({ ...each, version: 30, originalText: 'a long text' })));
+		open(text);
+		open(null);
+		expect(editor.elements()).toEqual([]);
+	});
+
+	test('is newer than the copy that came, and its shape stays and comes back', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		const newer = { ...typed, version: 12 };
+
+		open(text);
+		edit([shape, newer]);
+		open(newer);
+		editor.reconcile(far);
+		expect(editor.elements()).toEqual([shape, newer]);
+		open(null);
+		expect(editor.elements()).toEqual([{ ...shape, version: 10 }, newer]);
+	});
+
+	test('is let go with its own newer copy, and nothing steps past the server later', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		const newer = { ...typed, version: 30 };
+
+		open(text);
+		editor.reconcile(far);
+		edit([shape, newer]);
+		open(newer);
+		editor.reconcile([{ ...far[1]!, version: 20, originalText: 'a by another' }]);
+		open(null);
+		expect(editor.elements()).toEqual([newer]);
+	});
+
+	test('steps past its own copy when that is the newer one', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		editor.reconcile(far);
+		edit([shape, { ...typed, version: 12 }]);
+		open(null);
+		expect(editor.elements()[1]).toEqual({ ...typed, version: 13 });
+	});
+
+	test('goes when the person leaves it as it was', () => {
+		const { api, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		editor.reconcile(far);
+		open(null);
+		expect(editor.elements()).toEqual([]);
+	});
+
+	test('is any other text again once it is moved back', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		const back = [shape, text].map((each) => ({ ...each, version: 11 }));
+
+		open(text);
+		editor.reconcile(far);
+		editor.reconcile(back);
+		// The editor keeps its own copy while the person types.
+		edit([back[0]!, text]);
+		open(null);
+		expect(editor.elements()).toEqual([back[0], text]);
+	});
+
+	test('does not come back after a restore', () => {
+		const { api, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		editor.reconcile(far);
+		editor.replace([shape]);
+		open(null);
+		expect(editor.elements()).toEqual([shape]);
 	});
 });
 

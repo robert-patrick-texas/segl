@@ -38,6 +38,8 @@ INDENT = "    "
 
 # The suite: a wait for a busy machine, and each runner's totals.
 SUITE_STAGES = re.compile(r"^(capacity:|e2e:|\s*Tests\s|=* ?\d+ (passed|failed))")
+# scripts/testplan.py: each failed row, what failed under it, and the last line.
+ROW_STAGES = re.compile(r"^(  T-\d+  FAIL| {11}|FAILED: |All )")
 # deploy/debian/package-test.sh: the build's steps, the test's sections, a
 # failed check, a wait for a busy machine, and the last line.
 PACKAGE_STAGES = re.compile(r"^(==> |== |FAIL|capacity:|systemd-test:)")

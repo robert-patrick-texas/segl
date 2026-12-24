@@ -102,8 +102,8 @@ export interface FollowingControlProps {
 }
 
 /**
- * Whom this browser follows, and the way to stop, on slot 9 (T18). drawio
- * has no sign of its own, as the whiteboards' editor has.
+ * Whom this browser follows, and the way to stop, on a diagram slot (T18).
+ * drawio has no sign of its own, as the whiteboards' editor has.
  */
 export function FollowingControl({ name, onStop }: FollowingControlProps) {
 	return (

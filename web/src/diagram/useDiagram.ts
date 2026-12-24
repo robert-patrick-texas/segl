@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/** Slot 9's live connection, as React state (D2-040). */
+/** A diagram slot's live connection, as React state (D2-040). */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readClientId } from '../collab/identity.ts';
 import { collabUrl, storageKey, type AppConfig } from '../config.ts';
@@ -47,7 +47,7 @@ export interface Diagram {
 }
 
 /**
- * Connect to slot 9 once the page has its head and the frame is mounted, and
+ * Connect to the slot once the page has its head and the frame is mounted, and
  * stay connected until either changes.
  */
 export function useDiagram({
@@ -60,7 +60,8 @@ export function useDiagram({
 	pass,
 	frame
 }: DiagramOptions): Diagram {
-	const [state, setState] = useState<DiagramState>(INITIAL_DIAGRAM_STATE);
+	// Kept with its slot, so that a state from the slot just left is never shown.
+	const [held, setHeld] = useState<{ slot: number; state: DiagramState } | null>(null);
 	const session = useRef<DiagramSession | null>(null);
 	const latestName = useRef(name);
 	const sentName = useRef(name);
@@ -94,7 +95,7 @@ export function useDiagram({
 					editToken: latestPass.current
 				};
 			},
-			onState: setState
+			onState: (state) => setHeld({ slot, state })
 		});
 		session.current = started;
 		const removeHandle = installDiagramHandle(frame, started);
@@ -103,7 +104,7 @@ export function useDiagram({
 			removeHandle();
 			started.stop();
 			session.current = null;
-			setState(INITIAL_DIAGRAM_STATE);
+			setHeld(null);
 		};
 	}, [config, slot, epoch, xml, mark, frame]);
 
@@ -133,5 +134,11 @@ export function useDiagram({
 		}),
 		[]
 	);
-	return { state, onEdit, onPen, onFollow, watcher };
+	return {
+		state: held !== null && held.slot === slot ? held.state : INITIAL_DIAGRAM_STATE,
+		onEdit,
+		onPen,
+		onFollow,
+		watcher
+	};
 }

@@ -25,12 +25,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from harness import make_settings
+from harness import DIAGRAM_SLOT, make_settings
 from test_diagram import Browser
 from test_follow import joined, received
 
 from segl.app import create_app
-from segl.diagram import DIAGRAM_SLOT, EMPTY_DIAGRAM, DiagramRoom
+from segl.diagram import EMPTY_DIAGRAM, DiagramRoom
 from segl.repository import Repository
 
 PICKED = {"page": "segl-page-1", "cells": ["2", "3"]}

@@ -26,7 +26,8 @@ describe('parseDiagramMessage', () => {
 			mark: 's.2.3',
 			count: 3,
 			xml: '<m/>',
-			patches: [entry]
+			patches: [entry],
+			imported: true
 		};
 
 		expect(parseDiagramMessage(JSON.stringify(message))).toEqual(message);
@@ -42,7 +43,11 @@ describe('parseDiagramMessage', () => {
 			patches: [entry]
 		};
 
-		expect(parseDiagramMessage(JSON.stringify(message))).toEqual({ ...message, xml: null });
+		expect(parseDiagramMessage(JSON.stringify(message))).toEqual({
+			...message,
+			xml: null,
+			imported: false
+		});
 	});
 
 	test('a numbered patch', () => {

@@ -77,16 +77,18 @@ test('a whiteboard’s bar shows History and Import, and no pen', () => {
 	const html = bar();
 
 	expect(html).toContain('data-testid="history"');
-	expect(html).toContain('segl-bar__import');
+	expect(html).toContain('title="Replace this slot&#x27;s canvas with an Excalidraw file"');
+	expect(html).toContain('accept=".excalidraw,.json,application/json"');
 	expect(html).not.toContain('segl-bar__pen');
 	expect(html).toContain('data-diagram="false"');
 });
 
-test('slot 9’s bar shows History beside the pen, and no Import', () => {
+test('slot 9’s bar shows History beside the pen, and an Import that takes a drawio file', () => {
 	const html = bar({ slot: 9, diagram: DIAGRAM });
 
 	expect(html).toContain('data-testid="history"');
-	expect(html).not.toContain('segl-bar__import');
+	expect(html).toContain('title="Replace this slot&#x27;s diagram with a drawio file"');
+	expect(html).toContain('accept=".drawio,.xml"');
 	expect(html.indexOf('segl-bar__pen')).toBeLessThan(html.indexOf('data-testid="history"'));
 	// A restore there asks about the diagram, not a canvas.
 	expect(html).toContain('data-diagram="true"');

@@ -20,9 +20,16 @@ import {
 	exportName,
 	goesToImport,
 	IMPORT_NEEDS_CODE,
+	IMPORT_NEEDS_CONNECTION,
+	IMPORT_NEEDS_PEN,
+	importKind,
+	importNote,
 	importProblem,
 	nameHeader
 } from './importing.ts';
+
+const WHITEBOARD = importKind(7);
+const DIAGRAM = importKind(9);
 
 describe('a drop on the canvas', () => {
 	const SCENE = { name: 'network.excalidraw', type: '' };
@@ -142,33 +149,45 @@ class Refused extends Error {
 }
 
 describe('an import that failed', () => {
-	test('a refusal is put in words by its code', () => {
-		expect(importProblem(new Refused('view_only', 'Editing needs an access code.'))).toBe(
-			IMPORT_NEEDS_CODE
-		);
-		expect(importProblem(new Refused('payload_too_large', 'The body is larger.'))).toBe(
-			'That file is larger than this segl takes.'
-		);
-		expect(importProblem(new Refused('invalid_document', 'element 2 is not…'))).toBe(
-			'That is not an Excalidraw file.'
-		);
-		expect(importProblem(new Refused('bad_request', 'The body is a JSON object.'))).toBe(
-			'That is not an Excalidraw file.'
-		);
+	test.each([
+		['view_only', IMPORT_NEEDS_CODE],
+		['payload_too_large', 'That file is larger than this segl takes.'],
+		['invalid_document', 'That is not an Excalidraw file.'],
+		['bad_request', 'That is not an Excalidraw file.'],
+		['internal_error', 'The words of the server.']
+	])('on a whiteboard, %s says "%s"', (code, words) => {
+		expect(importProblem(new Refused(code, 'The words of the server.'), WHITEBOARD)).toBe(words);
 	});
 
-	test('any other failure is told in its own words', () => {
-		expect(
-			importProblem(new Refused('internal_error', 'segl could not complete the request.'))
-		).toBe('segl could not complete the request.');
-		expect(importProblem(new TypeError('Failed to fetch'))).toBe('Failed to fetch');
+	test.each([
+		['view_only', IMPORT_NEEDS_CODE],
+		['pen_held', IMPORT_NEEDS_PEN],
+		['payload_too_large', 'That file is larger than this segl takes.'],
+		['invalid_document', 'That is not a drawio file.']
+	])('on a diagram slot, %s says "%s"', (code, words) => {
+		expect(importProblem(new Refused(code, 'The words of the server.'), DIAGRAM)).toBe(words);
 	});
 
-	test('a failure with no words gets some', () => {
-		expect(importProblem(new Error(''))).toBe('segl could not import that file.');
-		expect(importProblem('no')).toBe('segl could not import that file.');
-		expect(importProblem(null)).toBe('segl could not import that file.');
-		expect(importProblem({ code: 7 })).toBe('segl could not import that file.');
+	test('a failure without a code is told in its own words', () => {
+		expect(importProblem(new TypeError('Failed to fetch'), WHITEBOARD)).toBe('Failed to fetch');
+	});
+
+	test.each([new Error(''), 'no', null, { code: 7 }])('%j, with no words, gets some', (error) => {
+		expect(importProblem(error, WHITEBOARD)).toBe('segl could not import that file.');
+	});
+});
+
+describe('why an import waits', () => {
+	const ABLE = { canImport: true, penHeld: false, connected: true };
+
+	test.each([
+		[ABLE, null],
+		[{ ...ABLE, connected: false }, IMPORT_NEEDS_CONNECTION],
+		[{ ...ABLE, penHeld: true }, IMPORT_NEEDS_PEN],
+		// A viewer needs the code first, whoever holds the pen.
+		[{ canImport: false, penHeld: true, connected: false }, IMPORT_NEEDS_CODE]
+	])('%j: %s', (facts, note) => {
+		expect(importNote(facts)).toBe(note);
 	});
 });
 
@@ -229,6 +248,18 @@ describe('the import call', () => {
 		]);
 	});
 
+	test('on a diagram slot the file goes as XML, with the connection that sends it', async () => {
+		const calls = serve(200, { revision: 1, epoch: 2 });
+
+		await importScene(CONFIG, 9, new Blob(['<mxfile/>']), 'Guest1', '', 'c4');
+
+		expect(calls[0]).toMatchObject({
+			url: 'https://dev.example.com/board/api/v1/slots/9/import',
+			headers: { 'Content-Type': 'application/xml', 'X-Segl-Connection-Id': 'c4' },
+			body: '<mxfile/>'
+		});
+	});
+
 	test('the pass goes in its header, and never in the URL', async () => {
 		const calls = serve(200, { revision: 1, epoch: 2 });
 
@@ -261,7 +292,7 @@ describe('the import call', () => {
 
 		expect(thrown).toBeInstanceOf(ApiError);
 		expect([(thrown as ApiError).status, (thrown as ApiError).code]).toEqual([status, code]);
-		expect(importProblem(thrown)).toBe(words);
+		expect(importProblem(thrown, WHITEBOARD)).toBe(words);
 	});
 
 	test.each([{}, { revision: 4 }, { revision: '4', epoch: 3 }, { revision: 4, epoch: 1.5 }, null])(

@@ -44,6 +44,7 @@ import {
 	openSlot,
 	png,
 	sceneDocument,
+	slotEpoch,
 	SLOTS,
 	tapSockets,
 	test,
@@ -87,10 +88,6 @@ async function revisions(request: APIRequestContext, slot: number): Promise<Revi
 	const response = await request.get(`api/v1/slots/${slot}/revisions`);
 	expect(response.status()).toBe(200);
 	return ((await response.json()) as { revisions: Revision[] }).revisions;
-}
-
-async function slotEpoch(request: APIRequestContext, slot: number): Promise<number> {
-	return ((await (await request.get(`api/v1/slots/${slot}`)).json()) as { epoch: number }).epoch;
 }
 
 /** A scene document with no elements, as the editor exports an empty canvas. */
@@ -769,6 +766,92 @@ test('an undo does not bring back a shape that another browser moved past the bo
 	expect(await elementIds(page)).toContain(box);
 	await expect.poll(async () => (await scene())[drawn]).toBeTruthy();
 	expect((await scene())[box]).toMatchObject({ version: 3, isDeleted: false });
+});
+
+test('what a person types in a text stays, though another moved the text past the bound meanwhile', async ({
+	page,
+	person,
+	request,
+	baseURL
+}) => {
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const id = (name: string) => `${name}-${run}`;
+	const text = { type: 'text', text: 'old', originalText: 'old', width: 30, height: 25 };
+	const elements = [
+		stored(id('alone'), 'a0', 300, text),
+		stored(id('shape'), 'a1', 540, { boundElements: [{ type: 'text', id: id('label') }] }),
+		stored(id('label'), 'a2', 565, { ...text, y: 212, containerId: id('shape') }),
+		stored(id('left'), 'a3', 700, text),
+		stored(id('theirs'), 'a4', 820, text)
+	];
+	const data = { type: 'excalidraw', version: 2, elements, files: {} };
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	const scene = () => serverScene(request, slot);
+	const other = await person('Bea');
+	for (const browser of [page, other]) await joinSlot(browser, slot);
+	const open = async (name: string) => {
+		const { x, y } = (await elementOf(page, id(name)))!;
+		const at = await onPage(page, x + 5, y + 5);
+		await page.mouse.dblclick(at.x, at.y);
+		await expect(page.locator('textarea.excalidraw-wysiwyg')).toBeFocused();
+	};
+	/** Move these past the bound on a socket, many versions on, as a drag does. */
+	const moveAway = async (names: readonly string[], more: object = {}) => {
+		const held = await scene();
+		const moved = names.map((name) => {
+			const own = held[id(name)]!;
+			const version = Number(own['version']) + 20;
+			return { ...own, version, x: Number(own['x']) + 2_000_000, ...more };
+		});
+		await sendElements(other, collabUrl(baseURL, slot), moved);
+		// The other browser takes them off its canvas. This one holds the text open.
+		for (const name of names) {
+			await expect.poll(() => elementIds(other)).not.toContain(id(name));
+		}
+	};
+
+	for (const [name, names] of [
+		['alone', ['alone']],
+		['label', ['shape', 'label']]
+	] as const) {
+		await open(name);
+		await page.keyboard.type('new');
+		await expect.poll(async () => (await scene())[id(name)]!['originalText']).toBe('new');
+		await moveAway(names);
+		await page.keyboard.type(' words');
+		await page.keyboard.press('Escape');
+		await expect.poll(async () => (await scene())[id(name)]!['originalText']).toBe('new words');
+		for (const browser of [page, other]) {
+			await expect
+				.poll(() => elementOf(browser, id(name)))
+				.toMatchObject({ originalText: 'new words' });
+		}
+	}
+	// Each is back in its place, the label with its shape.
+	for (const browser of [page, other]) {
+		expect(await elementOf(browser, id('alone'))).toMatchObject({ x: 300 });
+		expect(await elementOf(browser, id('shape'))).toMatchObject({ x: 540 });
+	}
+
+	// The person leaves a text as it was, and the move stands.
+	await open('left');
+	await moveAway(['left']);
+	expect(await elementIds(page)).toContain(id('left'));
+	await page.keyboard.press('Escape');
+	await expect.poll(() => elementIds(page)).not.toContain(id('left'));
+	expect((await scene())[id('left')]).toMatchObject({ x: 2_000_700, originalText: 'old' });
+
+	// Another person changed the words too. Their copy stands at once, whatever
+	// this person then types: each letter makes a copy one version newer.
+	const theirs = { text: 'their words', originalText: 'their words' };
+	await open('theirs');
+	await moveAway(['theirs'], theirs);
+	await expect.poll(() => elementIds(page)).not.toContain(id('theirs'));
+	await page.keyboard.type('more letters than the move had steps');
+	await page.keyboard.press('Escape');
+	await expectSaved(page);
+	expect((await scene())[id('theirs')]).toMatchObject({ x: 2_000_820, ...theirs });
 });
 
 test('an element with a field the editor cannot read is left out in every browser', async ({

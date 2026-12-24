@@ -385,7 +385,7 @@ def test_a_failed_command_names_the_program(tree: Path) -> None:
     assert Runner(tree).run(["sh", "-c", "echo out; echo err >&2"]) == Result(0, "out\n", "err\n")
 
 
-DRAWIO = f'\n[drawio]\nversion = "32.7.7"\nsha256 = "{"e" * 64}"\n'
+DRAWIO = f'\n[drawio]\nversion = "32.7.7"\ntree = "{"e" * 40}"\n'
 
 
 def test_discover_lists_drawio_by_its_github_repository(tree: Path) -> None:
@@ -397,29 +397,24 @@ def test_discover_lists_drawio_by_its_github_repository(tree: Path) -> None:
 
 
 def test_drawio_is_read_from_its_github_releases_without_the_v(tree: Path, fake_runner) -> None:
-    release = {
-        "tag_name": "v32.7.8",
-        "assets": [
-            {"name": "draw.war", "digest": "sha256:" + "a" * 64},
-            {"name": "drawio.zip", "digest": "sha256:" + "b" * 64},
-        ],
-    }
+    trees = "repos/jgraph/drawio/git/trees"
     runner = fake_runner(
         tree,
         {
-            ("gh", "api", "repos/jgraph/drawio/releases/latest"): json.dumps(release),
-            ("gh", "api", "repos/jgraph/drawio/releases/tags/v32.7.8"): json.dumps(release),
-            ("gh", "api", "repos/jgraph/drawio/releases/tags/v0.0.1"): json.dumps({"assets": []}),
-            ("gh", "api", "repos/jgraph/drawio/releases/tags/v9"): CommandError("Not Found"),
+            ("gh", "api", "repos/jgraph/drawio/releases/latest"): '{"tag_name": "v32.7.8"}',
+            ("gh", "api", f"{trees}/v32.7.8:src/main/webapp"): json.dumps({"sha": "a" * 40}),
+            ("gh", "api", f"{trees}/v0.0.1:src/main/webapp"): json.dumps({"sha": "latest"}),
+            ("gh", "api", f"{trees}/v9:src/main/webapp"): CommandError("Not Found (HTTP 404)"),
         },
     )
     sources = Sources(runner)
 
     assert sources.latest(Component("drawio", "jgraph/drawio", "32.7.7")) == "32.7.8"
-    assert sources.release_digest("jgraph/drawio", "v32.7.8", "draw.war") == "a" * 64
-    for tag in ("v0.0.1", "v9"):
-        with pytest.raises(LookupFailed):
-            sources.release_digest("jgraph/drawio", tag, "draw.war")
+    assert sources.tree_hash("jgraph/drawio", "v32.7.8", "src/main/webapp") == "a" * 40
+    for tag, reason in (("v0.0.1", "'latest' is not a hash"), ("v9", "Not Found")):
+        with pytest.raises(LookupFailed) as refused:
+            sources.tree_hash("jgraph/drawio", tag, "src/main/webapp")
+        assert f"cannot find src/main/webapp in jgraph/drawio {tag}: {reason}" in str(refused.value)
 
 
 def test_a_newer_drawio_fails_the_gate(tree: Path, fake_runner, fake_sources) -> None:

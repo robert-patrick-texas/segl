@@ -21,7 +21,8 @@
  * to a page sends nothing but a label it closes, and the label editor's
  * report after drawio's own startEditing. And T-027 again: an undo or redo
  * of a turn sends no copy. An undo or redo is marked a turn only when its
- * step holds turns alone.
+ * step holds turns alone. An undo or redo goes past a step on a page that
+ * another browser deleted, and never puts that page back.
  *
  * Every test draws its own rectangles and counts them, or finds them by id,
  * since the three projects share one server and the room keeps what was
@@ -87,6 +88,7 @@ import {
 	mountOf,
 	openHistory,
 	restoreRow,
+	slotEpoch,
 	SLOTS,
 	tapSockets,
 	test,
@@ -107,9 +109,9 @@ test('slot 9 is drawio’s editor under the bar, which says Diagram mode', async
 	const bar = page.locator('header.segl-bar');
 	await expect(bar.locator('.segl-bar__mode')).toHaveText('Diagram mode');
 	await expect(penStatus(page)).toContainText('Pen free');
-	// History is here since T19. Import comes to Diagram mode later.
+	// History and Import are here, as on a whiteboard.
 	await expect(historyControl(page).getByRole('button', { name: 'History' })).toBeVisible();
-	await expect(bar.getByRole('button', { name: /Import/ })).toHaveCount(0);
+	await expect(bar.getByRole('button', { name: 'Import', exact: true })).toBeVisible();
 	// drawio's own panel has its network and Cisco sets.
 	const sets = drawio(page);
 	await expect(sets.getByText('Network 2018', { exact: true })).toBeVisible();
@@ -312,7 +314,7 @@ test('a browser on page 3 that loads the whole diagram stays on page 3, at the s
 test('an empty page keeps its view across a whole-diagram load', async ({ page }) => {
 	// T-027. drawio sets no scale of its own on an empty page.
 	await openDiagram(page);
-	await drawio(page).locator('.geControlTab[title="Insert Page"]').click();
+	await drawio(page).locator('.geControlTab[title="Insert page" i]').click();
 	await expectSaved(page);
 	const empty = (await area(page)).page;
 	expect(
@@ -376,6 +378,19 @@ interface DrawioCell {
 	getId(): string;
 }
 interface DrawioGraph {
+	view: { currentRoot: DrawioCell | null };
+	groupCells(group: null, border: number, cells: DrawioCell[]): DrawioCell;
+	insertVertex(
+		parent: DrawioCell,
+		id: null,
+		value: string,
+		x: number,
+		y: number,
+		width: number,
+		height: number
+	): DrawioCell;
+	removeCells(cells: DrawioCell[]): void;
+	enterGroup(cell: DrawioCell): void;
 	model: {
 		getCell(id: string): DrawioCell | null;
 		beginUpdate(): void;
@@ -389,8 +404,10 @@ interface DrawioGraph {
 interface DrawioUi {
 	editor: { graph: DrawioGraph };
 	pages: unknown[];
+	createPage(): unknown;
 	getPageById(id: string): unknown;
 	removePage(page: unknown): void;
+	movePage(from: number, to: number): void;
 }
 type DrawioWindow = Window & {
 	EditorUi: {
@@ -400,6 +417,14 @@ type DrawioWindow = Window & {
 	};
 	/** drawio's change that turns to a page. */
 	SelectPage: new (ui: DrawioUi, page: unknown) => unknown;
+	/** drawio's change that adds a page, and turns to one unless `noSelect` is set. */
+	ChangePage: new (
+		ui: DrawioUi,
+		page: unknown,
+		select: unknown,
+		index: number,
+		noSelect: boolean
+	) => unknown;
 	seglKept?: { ui: DrawioUi; graph: DrawioGraph; cell: DrawioCell };
 };
 
@@ -623,11 +648,6 @@ async function revisionXml(request: APIRequestContext, revision: number): Promis
 	return ((await reply.json()) as { scene: { diagram: string } }).scene.diagram;
 }
 
-async function diagramEpoch(request: APIRequestContext): Promise<number> {
-	const reply = await request.get(`api/v1/slots/${SLOTS.diagram}`);
-	return ((await reply.json()) as { epoch: number }).epoch;
-}
-
 /**
  * Draw a rectangle that gets a history row of its own, and return its id and
  * that row. The server keeps at most one row a second while people draw, so
@@ -670,7 +690,7 @@ test('a restore from History on slot 9 reaches both browsers, each on its own pa
 	await expect
 		.poll(async () => (await contentOf(page, await headXml(page))).pages)
 		.toEqual(expect.arrayContaining([second, third]));
-	const epoch = await diagramEpoch(request);
+	const epoch = await slotEpoch(request, SLOTS.diagram);
 
 	// Two revisions: the first shape, then both.
 	const first = await drawRevision(page, request);
@@ -700,7 +720,7 @@ test('a restore from History on slot 9 reaches both browsers, each on its own pa
 		expect((await settled(browser, () => area(browser))).page).toBe(shown);
 		expect(await shownPage(browser)).toBe(shown);
 	}
-	expect(await diagramEpoch(request)).toBe(epoch + 1);
+	expect(await slotEpoch(request, SLOTS.diagram)).toBe(epoch + 1);
 	// The open list read itself again: the restore is its newest row, and the
 	// row under it is the diagram it replaced.
 	await expect(rows.first()).toHaveAttribute('data-epoch', String(epoch + 1));
@@ -732,7 +752,7 @@ test('while another holds the pen, History on slot 9 shows no Restore', async ({
 	const drawn = await drawRevision(page, request);
 	await holder.getByRole('button', { name: 'Take pen' }).click();
 	await expect(penStatus(page)).toContainText('Pen: Bea');
-	const epoch = await diagramEpoch(request);
+	const epoch = await slotEpoch(request, SLOTS.diagram);
 	const restore = /^Restore the version of /;
 
 	const rows = await openHistory(page);
@@ -745,7 +765,7 @@ test('while another holds the pen, History on slot 9 shows no Restore', async ({
 	});
 	expect(refused.status()).toBe(409);
 	expect(await refused.json()).toMatchObject({ error: 'pen_held' });
-	expect(await diagramEpoch(request)).toBe(epoch);
+	expect(await slotEpoch(request, SLOTS.diagram)).toBe(epoch);
 	// The holder may restore.
 	const theirs = await openHistory(holder);
 	await expect(theirs.first().getByRole('button', { name: restore })).toBeVisible();
@@ -965,7 +985,7 @@ test('while another holds the pen, the toolbar adds nothing to the diagram', asy
 	page,
 	person
 }) => {
-	// T-024. Shapes, Table, Insert, and Freehand. drawio 32.8.0 turns Shapes
+	// T-024. Shapes, Table, Insert, and Draw. drawio 32.8.0 turns Shapes
 	// and Table off in a read-only frame, where they inserted shapes before
 	// (jgraph/drawio#5865): the page sent the patch, and the server refused it.
 	const tap = await tapSockets(page);
@@ -1197,6 +1217,52 @@ async function turnAndLabel(page: Page, label: string): Promise<void> {
 		}, label);
 }
 
+/**
+ * Delete the page of this id with drawio's removePage: the call behind its
+ * Remove Page item. `keepCell` has kept the editor.
+ */
+async function deletePage(page: Page, id: string): Promise<void> {
+	await drawio(page)
+		.locator('body')
+		.evaluate((_body, pageId) => {
+			const { ui } = (window as unknown as DrawioWindow).seglKept!;
+			ui.removePage(ui.getPageById(pageId));
+		}, id);
+}
+
+/** Move the page at one place to another, as a drag of its tab does. `keepCell` has kept the editor. */
+async function movePage(page: Page, from: number, to: number): Promise<void> {
+	await drawio(page)
+		.locator('body')
+		.evaluate(
+			(_body, places) => {
+				(window as unknown as DrawioWindow).seglKept!.ui.movePage(places.from, places.to);
+			},
+			{ from, to }
+		);
+}
+
+/** Group the shapes of these ids with drawio's groupCells. Return the group's id. `keepCell` has kept the editor. */
+async function groupShapes(page: Page, ids: string[]): Promise<string> {
+	return drawio(page)
+		.locator('body')
+		.evaluate((_body, cellIds) => {
+			const { graph } = (window as unknown as DrawioWindow).seglKept!;
+			const cells = cellIds.map((id) => graph.model.getCell(id)!);
+			return graph.groupCells(null, 10, cells).getId();
+		}, ids);
+}
+
+/** Delete the shape of this id with drawio's removeCells. `keepCell` has kept the editor. */
+async function deleteShape(page: Page, id: string): Promise<void> {
+	await drawio(page)
+		.locator('body')
+		.evaluate((_body, cellId) => {
+			const { graph } = (window as unknown as DrawioWindow).seglKept!;
+			graph.removeCells([graph.model.getCell(cellId)!]);
+		}, id);
+}
+
 test('the undo and redo of a page added or deleted, or of a turn and a label in one step, are not marked as a turn', async ({
 	page
 }) => {
@@ -1216,7 +1282,7 @@ test('the undo and redo of a page added or deleted, or of a turn and a label in 
 	const first = await pageIds(page);
 	const before = first.length;
 
-	await drawio(page).locator('.geControlTab[title="Insert Page"]').click();
+	await drawio(page).locator('.geControlTab[title="Insert page" i]').click();
 	await expect.poll(pages).toBe(before + 1);
 	await press('Control+z');
 	await expect.poll(pages).toBe(before);
@@ -1229,15 +1295,9 @@ test('the undo and redo of a page added or deleted, or of a turn and a label in 
 	await expect.poll(label).toBe('');
 	await press('Control+y');
 	await expect.poll(label).toBe('Uplink');
-	// Delete the page added, not the page shown, with drawio's removePage: the
-	// call behind its Remove Page item. The diagram ends with the pages it had.
+	// Delete the page added, not the page shown. The diagram ends with the pages it had.
 	const added = (await pageIds(page)).find((id) => !first.includes(id))!;
-	await drawio(page)
-		.locator('body')
-		.evaluate((_body, id) => {
-			const { ui } = (window as unknown as DrawioWindow).seglKept!;
-			ui.removePage(ui.getPageById(id));
-		}, added);
+	await deletePage(page, added);
 	await expect.poll(pages).toBe(before);
 	await press('Control+z');
 	await expect.poll(pages).toBe(before + 1);
@@ -1257,4 +1317,294 @@ test('the undo and redo of a page added or deleted, or of a turn and a label in 
 		[false, true],
 		[false, true]
 	]);
+});
+
+test('an undo goes past the steps on a page another browser deleted, to the one before them, and no undo or redo puts that page back', async ({
+	page,
+	person
+}) => {
+	// T-027. drawio keeps the steps on a page that is gone. Its undo of such a
+	// step does nothing, and its next redo puts the page back for everyone.
+	const tap = await tapSockets(page);
+	await openDiagram(page);
+	await atLeastPages(page, 2);
+	const second = await turnTo(page, 1);
+	const other = await person('Bea');
+	await openDiagram(other);
+	const first = await pageIds(page);
+	const browsers = [page, other];
+	const counts = await Promise.all(browsers.map((browser) => diagramCounts(browser)));
+	const shape = await drawFor(page, other);
+	for (const browser of browsers) await keepCell(browser, shape);
+	const pages = async (browser: Page) => (await pageIds(browser)).length;
+	const gone = async (cell: string) => (await cellOf(other, cell)) === undefined;
+
+	// Four more steps: a page, a shape on it, a turn back, and the page's delete.
+	await atLeastPages(page, first.length + 1);
+	const onAdded = await drawFor(page, other);
+	const added = (await pageIds(page)).at(-1)!;
+	await turnTo(page, 1);
+	await deletePage(page, added);
+	await expect.poll(() => pages(other)).toBe(first.length);
+
+	// A person's own undo brings back the page they deleted.
+	const ownPage = async () => (await pages(other)) > first.length;
+	expect(await pressSends(page, tap, 'Control+z', ownPage)).toEqual(['patch']);
+	// The other browser deletes it. The redo has nothing left to delete.
+	await deletePage(other, added);
+	await expect.poll(() => pages(page)).toBe(first.length);
+	expect(await pressSends(page, tap, 'Control+y', async () => true)).toEqual([]);
+	// One press goes past all four steps to the shape, also after a zoom. The
+	// zoom changed the text drawio saves, so the page sends a copy as well.
+	await zoomDiagram(page, -300);
+	await settled(page, () => area(page));
+	expect(await pressSends(page, tap, 'Control+z', () => gone(shape))).toEqual(['copy', 'patch']);
+	// One more puts the shape back, and the last goes past the four again.
+	const back = async () => !(await gone(shape));
+	expect(await pressSends(page, tap, 'Control+y', back)).toEqual(['patch']);
+	expect(await pressSends(page, tap, 'Control+y', async () => true)).toEqual([]);
+	for (const browser of browsers) expect(await pageIds(browser)).toEqual(first);
+
+	// The other browser brings the page back. The steps on it undo as before:
+	// the turn, the shape, and the page, with the turn back to the second page.
+	await drawio(other).locator('.geDiagramContainer').press('Control+z');
+	await expect.poll(() => pages(page)).toBe(first.length + 1);
+	const shown = async () => (await area(page)).page;
+	await pressSends(page, tap, 'Control+z', async () => (await shown()) === added);
+	expect(await pressSends(page, tap, 'Control+z', () => gone(onAdded))).toEqual(['patch']);
+	const noPage = async () => (await pages(other)) === first.length;
+	expect(await pressSends(page, tap, 'Control+z', noPage)).toEqual(['patch']);
+	expect(await shown()).toBe(second);
+	expect(await gone(shape)).toBe(false);
+
+	// Each checksum matched, and the two diagrams are the same.
+	expect(await Promise.all(browsers.map((browser) => diagramCounts(browser)))).toEqual(counts);
+	expect(await contentOf(other)).toEqual(await contentOf(page));
+});
+
+test('an undo of a page’s move moves no other page after another browser deleted a page', async ({
+	page,
+	person
+}) => {
+	// T-027. drawio's step of a move names the page by its place. With a page
+	// gone, that place is another page's.
+	const tap = await tapSockets(page);
+	await openDiagram(page);
+	await turnTo(page, 0);
+	const other = await person('Bea');
+	await openDiagram(other);
+	const start = (await pageIds(page)).length;
+	await atLeastPages(page, start + 3);
+	const [q, r, l] = (await pageIds(page)).slice(start) as [string, string, string];
+	await turnTo(page, 0);
+	const shape = await drawFor(page, other);
+	for (const browser of [page, other]) await keepCell(browser, shape);
+	const added = async (browser: Page) => (await pageIds(browser)).slice(start);
+
+	// Move a page that stays, then the page the other browser deletes.
+	await movePage(page, start, start + 1);
+	await expect.poll(() => added(other)).toEqual([r, q, l]);
+	await movePage(page, start, start + 2);
+	await expect.poll(() => added(other)).toEqual([q, l, r]);
+	await deletePage(other, r);
+	await expect.poll(() => added(page)).toEqual([q, l]);
+
+	// Neither move has anything left to undo, so one press undoes the shape.
+	const gone = async () => (await cellOf(other, shape)) === undefined;
+	expect(await pressSends(page, tap, 'Control+z', gone)).toEqual(['patch']);
+	for (const browser of [page, other]) expect(await added(browser)).toEqual([q, l]);
+
+	// The other browser brings the page back where it was. The redo of its
+	// move has nothing to do, and the undo then moves that page.
+	await drawio(other).locator('.geDiagramContainer').press('Control+z');
+	await expect.poll(() => added(page)).toEqual([q, l, r]);
+	await pressSends(page, tap, 'Control+y', async () => !(await gone()));
+	expect(await pressSends(page, tap, 'Control+y', async () => true)).toEqual([]);
+	for (const browser of [page, other]) expect(await added(browser)).toEqual([q, l, r]);
+	await drawio(page).locator('.geDiagramContainer').press('Control+z');
+	await expect.poll(() => added(other)).toEqual([r, q, l]);
+});
+
+test('an undo of an added page leaves the only page of the diagram, and what is drawn on it still reaches the other browser', async ({
+	page,
+	person
+}) => {
+	// T-027. A frame with no page left sends nothing of what is drawn in it.
+	const tap = await tapSockets(page);
+	await openDiagram(page);
+	const other = await person('Bea');
+	await openDiagram(other);
+	const before = await pageIds(page);
+	await atLeastPages(page, before.length + 1);
+	const added = (await pageIds(page)).at(-1)!;
+	await expect.poll(() => pageIds(other)).toContain(added);
+	await keepCell(other, '0');
+	for (const id of before) await deletePage(other, id);
+	await expect.poll(() => pageIds(page)).toEqual([added]);
+
+	const nothing = async (keys: string, pages: string[]) => {
+		expect(await pressSends(page, tap, keys, async () => true)).toEqual([]);
+		for (const browser of [page, other]) expect(await pageIds(browser)).toEqual(pages);
+	};
+	await nothing('Control+z', [added]);
+	// With a second page, the redo has nothing to put back. The next undo takes
+	// the page out, and its redo puts it back.
+	await atLeastPages(other, 2);
+	const second = (await pageIds(other)).at(-1)!;
+	await expect.poll(() => pageIds(page)).toEqual([added, second]);
+	await nothing('Control+y', [added, second]);
+	const shows = (pages: string[]) => async () =>
+		JSON.stringify(await pageIds(other)) === JSON.stringify(pages);
+	expect(await pressSends(page, tap, 'Control+z', shows([second]))).toEqual(['patch']);
+	expect(await pressSends(page, tap, 'Control+y', shows([added, second]))).toEqual(['patch']);
+
+	// The undo keeps the page again. Then the other browser deletes it, and
+	// drawio puts an empty page in its place. The redo leaves it gone.
+	await deletePage(other, second);
+	await expect.poll(() => pageIds(page)).toEqual([added]);
+	await nothing('Control+z', [added]);
+	await deletePage(other, added);
+	const [empty] = await pageIds(other);
+	expect(empty).not.toBe(added);
+	await expect.poll(() => pageIds(page)).toEqual([empty]);
+	await nothing('Control+y', [empty!]);
+
+	// The other browser brings the page back. The undo keeps it once more, and
+	// what is drawn on it is shared.
+	await drawio(other).locator('.geDiagramContainer').press('Control+z');
+	await expect.poll(() => pageIds(page)).toEqual([added]);
+	await nothing('Control+z', [added]);
+	await drawFor(page, other);
+	expect(await pageIds(other)).toEqual([added]);
+});
+
+test('a redo of a page added with no turn turns to no page after another browser deleted it and brought it back', async ({
+	page,
+	person
+}) => {
+	// T-027. drawio's import of a file with several pages adds them so.
+	const tap = await tapSockets(page);
+	await openDiagram(page);
+	const other = await person('Bea');
+	await openDiagram(other);
+	for (const browser of [page, other]) await keepCell(browser, '0');
+	const before = await pageIds(page);
+	const shown = (await area(page)).page;
+	await drawio(page)
+		.locator('body')
+		.evaluate(() => {
+			const frame = window as unknown as DrawioWindow;
+			const { ui, graph } = frame.seglKept!;
+			const added = ui.createPage();
+			graph.model.execute(new frame.ChangePage(ui, added, added, ui.pages.length, true));
+		});
+	await expect.poll(() => pageIds(other)).toHaveLength(before.length + 1);
+	const pages = await pageIds(other);
+
+	await deletePage(other, pages.at(-1)!);
+	await expect.poll(() => pageIds(page)).toEqual(before);
+	expect(await pressSends(page, tap, 'Control+z', async () => true)).toEqual([]);
+	await drawio(other).locator('.geDiagramContainer').press('Control+z');
+	await expect.poll(() => pageIds(page)).toEqual(pages);
+	expect(await pressSends(page, tap, 'Control+y', async () => true)).toEqual([]);
+	expect((await area(page)).page).toBe(shown);
+	for (const browser of [page, other]) expect(await pageIds(browser)).toEqual(pages);
+});
+
+test('an undo that brings back a shape of a group another browser deleted goes no further, and its redo takes that shape away alone', async ({
+	page,
+	person
+}) => {
+	// T-027. drawio puts the shape back into the group that is gone, and moves
+	// it to a layer once the whole undo is done. So its replay saves nothing.
+	await openDiagram(page);
+	const other = await person('Bea');
+	await openDiagram(other);
+	for (const browser of [page, other]) await keepCell(browser, '0');
+	const shape = await drawFor(page, other);
+	const group = await groupShapes(page, [shape, await drawFor(page, other)]);
+	const earlier = await drawFor(page, other);
+	await deleteShape(page, shape);
+	const later = await drawFor(page, other);
+	const inner = await drawio(page)
+		.locator('body')
+		.evaluate((_body, id) => {
+			const { graph } = (window as unknown as DrawioWindow).seglKept!;
+			return graph.insertVertex(graph.model.getCell(id)!, null, '', 10, 10, 40, 40).getId();
+		}, group);
+	const last = await drawFor(page, other);
+	const has = async (browser: Page, id: string) => (await cellOf(browser, id)) !== undefined;
+	await deleteShape(other, group);
+	await expect.poll(() => has(page, group)).toBe(false);
+
+	const press = async (keys: string, left: string[]) => {
+		await drawio(page).locator('.geDiagramContainer').press(keys);
+		const mine = async () => {
+			const ids = (await contentOf(page)).cells.map((cell) => cell.id);
+			return [earlier, shape, later, last].filter((id) => ids.includes(id));
+		};
+		await expect.poll(mine).toEqual(left);
+	};
+	await press('Control+z', [earlier, later]);
+	// Past the shape drawn in the group, which went with the group.
+	await press('Control+z', [earlier]);
+	await press('Control+z', [earlier, shape]);
+	await press('Control+y', [earlier]);
+	await press('Control+z', [earlier, shape]);
+	await press('Control+z', [shape]);
+	await expect.poll(() => has(other, shape)).toBe(true);
+
+	// The other browser brings the group back, with the shape drawn in it. So
+	// the redo of that shape has nothing to do.
+	await drawio(other).locator('.geDiagramContainer').press('Control+z');
+	await expect.poll(() => has(page, inner)).toBe(true);
+	await press('Control+y', [earlier, shape]);
+	await press('Control+y', [earlier]);
+	await press('Control+y', [earlier, later]);
+	await press('Control+y', [earlier, later, last]);
+	await expect.poll(() => has(other, last)).toBe(true);
+	expect(await contentOf(other)).toEqual(await contentOf(page));
+});
+
+test('an undo of a turn to a page, or of a step into a group, goes no further', async ({
+	page
+}) => {
+	// T-027. Such a step changes what drawio shows and not the diagram, so
+	// drawio may save nothing for it. The undo still stops there.
+	await openDiagram(page);
+	await atLeastPages(page, 2);
+	await turnTo(page, 0);
+	const press = () => drawio(page).locator('.geDiagramContainer').press('Control+z');
+	const cells = [await drawCell(page), await drawCell(page)];
+	await keepCell(page, cells[0]!);
+	const group = await groupShapes(page, cells);
+	await drawio(page)
+		.locator('body')
+		.evaluate((_body, id) => {
+			const { graph } = (window as unknown as DrawioWindow).seglKept!;
+			graph.enterGroup(graph.model.getCell(id)!);
+		}, group);
+	const inside = () =>
+		drawio(page)
+			.locator('body')
+			.evaluate(() => {
+				const { graph } = (window as unknown as DrawioWindow).seglKept!;
+				return graph.view.currentRoot?.getId();
+			});
+	expect(await inside()).toBe(group);
+	await press();
+	expect(await inside()).toBeUndefined();
+	expect(await cellOf(page, group)).toBeDefined();
+
+	// The first turns write each page's settings. The last one writes nothing.
+	for (const index of [1, 0]) await turnTo(page, index);
+	const text = await diagramXml(page);
+	await turnTo(page, 1);
+	expect(await diagramXml(page)).toBe(text);
+	await press();
+	expect((await area(page)).page).toBe((await pageIds(page))[0]);
+	expect(await cellOf(page, group)).toBeDefined();
+	// Past the other two turns, and then the group.
+	for (let presses = 0; presses < 3; presses += 1) await press();
+	expect(await cellOf(page, group)).toBeUndefined();
 });

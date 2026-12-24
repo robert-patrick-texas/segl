@@ -256,7 +256,7 @@ test.describe('on slot 9', () => {
 
 		// The holder turns to a new page of the diagram, and the watcher with them.
 		const before = (await area(holder)).page;
-		await drawio(holder).locator('.geControlTab[title="Insert Page"]').click();
+		await drawio(holder).locator('.geControlTab[title="Insert page" i]').click();
 		await expect.poll(async () => (await area(holder)).page).not.toBe(before);
 		await expect.poll(() => frameFits(page, holder)).toBe('fits');
 
@@ -468,7 +468,7 @@ test.describe('cursors on slot 9', () => {
 
 		// The other adds a page, which drawio turns to in their frame alone.
 		const first = (await area(other)).page;
-		await drawio(other).locator('.geControlTab[title="Insert Page"]').click();
+		await drawio(other).locator('.geControlTab[title="Insert page" i]').click();
 		await expect.poll(async () => (await area(other)).page).not.toBe(first);
 		const place = await overDiagram(other);
 		await other.mouse.move(place.x + 15, place.y + 15);

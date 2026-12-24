@@ -799,7 +799,7 @@ test('a browser without a pass adds nothing to Diagram mode with the toolbar', a
 	page,
 	person
 }) => {
-	// T-024, the viewer: Shapes, Table, Insert, and Freehand. drawio 32.8.0
+	// T-024, the viewer: Shapes, Table, Insert, and Draw. drawio 32.8.0
 	// turns Shapes and Table off in a read-only frame, where they inserted
 	// shapes before (jgraph/drawio#5865).
 	const tap = await tapSockets(page);
@@ -1378,5 +1378,36 @@ test("the editor's menu has its own items and no link to another site, with a pa
 	expect(await menuShows(page)).toEqual([...both, '—', 'Dark mode']);
 	for (const browser of [editor, page]) {
 		await expect(browser.locator('.excalidraw .dropdown-menu a')).toHaveCount(0);
+	}
+});
+
+test("the editor's Help dialog has its shortcuts and no link to another site, with a pass and without", async ({
+	page,
+	person
+}) => {
+	const editor = await person('Edna', { editor: true });
+	for (const browser of [editor, page]) {
+		// On a narrow page the dialog has a button that closes it. With no pass,
+		// the editor looks at the width of the page only as it loads.
+		for (const [width, focused] of [
+			[1280, '.Modal__content'],
+			[600, '.Dialog__close']
+		] as const) {
+			await browser.setViewportSize({ width, height: 800 });
+			await joinSlot(browser, SLOTS.empty);
+			await browser.locator('[data-testid="main-menu-trigger"]').click();
+			await browser.locator('[data-testid="help-menu-item"]').click();
+			const help = browser.locator('.HelpDialog');
+			await expect(help.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
+			// None to see, or for a screen reader to read.
+			await expect(help.getByRole('link')).toHaveCount(0);
+			// Tab reaches none, and stays in the dialog. So Escape closes it.
+			for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+				await browser.keyboard.press(key);
+				await expect(help.locator(focused)).toBeFocused();
+			}
+			await browser.keyboard.press('Escape');
+			await expect(help).toHaveCount(0);
+		}
 	}
 });

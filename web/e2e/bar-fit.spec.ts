@@ -299,7 +299,7 @@ interface BarList {
 	list(page: Page): Locator;
 }
 
-/** Three lists that drop down from the bar, on every slot. Import shows only on a whiteboard. */
+/** Three lists that drop down from the bar with one press, on every slot. Import's needs a file first. */
 const THREE_LISTS: readonly BarList[] = [
 	{ name: 'About', button: menuButton, list: about },
 	{

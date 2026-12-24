@@ -13,7 +13,14 @@
 // limitations under the License.
 
 import { describe, expect, test } from 'vitest';
-import { parseSlot, readLastSlot, SLOT_NUMBERS, writeLastSlot, type SlotStorage } from './slots.ts';
+import {
+	isDiagramSlot,
+	parseSlot,
+	readLastSlot,
+	SLOT_NUMBERS,
+	writeLastSlot,
+	type SlotStorage
+} from './slots.ts';
 
 function memory(initial: Record<string, string> = {}): SlotStorage & { data: Map<string, string> } {
 	const data = new Map(Object.entries(initial));
@@ -34,6 +41,10 @@ const blocked: SlotStorage = {
 };
 
 const KEY = 'segl:/board/:lastSlot';
+
+test('slots 8 and 9 are the diagram slots', () => {
+	expect(SLOT_NUMBERS.filter(isDiagramSlot)).toEqual([8, 9]);
+});
 
 describe('parseSlot', () => {
 	test('the nine slots', () => {

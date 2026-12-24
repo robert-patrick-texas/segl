@@ -104,6 +104,21 @@ const MAIN_MENU = (
 	</MainMenu>
 );
 
+/**
+ * Put the focus in the editor's Help dialog, and keep it there, so that Escape
+ * closes the dialog. The editor puts it on one of the dialog's links, and
+ * `canvas.css` hides those. What is left is the button that closes the dialog,
+ * which the editor shows on a narrow page, or the dialog itself.
+ */
+function focusHelp(): void {
+	const dialog = document.querySelector<HTMLElement>('.HelpDialog');
+	const close = dialog?.querySelector<HTMLElement>('.Dialog__close');
+	(close ?? dialog?.querySelector<HTMLElement>('.Modal__content'))?.focus();
+	dialog?.addEventListener('keydown', (event) => {
+		if (event.key === 'Tab') event.preventDefault();
+	});
+}
+
 /** Whether the panel would show the same thing for both. */
 function sameObject(a: NetworkObject | null, b: NetworkObject | null): boolean {
 	return JSON.stringify(a) === JSON.stringify(b);
@@ -138,6 +153,7 @@ export default function Canvas({
 	const wrapper = useRef<HTMLDivElement>(null);
 	const [picked, setPicked] = useState<NetworkObject | null>(null);
 	const [sidebar, setSidebar] = useState(0);
+	const [help, setHelp] = useState(false);
 	// The editor hands out its API from its constructor: during a render, and
 	// before it has mounted or loaded the scene. In development React constructs
 	// the editor twice and mounts one of the two. So the APIs are only kept
@@ -171,6 +187,7 @@ export default function Canvas({
 					0)
 				: 0;
 			setSidebar((before) => (before === width ? before : width));
+			setHelp(appState.openDialog?.name === 'help');
 			onView?.(
 				visibleArea({
 					scrollX: appState.scrollX,
@@ -207,6 +224,10 @@ export default function Canvas({
 			onEditor?.(null);
 		};
 	}, [api, onEditor]);
+
+	useEffect(() => {
+		if (help) focusHelp();
+	}, [help]);
 
 	// The editor says when a follow starts and ends, segl's own changes too.
 	// Only an end matters: a follow starts from segl's bar.

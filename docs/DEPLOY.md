@@ -146,7 +146,7 @@ The build runs in a clean `ubuntu:26.04` container (`deploy/debian/Containerfile
 - The virtualenv gets the packages `uv.lock` lists for segl, as wheels, each checked against its hash. No development tool is installed.
 - The `segl` wheel is built there with hatchling. `uv.lock` holds hatchling and its own dependencies too, as the `build` dependency group in `pyproject.toml`, and the build checks their hashes.
 - `npm ci --ignore-scripts` and `npm run build` make `web/dist` from `web/package-lock.json`. Node is not packaged.
-- The web build fetches drawio's release from GitHub and checks its `draw.war` by the SHA-256 in `versions.toml` (D2-039). Its web files, without `WEB-INF` and `META-INF`, go into `web/dist/drawio/` as released, but for drawio's two settings files, which are segl's (`web/drawio/`). That is 3,115 files and 121 MiB. The build keeps the war in a docker volume, `segl-drawio-cache`, so the next build fetches nothing. segl runs none of drawio's Java.
+- The web build fetches the source archive of drawio's release from GitHub. It checks the archive's `src/main/webapp`, drawio's built editor, by git's hash of that folder, which `versions.toml` holds (D2-039). The web files there, without `WEB-INF` and `META-INF`, go into `web/dist/drawio/` as released, but for drawio's two settings files, which are segl's (`web/drawio/`). That is 3,300 files and 128 MiB. The build keeps them in a docker volume, `segl-drawio-cache`, so the next build fetches nothing. segl runs none of drawio's server.
 - nfpm writes the package (`deploy/debian/nfpm.yaml`), and lintian reads it. A lintian error fails the build. `deploy/debian/lintian-overrides` lists the findings that are meant, each with its reason.
 
 What the package does on a machine:
@@ -165,7 +165,7 @@ The package carries the license text of every part it bundles (`deploy/debian/co
 - CPython's is in `/opt/segl/python`, and each Python package's is in its own `dist-info/licenses` folder. The build fails when one is missing.
 - The web build is minified and keeps no license comments. The build lists the npm packages whose code is in it (`web/scripts/bundled-packages.ts`), and `web/scripts/collect-licenses.ts` copies each one's license text to `/usr/share/doc/segl/web-licenses/`.
 - The editor ships nine font families and no license text for any. `web/licenses/` keeps those texts, and the texts of the few npm packages that ship none, with the source of each (`web/licenses/README.md`). They go to `/usr/share/doc/segl/font-licenses/`.
-- drawio's code is under the Apache License 2.0, and its release carries no copy of it. segl ships the one in drawio's repository as `/usr/share/doc/segl/drawio-licenses/LICENSE`, and the license files the release carries beside it, at their paths: drawio's terms for its icon sets and stencils (no use in Atlassian products), the Creative Commons Attribution 4.0 license of its templates, and the GNU Lesser General Public License 2.1 of libavoid, which drawio compiles into its files. The owner chose on 2026-11-27 to ship libavoid with this notice (`web/licenses/README.md`, drawio).
+- drawio's code is under the Apache License 2.0, and its web files carry no copy of it. segl ships the one in drawio's repository as `/usr/share/doc/segl/drawio-licenses/LICENSE`, and the license files the release carries beside it, at their paths: drawio's terms for its icon sets and stencils (no use in Atlassian products), the Creative Commons Attribution 4.0 license of its templates, and the GNU Lesser General Public License 2.1 of libavoid, which drawio compiles into its files. The owner chose on 2026-11-27 to ship libavoid with this notice (`web/licenses/README.md`, drawio).
 
 The collector fails when a bundled package or a font has no license text. pytest runs it against the real build, so a new editor version that adds one fails the suite.
 
@@ -214,7 +214,7 @@ The test suite repeats the check against segl itself on every run (`tests/test_m
 
 ## Web pages on the whiteboards
 
-A person can put a web page on slots 1–8 with the editor's Web Embed tool (S-024). `embed_sites` says whose pages. It is empty in the example file: a whiteboard shows a page of any site but segl's own. With one or more entries, it shows pages of those sites alone (S-025):
+A person can put a web page on a whiteboard, slots 1–7, with the editor's Web Embed tool (S-024). `embed_sites` says whose pages. It is empty in the example file: a whiteboard shows a page of any site but segl's own. With one or more entries, it shows pages of those sites alone (S-025):
 
 ```toml
 embed_sites = ["*.gov", "*.mil", "wiki.example.com:8443"]

@@ -78,11 +78,11 @@ MAX_MARK_LENGTH = 64
 _COUNT = re.compile(r"[0-9]{1,20}")
 
 # The longest id of a diagram's page that a cursor, a view, or a selection may
-# name (slot 9).
+# name (Diagram mode).
 MAX_PAGE_LENGTH = 128
 
 # The most ids a selection names: the editor's elements on a whiteboard, and
-# drawio's cells on slot 9. drawio's own sessions send none past it.
+# drawio's cells in a diagram. drawio's own sessions send none past it.
 MAX_SELECTED_IDS = 50
 
 # The longest id a selection may name.
@@ -233,7 +233,7 @@ class Connection:
         self.id = ""
         self.cursor: dict[str, Any] | None = None
         # What this connection has selected, or None: elements on a
-        # whiteboard (T20), and a page's cells on slot 9 (T19).
+        # whiteboard (T20), and a page's cells in a diagram (T19).
         self.selection: dict[str, Any] | None = None
         # The connection whose view this one follows, or None (T18).
         self.following: Connection | None = None
@@ -324,11 +324,11 @@ def _numbers(value: object, keys: tuple[str, ...], *, pages: bool) -> dict[str, 
 def parse_cursor(value: object, *, pages: bool = False) -> dict[str, Any]:
     """Return a cursor a browser sent as ``{"x", "y"}``, in scene coordinates.
 
-    On slot 9 it is in the diagram's coordinates, with its page: ``{"x", "y",
+    On a diagram slot it is in the diagram's coordinates, with its page: ``{"x", "y",
     "page"}``.
 
     Raises:
-        ValueError: When it is not two finite numbers, with a page on slot 9.
+        ValueError: When it is not two finite numbers, with a page on a diagram slot.
     """
     return _numbers(value, ("x", "y"), pages=pages)
 
@@ -336,8 +336,8 @@ def parse_cursor(value: object, *, pages: bool = False) -> dict[str, Any]:
 def parse_view(value: object, *, pages: bool = False) -> dict[str, Any]:
     """Return the area a browser shows, ``{"x", "y", "width", "height"}``.
 
-    It is in the canvas's coordinates, and on slot 9 the diagram's, with its
-    page. Its width and height are more than 0.
+    It is in the canvas's coordinates, and on a diagram slot the diagram's, with
+    its page. Its width and height are more than 0.
 
     Raises:
         ValueError: When it is not such an area.
@@ -357,7 +357,7 @@ def parse_selection(value: object, *, pages: bool) -> dict[str, Any] | None:
 
     On a whiteboard it is ``{"elementIds"}``, 1 to 50 of the editor's element
     ids, and names no page, as a cursor there names none: a ``page`` of null
-    is dropped (T20). With ``pages``, on slot 9, it is ``{"page", "cells"}``:
+    is dropped (T20). With ``pages``, on a diagram slot, it is ``{"page", "cells"}``:
     the id drawio gives the page, or null, as a cursor's, and 1 to 50 of
     drawio's cell ids (T19). Each id is text of 1 to 128 characters.
 
@@ -424,7 +424,7 @@ class Room:
     """
 
     # Whether a cursor, a view, and a selection name a page of a diagram:
-    # slot 9's do. A selection there names drawio's cells, and here the
+    # a diagram slot's do. A selection there names drawio's cells, and here the
     # editor's elements.
     pages = False
 
@@ -557,7 +557,7 @@ class Room:
     def may_restore(self, connection_id: object) -> bool:
         """Whether a restore may go ahead, sent by the connection with this id.
 
-        A whiteboard has no pen, and reads no id: always. Slot 9 reads it.
+        A whiteboard has no pen, and reads no id: always. A diagram slot reads it.
         """
         return True
 
@@ -634,8 +634,11 @@ class Room:
         if not self.connections:
             self.on_empty()
 
-    def replace(self, epoch: int, scene_json: str) -> None:
-        """Put a stored scene in place of the room's, at a new epoch: a restore."""
+    def replace(self, epoch: int, scene_json: str, *, imported: bool = False) -> None:
+        """Put a stored scene in place of the room's, at a new epoch: a restore.
+
+        Only a diagram slot's room is told of an import here (``imported``).
+        """
         document, elements = parse_scene(scene_json)
         self.put(epoch, document, elements)
 
@@ -849,8 +852,8 @@ class Room:
     def _acted(self, connection: Connection) -> None:
         """The room took a cursor, a view, or a selection from this connection.
 
-        A whiteboard has no pen, and does nothing with it. Slot 9 starts its
-        pen's time again when the holder sent it (D-004).
+        A whiteboard has no pen, and does nothing with it. A diagram slot starts
+        its pen's time again when the holder sent it (D-004).
         """
 
     def _follow(self, connection: Connection, message: dict[str, Any]) -> None:

@@ -678,7 +678,7 @@
 	}
 }
 
-/* Diagram mode on slot 9: the mode, who holds the pen, and the pen's button. */
+/* Diagram mode: the mode, who holds the pen, and the pen's button. */
 .segl-bar__mode {
 	flex: 0 0 auto;
 	padding: 0 0.375rem;

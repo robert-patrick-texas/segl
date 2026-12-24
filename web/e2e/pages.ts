@@ -61,6 +61,11 @@ export async function buyPass(request: APIRequestContext, code = ACCESS_CODE): P
 	return ((await reply.json()) as { pass: string }).pass;
 }
 
+/** The slot's epoch, as the server has it. A restore or an import starts a new one. */
+export async function slotEpoch(request: APIRequestContext, slot: number): Promise<number> {
+	return ((await (await request.get(`api/v1/slots/${slot}`)).json()) as { epoch: number }).epoch;
+}
+
 /** The address of a slot's collaboration socket under this mount. */
 export function collabUrl(baseURL: string | undefined, slot: number): string {
 	const url = new URL(`collab?slot=${slot}`, baseURL);
@@ -76,7 +81,7 @@ export const STORED_NAME = 'Tester';
  * start"). The slots are shared and outlast a test: the three projects run
  * against one server, and a room keeps what was drawn. So a test asserts on
  * what it drew itself, and slot 1 is never drawn on, for the tests about an
- * empty slot. Slot 9 is Diagram mode, drawio's editor (T-024).
+ * empty slot. Slots 8 and 9 are Diagram mode, drawio's editor (T-024, T-035).
  */
 export const SLOTS = {
 	/** The canvas tools, and the mount test's text. */
@@ -101,17 +106,24 @@ export const SLOTS = {
 	 */
 	network: 6,
 	reconnect: 7,
-	names: 8,
+	/** The names test draws nothing. A test that moves between slots draws one shape here. */
+	names: 7,
 	/**
-	 * The tests on the names slot draw nothing, so the import tests have this
-	 * canvas to themselves. An import replaces the whole scene of a slot. The
-	 * web embed tests empty it the same way, before and after each test.
+	 * An import replaces the whole scene of a slot. The reconnect tests draw
+	 * their own shapes, and the tests run one at a time, so an import here
+	 * takes nothing they wait for. The web embed tests empty the slot the same
+	 * way, before and after each test.
 	 */
-	importing: 8,
+	importing: 7,
 	/** Never drawn on. */
 	empty: 1,
 	/** Diagram mode. Each test draws its own shapes and counts them. */
-	diagram: 9
+	diagram: 9,
+	/**
+	 * Diagram mode too, for the tests that each slot has its own diagram and pen
+	 * (T-035), and for the import tests, which replace its whole diagram (T-036).
+	 */
+	secondDiagram: 8
 } as const;
 
 /** Put a value in a context's `localStorage` before any of its pages loads. */
@@ -393,7 +405,7 @@ export async function openHistory(page: Page): Promise<Locator> {
 
 /**
  * Restore one row of the open history: the press, and the press that confirms
- * it. The question names what goes: a whiteboard's canvas, or slot 9's diagram.
+ * it. The question names what goes: a whiteboard's canvas, or a slot's diagram.
  */
 export async function restoreRow(
 	row: Locator,
@@ -437,9 +449,15 @@ export async function chooseImport(page: Page, file: TestFile): Promise<Locator>
 	return panel;
 }
 
-/** Import the file the control is asking about: the press that confirms it. */
-export async function confirmImport(panel: Locator): Promise<void> {
-	await expect(panel).toContainText('Replace the canvas for everyone?');
+/**
+ * Import the file the control is asking about: the press that confirms it. The
+ * question names what goes, as a restore's does.
+ */
+export async function confirmImport(
+	panel: Locator,
+	what: 'canvas' | 'diagram' = 'canvas'
+): Promise<void> {
+	await expect(panel).toContainText(`Replace the ${what} for everyone?`);
 	await panel.getByRole('button', { name: 'Import it' }).click();
 }
 

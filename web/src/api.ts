@@ -19,7 +19,7 @@ import { isHash, parseFileRefs, type FileRef } from './collab/files.ts';
 import { markOf } from './collab/protocol.ts';
 import { apiUrl, type AppConfig } from './config.ts';
 import { parseRevisions, restoreBody, type RevisionInfo } from './history.ts';
-import { nameHeader } from './importing.ts';
+import { importKind, nameHeader } from './importing.ts';
 
 export interface SlotInfo {
 	number: number;
@@ -209,8 +209,8 @@ export async function fetchRevisions(
  * to every browser on the slot, this one included, over the socket.
  * `displayName` is who restored, for the history. `pass` is this
  * browser's stored pass, or `''`. It goes in a header, never in the URL.
- * `connectionId` is this page's connection to the slot: slot 9's pen lets
- * only its holder restore (T19).
+ * `connectionId` is this page's connection to the slot: a diagram slot's
+ * pen lets only its holder restore (T19).
  */
 export async function restoreRevision(
 	config: AppConfig,
@@ -248,13 +248,18 @@ function replacement(
 /** The header that says who imported. The body of an import is the file. */
 export const DISPLAY_NAME_HEADER = 'X-Segl-Display-Name';
 
+/** The header that says which connection imports: a diagram slot's pen lets only its holder. */
+export const CONNECTION_HEADER = 'X-Segl-Connection-Id';
+
 /**
- * Put the scene of an exported file in place of a slot's scene (S-011). The
- * file goes as it is, with the files of its images inside it. The server
- * keeps the scene that is replaced as a revision first, and then sends the
- * imported one to every browser on the slot, this one included, over the
- * socket. `displayName` is who imported, for the history. `pass` is this
- * browser's stored pass, or `''`. It goes in a header, never in the URL.
+ * Put the scene of an exported file, or on a diagram slot the diagram of a
+ * drawio file, in place of a slot's scene (S-011, D2-044). The file goes as
+ * it is, with its images inside it. The server keeps the scene that is
+ * replaced as a revision first, and then sends the imported one to every
+ * browser on the slot, this one included, over the socket. `displayName` is
+ * who imported, for the history. `pass` is this browser's stored pass, or
+ * `''`. It goes in a header, never in the URL. `connectionId` is this page's
+ * connection to the slot.
  */
 export async function importScene(
 	config: AppConfig,
@@ -262,14 +267,16 @@ export async function importScene(
 	file: Blob,
 	displayName: string | null,
 	pass: string,
+	connectionId: string | null = null,
 	signal?: AbortSignal
 ): Promise<{ revision: number; epoch: number }> {
 	const url = apiUrl(config, `slots/${slot}/import`);
 	const body = (await requestJson(url, {
 		method: 'POST',
 		headers: {
-			'Content-Type': 'application/json',
+			'Content-Type': importKind(slot).mediaType,
 			...(displayName === null ? {} : { [DISPLAY_NAME_HEADER]: nameHeader(displayName) }),
+			...(connectionId === null ? {} : { [CONNECTION_HEADER]: connectionId }),
 			...(pass === '' ? {} : { [PASS_HEADER]: pass })
 		},
 		body: file,

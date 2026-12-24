@@ -20,11 +20,11 @@
 
 # uv, pinned by image digest, as Sunstone's images pin it. `release.py
 # upgrade` moves the tag and the digest together (docs/RELEASING.md).
-FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # Node, the version of web/.node-version, pinned by image digest, as
 # Sunstone's images pin it. Only node and npm are taken from it.
-FROM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node
+FROM docker.io/library/node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 
 # The locked web packages, installed in a stage of their own. The image takes
 # Playwright's own package from here for Chromium, and the rest after Python.
@@ -104,5 +104,5 @@ RUN --mount=type=cache,target=/home/ubuntu/.cache/segl,uid=1000,gid=1000,sharing
 # segl again, and fetch hatchling for it.
 ENV UV_NO_SYNC=1
 
-# T-001 to T-016, T-019, and T-020 (docs/TEST-PLAN.md T-018).
+# Every row that scripts/testplan.py runs (docs/TEST-PLAN.md T-018).
 CMD ["uv", "run", "python", "scripts/testplan.py"]

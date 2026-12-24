@@ -21,10 +21,11 @@ time when segl stops. The repository decides, in the same transaction, whether
 the flush also adds a history row. After the write, the connections whose
 edits it held are sent ``saved``.
 
-The saver also puts another scene in the room's place: a revision's, for a
-restore (``replace``), or a document's, for an import (``put``). That is a
-write of the same slot, and it starts a new epoch, so it takes its turn with
-the flushes: one lock, and one of them at a time.
+The saver also puts another scene in the room's place: a stored one, for a
+restore or for an import on a diagram slot (``replace``), or a document's
+elements, for an import on a whiteboard (``put``). That is a write of the same
+slot, and it starts a new epoch, so it takes its turn with the flushes: one
+lock, and one of them at a time.
 
 Everything here runs on the event loop but the write itself, which a worker
 thread does, turning the scene into JSON on the way. Once a write has finished,
@@ -83,7 +84,7 @@ class Saver:
         # The head holds a scene that the newest history row does not.
         self._unrecorded = False
         # How many live elements the head holds, or None when they cannot be
-        # counted: slot 9's are its shapes and links. When the head changes
+        # counted: a diagram's are its shapes and links. When the head changes
         # other than by a flush, the next write counts it, in its worker
         # thread. The room starts as the head.
         self._head_live: int | None = None
@@ -102,14 +103,17 @@ class Saver:
         if self._task is not None:
             await self._task
 
-    async def replace(self, scene_json: str, editor_label: str) -> Replacement:
+    async def replace(
+        self, scene_json: str, editor_label: str, *, kept: str = "restore"
+    ) -> Replacement:
         """Put a stored scene in the room's place, at a new epoch: a restore.
 
         First what the room holds is written, with a history row whatever the
         age of the newest one, so that the scene being replaced can be
         restored in its turn. Then the new head, the new epoch, and the row
         for it, with the row of the scene that goes marked kept (``restore``).
-        Then the room, and every connection is sent the scene.
+        Then the room, and every connection is sent the scene. An import on a
+        diagram slot is the same, with the mark ``import``.
 
         An edit that arrives while this is being written was made on the scene
         that is going, and goes with it. When a write fails, the room is as it
@@ -120,14 +124,14 @@ class Saver:
                 lambda: scene_json,
                 editor_label,
                 [],
-                lambda epoch: self._room.replace(epoch, scene_json),
-                kept="restore",
+                lambda epoch: self._room.replace(epoch, scene_json, imported=kept == "import"),
+                kept=kept,
             )
 
     async def put(
         self, elements: list[Element], files: Sequence[FileEntry], editor_label: str
     ) -> Replacement:
-        """Put these elements in the room's place, at a new epoch: an import.
+        """Put these elements in the room's place, at a new epoch: a whiteboard's import.
 
         The steps are a restore's, and so is what happens to an edit that
         arrives meanwhile and to a write that fails. The row of the scene

@@ -70,8 +70,8 @@ export interface Peer extends Participant {
 }
 
 /**
- * Another connection on a whiteboard, with what it has selected (T20). Slot
- * 9 keeps its selections apart from its peers.
+ * Another connection on a whiteboard, with what it has selected (T20). A
+ * diagram slot keeps its selections apart from its peers.
  */
 export interface CanvasPeer extends Peer {
 	/** The ids of the elements it has selected, or null for none. */
@@ -176,7 +176,7 @@ export const SEND_INTERVAL_MS = 30;
 /** At most one cursor message in this time. */
 export const CURSOR_INTERVAL_MS = 50;
 
-/** At most one `selection` in this time (T20), as on slot 9. */
+/** At most one `selection` in this time (T20), as on a diagram slot. */
 export const SELECTION_INTERVAL_MS = 200;
 
 /**

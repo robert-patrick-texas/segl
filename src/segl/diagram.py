@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Slot 9's room: Diagram mode, drawio's editor (D2-039, D2-040).
+"""A diagram slot's room: Diagram mode, drawio's editor (D2-039, D2-040).
 
 The server cannot read a drawio patch: drawio's own code applies them, in
 each browser. So the room numbers each patch it takes, in the order it takes
@@ -22,7 +22,7 @@ applies the others' patches in that order.
 A browser also sends its whole diagram, its XML, with the number of the last
 patch it holds (``base``). The room keeps that copy only when its sender held
 every patch before it: every patch after ``base`` is the sender's own. The
-copy is slot 9's head, and the saver writes it by T16's rules. Such a patch
+copy is the slot's head, and the saver writes it by T16's rules. Such a patch
 is ``exact``. When one is not, its sender sends a ``copy`` once it holds
 everything up to it, and ``saved`` waits for a copy that holds the patch.
 
@@ -39,10 +39,11 @@ the room then sends the patches after it, or the whole diagram when it no
 longer holds them.
 
 A restore is a whiteboard's (D2-030): a new epoch with the revision's diagram,
-which every browser loads. While someone holds the pen, only the holder
-restores. A browser's selection names a page and drawio's cells (T19).
-The server reads the XML only to count the shapes and links, for the rule on a
-big delete (``live_cells``).
+which every browser loads. An import is a restore of a diagram from a file
+(D2-044). While someone holds the pen, only the holder restores or imports.
+A browser's selection names a page and drawio's cells (T19).
+The server reads the XML of a patch or a copy only to count the shapes and
+links, for the rule on a big delete (``live_cells``).
 """
 
 import json
@@ -55,11 +56,12 @@ from xml.parsers import expat
 
 from segl.room import NEEDS_CODE, Connection, Room, Snapshot, encode
 
-# Slot 9 is Diagram mode. Slots 1 to 8 are whiteboards.
-DIAGRAM_SLOT = 9
+# The slots in Diagram mode. The others are whiteboards. The browser's list is
+# in web/src/slots.ts.
+DIAGRAM_SLOTS = frozenset({8, 9})
 
-# The diagram a new slot 9 starts with. Every browser loads the same text, so
-# its one page has the same id in each, and a patch names that page.
+# The diagram a new diagram slot starts with. Every browser loads the same text,
+# so its one page has the same id in each, and a patch names that page.
 EMPTY_DIAGRAM = (
     '<mxfile><diagram id="segl-page-1" name="Page-1"><mxGraphModel><root>'
     '<mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>'
@@ -80,12 +82,12 @@ _MAX_NUMBER = 2**53 - 1
 
 
 def diagram_document(xml: str) -> str:
-    """Return slot 9's head as it is stored: a JSON document that holds the XML."""
+    """Return a diagram slot's head as it is stored: a JSON document that holds the XML."""
     return encode({"diagram": xml})
 
 
 def empty_diagram() -> str:
-    """Return the head a new or cleared slot 9 starts with."""
+    """Return the head a new or cleared diagram slot starts with."""
     return diagram_document(EMPTY_DIAGRAM)
 
 
@@ -97,22 +99,48 @@ def diagram_of(scene_json: str) -> str:
 
 
 class PenHeld(Exception):
-    """A restore of slot 9 from a connection that does not hold the pen, while another does."""
+    """A restore or an import from a connection that does not hold the pen, while another does."""
 
 
-class _Uncountable(Exception):
-    pass
+def read_xml(
+    xml: str,
+    start: Callable[[str, dict[str, str]], object],
+    end: Callable[[str], object],
+    text: Callable[[str], object],
+) -> None:
+    """Read a diagram's XML, and call these for each element and each text in it.
+
+    The XML comes from a browser. A DOCTYPE, which could declare entities, is
+    refused, so no entity is ever expanded.
+
+    Raises:
+        ValueError: When the XML has a DOCTYPE, or does not parse.
+    """
+
+    def doctype(*_: object) -> None:
+        raise ValueError
+
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = text
+    parser.StartDoctypeDeclHandler = doctype
+    try:
+        # Half a surrogate pair, which JSON can carry and UTF-8 cannot, is a
+        # ValueError of its own.
+        parser.Parse(xml, True)
+    except expat.ExpatError as exc:
+        raise ValueError from exc
 
 
 def live_cells(xml: str) -> int | None:
     """Return how many shapes and links a diagram holds, or None when the server cannot tell.
 
     They are drawio's cells with ``vertex="1"`` or ``edge="1"``, on every
-    page, also inside an ``<object>`` or ``<UserObject>``. The XML comes from a
-    browser: a DOCTYPE, which could declare entities, makes it uncountable, so
-    no entity is ever expanded. So does a page drawio wrote compressed, which
-    is text in its ``<diagram>``, and XML that does not parse. This reads the
-    whole text, so it runs in a worker thread.
+    page, also inside an ``<object>`` or ``<UserObject>``. XML that
+    ``read_xml`` refuses is uncountable, and so is a page drawio wrote
+    compressed, which is text in its ``<diagram>``. This reads the whole text,
+    so it runs in a worker thread.
     """
     cells = 0
     # The names of the elements open at this point.
@@ -129,20 +157,11 @@ def live_cells(xml: str) -> int | None:
 
     def text(data: str) -> None:
         if open_names[-1:] == ["diagram"] and data.strip():
-            raise _Uncountable
+            raise ValueError
 
-    def doctype(*_: object) -> None:
-        raise _Uncountable
-
-    parser = expat.ParserCreate()
-    parser.StartElementHandler = start
-    parser.EndElementHandler = end
-    parser.CharacterDataHandler = text
-    parser.StartDoctypeDeclHandler = doctype
     try:
-        parser.Parse(xml, True)
-    except _Uncountable, expat.ExpatError, ValueError:
-        # ValueError: half a surrogate pair, which JSON can carry and UTF-8 cannot.
+        read_xml(xml, start, end, text)
+    except ValueError:
         return None
     return cells
 
@@ -174,7 +193,7 @@ class Patch:
 
 @dataclass(frozen=True)
 class DiagramSnapshot(Snapshot):
-    """What a head flush of slot 9 writes: the copy the room keeps."""
+    """What a head flush of a diagram slot writes: the copy the room keeps."""
 
     def scene_json(self) -> str:
         """Return the head as it is stored, ``{"diagram": xml}``."""
@@ -202,7 +221,7 @@ def _checksum(value: object) -> tuple[bool, int | None]:
 
 
 class DiagramRoom(Room):
-    """Slot 9's connections, its pen, and the diagram as the server holds it.
+    """A slot's connections, its pen, and its diagram as the server holds it.
 
     The room holds the copy (``xml``) and the number of the newest patch it
     holds (``copy_count``), and every patch after the stored head's count, so
@@ -263,7 +282,7 @@ class DiagramRoom(Room):
         start: str | None = None,
         version: str | None = None,
     ) -> DiagramRoom:
-        """Build the room from slot 9's stored head."""
+        """Build the room from the slot's stored head."""
         return cls(
             slot,
             title,
@@ -297,16 +316,18 @@ class DiagramRoom(Room):
         return lambda: live_cells(xml)
 
     def may_restore(self, connection_id: object) -> bool:
-        """Whether a restore may go ahead: the pen is free, or this id's connection holds it."""
+        """Whether this id's connection may restore or import: the pen is free, or it holds it."""
         return self.pen is None or self.pen.id == connection_id
 
-    def replace(self, epoch: int, scene_json: str) -> None:
-        """Put a stored diagram in place of the room's, at a new epoch: a restore (D2-030).
+    def replace(self, epoch: int, scene_json: str, *, imported: bool = False) -> None:
+        """Put a stored diagram in place of the room's, at a new epoch: a restore or an import.
 
-        The diagram is already slot 9's head, so the room has nothing to
+        The diagram is already the slot's head, so the room has nothing to
         write. The old epoch's patches go, and nobody waits for a ``saved``
         for them: the new epoch says so. Every connection is sent the whole
-        diagram, as a join's. The pen stays with its holder.
+        diagram, as a join's. After an import the message says so: a file's
+        diagram has no place that a person was looking at. The pen stays with
+        its holder.
         """
         self.epoch = epoch
         self.xml = diagram_of(scene_json)
@@ -319,7 +340,7 @@ class DiagramRoom(Room):
         self._waiting.clear()
         for connection in self.connections.values():
             connection.awaiting = None
-        self._broadcast(self._diagram(None))
+        self._broadcast(self._diagram(None) | ({"imported": True} if imported else {}))
 
     def wrote(self, snapshot: Snapshot) -> None:
         """A flush wrote this copy: the patches it holds are in the stored head."""
@@ -360,7 +381,7 @@ class DiagramRoom(Room):
     def receive(
         self, connection: Connection, message: object, uploaded: Collection[str] = ()
     ) -> None:
-        """Act on one message from a joined connection. Slot 9 takes no files."""
+        """Act on one message from a joined connection. A diagram takes no files."""
         kind = message.get("type") if isinstance(message, dict) else None
         if not isinstance(message, dict) or not isinstance(kind, str):
             connection.error("bad_message", "A message is a JSON object with a type.")
@@ -386,7 +407,8 @@ class DiagramRoom(Room):
             connection.error("bad_message", "hello is the first message, and is sent once.")
         else:
             connection.error(
-                "unknown_type", "Slot 9 is Diagram mode: segl does not know this type."
+                "unknown_type",
+                f"Slot {self.slot} is Diagram mode: segl does not know this type.",
             )
 
     def _may_change(self, connection: Connection) -> bool:

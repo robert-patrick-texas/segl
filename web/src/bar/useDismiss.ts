@@ -19,8 +19,8 @@ import { FRAME_PRESS } from '../diagram/press.ts';
 /**
  * While `open`, call `close` when the person presses Escape, or presses
  * anywhere outside `wrapper`. Such a press may be on the rest of the bar, on
- * a whiteboard's canvas, or anywhere in drawio's frame on slot 9. The page
- * does not hear an Escape typed in drawio's frame.
+ * a whiteboard's canvas, or anywhere in drawio's frame on a diagram slot. The
+ * page does not hear an Escape typed in drawio's frame.
  */
 export function useDismiss(
 	open: boolean,

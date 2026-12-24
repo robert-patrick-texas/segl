@@ -4,6 +4,33 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Slot 8 is a second diagram slot, and both diagram slots import `.drawio` files. drawio moves to 33.0.9, and fourteen more components to their newest releases. The update empties slot 8, so export what you want to keep from it first.
+
+### New
+
+- Slot 8 is Diagram mode, as slot 9 is: drawio's editor, with a diagram, a History, and a pen of its own. Slots 1 to 7 are whiteboards. T-035 in the test plan holds it.
+- Import takes a `.drawio` file on a diagram slot. After a second press, the file's diagram replaces the one there for everyone, and each browser opens its first page. The diagram before it stays in History, marked `Before import`. While someone holds the pen, only the holder imports. The import route's refusal `diagram_mode` is gone (D-007, D2-044). T-036 in the test plan holds it.
+
+### Changed
+
+- Breaking: migration `0005` drops slot 8's whiteboard, its revisions, and its file rows, and gives it the empty diagram at a new epoch. Its title stays. No file under `assets_dir` is removed.
+- The whiteboard editor's Help dialog has its keyboard shortcuts and no links to Excalidraw's documentation, blog, GitHub, and YouTube. The editor's library panel still links to Excalidraw's sites. T-009 in the test plan holds it.
+- drawio 33.0.9, the editor of Diagram mode. Its labels are in sentence case, such as `Insert page`. The menu `Extras` is now `Settings`, and the toolbar's `Freehand` is now `Draw`.
+- The web build takes drawio's web files from the source archive of its release's tag, since drawio's releases carry no `draw.war` from 33.0.3 on. It checks them by git's hash of `src/main/webapp`, which `versions.toml` holds beside the version. `release.py upgrade` reads that hash from GitHub.
+- The web build takes newer releases of three packages under Excalidraw: KaTeX 0.19.1, lodash-es 4.18.1, and nanoid 6.0.2. `npm audit` reports nothing. The table `[web.overrides]` in `versions.toml` pins them, and `release.py check` and `upgrade` follow them.
+- Node 26.15.1, fastapi 0.168.4, uvicorn 0.58.0, react-router 8.5.5, `@playwright/test` 1.66.1, `@vitejs/plugin-react` 6.4.0, and vite 8.4.6, moved by `scripts/release.py upgrade` after the whole suite passed with them. So did the uv image 0.14.0 in the container files, with the install test. httpx2 2.18.2, markdown-it-py 4.4.0, and mdit-py-plugins 0.8.0 moved after pytest passed with each, ruff 0.17.8 after `ruff check` and `ruff format --check`, ty 1.5.0 after `ty check`, and TypeScript 7.1.2 after the web type check. Both lock files were refreshed. Below the pins, starlette moved to 1.11.2, rolldown to 1.6.0, and dompurify to 3.5.2. Nothing is held.
+- `scripts/suite.py` judges the test plan's rows at the end of a whole run, with the code CI uses. A test that a row names and that skips on the host now fails the suite there, before the push. `release.py upgrade` judges them when it runs the whole suite. `--changed` judges no rows when it runs a part of the tests.
+
+### Fixed
+
+- What a person types in a text on a whiteboard stays when another person moved that text past the bound meanwhile. Once the move has ended and the person leaves the text, it is back at its old place with their words, for everyone. That holds for a label too, and its shape comes back with it. If the other person also changed the words, the newer copy stands. T-009 in the test plan holds it.
+- Diagram mode: Ctrl+Z and Ctrl+Y go past a step that has nothing left to do, such as a step on a page that another browser deleted. One press almost always reaches the next step that does something. An undo that brings back a shape stops there, also when another browser deleted the group the shape was in. No undo or redo puts back a page that another browser deleted. A person's own delete of a page can still be undone. T-027 in the test plan holds it.
+- Diagram mode: the undo of a page's move moves that page and no other, also after another browser added or deleted a page. The undo of an added page leaves the diagram's only page in place, and what is drawn on it is shared and saved.
+
+### Additional Notes
+
+- Before you update, export from slot 8 anything you want to keep, as an Excalidraw file or an image: the update empties slot 8 for Diagram mode. `segl update` saves a copy of the database first, and keeps it until the next update.
+
 ## 0.16.0 — 2026-12-15
 
 Fixes for elements a whiteboard cannot show, and for an empty Web Embed box after an undo. The editor's main menu has no links to Excalidraw's sites.

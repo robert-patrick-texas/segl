@@ -104,18 +104,9 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 
-def _gone(pid: int) -> bool:
-    """Report whether a process has ended. A zombie counts, and so does one being reaped (X)."""
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0]
-    except FileNotFoundError, ProcessLookupError, IndexError:
-        return True
-    return state in "ZX"
-
-
 def _end(pid: int) -> None:
     """Kill a process that has not ended. It can end and be reaped between the look and the kill."""
-    if pid and not _gone(pid):
+    if pid and not harness.gone(pid):
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
 
@@ -255,7 +246,7 @@ def test_a_stop_waits_for_the_command_and_a_second_sigterm_changes_nothing(
 
         # The script ended after the command's clean-up, which ran to its end.
         assert said.read_text().splitlines()[1:] == [told, "cleaned up"], errors.read_text()
-        assert _gone(command)
+        assert harness.gone(command)
         # As after Ctrl+C: Python's answer to SIGTERM would be -SIGTERM.
         assert process.returncode == -signal.SIGINT, errors.read_text()
     finally:
@@ -422,10 +413,10 @@ def test_a_shell_job_can_ask_after_fg_and_each_stop_of_the_job_reaches_it_once(
             told *= 2
         else:
             os.kill(script, signal.SIGTERM)  # a second signal, to the script alone
-        _until(lambda: _gone(script), "the script ended")
+        _until(lambda: harness.gone(script), "the script ended")
 
         assert said.read_text().splitlines()[1:] == [*told, "cleaned up"]
-        assert _gone(started)
+        assert harness.gone(started)
     finally:
         for pid in (started, script):
             _end(pid)
@@ -476,7 +467,7 @@ def test_a_stop_ends_when_the_command_has_ended_though_its_child_holds_the_outpu
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
         process.wait()
-        if child and not _gone(child):
+        if child and not harness.gone(child):
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(os.getpgid(child), signal.SIGKILL)
 
@@ -491,7 +482,7 @@ def test_the_witness_shows_a_stop_signal_sent_to_it_and_ends_with_its_block() ->
         assert witness.saw(signal.SIGTERM)
         assert not witness.saw(signal.SIGINT)
         assert witness.process.poll() is None, "it blocks the signal, which stays pending"
-    assert _gone(pid)
+    assert harness.gone(pid)
 
 
 def test_the_block_puts_the_handlers_back() -> None:
@@ -554,9 +545,9 @@ def test_the_kill_of_a_watched_command_ends_what_it_started_in_groups_of_their_o
 
         assert results and results[0].stopped
         deadline = time.monotonic() + 5
-        while not _gone(command) and time.monotonic() < deadline:
+        while not harness.gone(command) and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert _gone(command), "the plain command outlived the kill of its script"
+        assert harness.gone(command), "the plain command outlived the kill of its script"
     finally:
         cancel.set()
         thread.join(timeout=15)

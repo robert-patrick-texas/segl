@@ -136,12 +136,15 @@ browser = [
     "import.spec.ts > a browser changes no element it leaves out, and keeps each tie to one",
     "import.spec.ts > an arrow keeps its tie to a web embed that waits for its address",
     "import.spec.ts > an undo does not bring back a shape that another browser moved past the bound",
+    "import.spec.ts > what a person types in a text stays, though another moved the text past the bound meanwhile",
     "import.spec.ts > an element with a field the editor cannot read is left out in every browser",
     "import.spec.ts > a shape past the bound of the canvas is left out, and a pattern of too many lines is solid",
     "import.spec.ts > the editor's own way to open a file is gone, and its export is there",
     "access.spec.ts > the editor's menu has its own items and no link to another site, with a pass and without",
+    "access.spec.ts > the editor's Help dialog has its shortcuts and no link to another site, with a pass and without",
     "import.spec.ts > importing waits while the page is not in the room of its slot",
     "import.spec.ts > with no file, the panel that says importing waits closes once the page is in the room",
+    "menu-save.spec.ts > the menu's Save item writes the drawing to its own file, and is not on another slot",
 ]
 
 [rows.T-010]
@@ -317,13 +320,16 @@ browser = [
     "diagram.spec.ts > drawio opens no label editor for a cell the diagram no longer holds, and loads still come",
     "diagram.spec.ts > an undo or redo of a turn to a page another browser changed sends no copy, a shape’s undo and redo send their patches, and no later patch loads a diagram",
     "diagram.spec.ts > the undo and redo of a page added or deleted, or of a turn and a label in one step, are not marked as a turn",
+    "diagram.spec.ts > an undo goes past the steps on a page another browser deleted, to the one before them, and no undo or redo puts that page back",
+    "diagram.spec.ts > an undo of a page’s move moves no other page after another browser deleted a page",
+    "diagram.spec.ts > an undo of an added page leaves the only page of the diagram, and what is drawn on it still reaches the other browser",
+    "diagram.spec.ts > an undo that brings back a shape of a group another browser deleted goes no further, and its redo takes that shape away alone",
+    "diagram.spec.ts > an undo of a turn to a page, or of a step into a group, goes no further",
+    "diagram.spec.ts > a redo of a page added with no turn turns to no page after another browser deleted it and brought it back",
 ]
 
 [rows.T-028]
-pytest = [
-    "tests/test_diagram_history.py",
-    "tests/test_diagram.py::test_slot_9_has_no_import_yet",
-]
+pytest = ["tests/test_diagram_history.py"]
 browser = [
     "diagram.spec.ts > a restore from History on slot 9 reaches both browsers, each on its own page",
     "diagram.spec.ts > while another holds the pen, History on slot 9 shows no Restore",
@@ -391,6 +397,18 @@ pytest = [
     "tests/test_web.py::test_without_embed_sites_a_page_limits_no_frame",
 ]
 browser = ["permitted.spec.ts"]
+
+[rows.T-035]
+pytest = [
+    "tests/test_diagram.py::test_a_slot_that_becomes_a_diagram_starts_empty_and_no_other_slot_changes",
+    "tests/test_diagram.py::test_clearing_a_diagram_slot_gives_it_the_empty_diagram",
+    "tests/test_pen_idle.py::test_the_pens_of_two_slots_free_themselves_each_on_its_own_time",
+]
+browser = ["two-diagrams.spec.ts"]
+
+[rows.T-036]
+pytest = ["tests/test_diagram_import.py"]
+browser = ["import-diagram.spec.ts"]
 
 # Browser tests that prove no row of the test plan, each with its reason.
 [outside.browser]

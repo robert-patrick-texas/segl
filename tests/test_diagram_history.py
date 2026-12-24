@@ -18,9 +18,8 @@ A restore on slot 9 is a whiteboard's: the diagram that goes is kept, marked
 ``restore``, and a new epoch starts with the revision's diagram, which every
 browser is sent whole. While someone holds the pen, only the holder restores
 (docs/API.md, the restore route). For the rule on a big delete, the saver
-counts the diagram's shapes and links (docs/DATA-MODEL.md, "Slot 9's
-diagram"). First the room alone, then the saver, then the routes and the
-socket.
+counts the diagram's shapes and links (docs/DATA-MODEL.md, "The diagram
+slots"). First the room alone, then the saver, then the routes and the socket.
 """
 
 import asyncio
@@ -31,7 +30,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from harness import EMPTY_SCENE, MarkOf, make_settings
+from harness import DIAGRAM_SLOT, EMPTY_SCENE, MarkOf, make_settings
 from starlette.testclient import WebSocketTestSession
 from test_diagram import Browser, patch, patches_of
 from test_follow import received
@@ -39,7 +38,6 @@ from test_follow import received
 from segl import diagram as diagram_module
 from segl.app import create_app
 from segl.diagram import (
-    DIAGRAM_SLOT,
     EMPTY_DIAGRAM,
     PEN_HELD,
     DiagramRoom,

@@ -19,7 +19,8 @@
  * replaced is kept as a revision itself, and can be restored in its turn.
  *
  * A browser that may look and not edit sees the list without the buttons,
- * and so does one on slot 9 while another connection holds the pen (T19).
+ * and so does one on a diagram slot while another connection holds the pen
+ * (T19).
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -43,9 +44,9 @@ export interface HistoryControlProps {
 	epoch: number | null;
 	/** False for a browser that may look and not edit. */
 	canRestore: boolean;
-	/** On slot 9, another connection holds the pen: only the holder restores. */
+	/** On a diagram slot, another connection holds the pen: only the holder restores. */
 	penHeld: boolean;
-	/** Slot 9, Diagram mode: a restore replaces the diagram, not a canvas. */
+	/** Diagram mode: a restore replaces the diagram, not a canvas. */
 	diagram: boolean;
 	/** False while this browser is not in the slot's room, and would not see a restore. */
 	connected: boolean;

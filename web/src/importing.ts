@@ -13,22 +13,75 @@
 // limitations under the License.
 
 /**
- * JSON export and import as the page words them (S-011, D2-031): which
- * dropped file is a scene to import, what an exported file is called, and
- * what to say when an import is refused. No React and no editor here.
+ * Export and import as the page words them (S-011, D2-031, D2-044): which
+ * file a slot takes, which dropped file is a scene to import, what an
+ * exported file is called, and what to say when an import waits or is
+ * refused. No React and no editor here.
  *
  * The export is the editor's own, in its menu. The import is segl's: the file
- * goes to `POST api/v1/slots/{n}/import`, and the server puts its scene in
- * place of the slot's for everyone.
+ * goes to `POST api/v1/slots/{n}/import`, and the server puts its scene, or
+ * its diagram, in place of the slot's for everyone.
  */
 import { isEditorSite } from './canvas/embed.ts';
 import { IMAGE_TYPES } from './collab/files.ts';
+import { isDiagramSlot } from './slots.ts';
 
 /** What the control says where a viewer would find the way to import. */
 export const IMPORT_NEEDS_CODE = 'Importing needs an access code.';
 
+/** What the control says on a diagram slot while another connection holds the pen. */
+export const IMPORT_NEEDS_PEN = 'Importing needs the pen.';
+
 /** What the control says while this browser is not in the slot's room. */
 export const IMPORT_NEEDS_CONNECTION = 'Importing waits for the connection.';
+
+export interface ImportFacts {
+	/** This browser may edit. */
+	canImport: boolean;
+	/** Another connection holds the diagram slot's pen: only the holder imports. */
+	penHeld: boolean;
+	/** This browser is in the slot's room, and would see the import. */
+	connected: boolean;
+}
+
+/** Return why this browser cannot import now, or null when it can. */
+export function importNote({ canImport, penHeld, connected }: ImportFacts): string | null {
+	if (!canImport) return IMPORT_NEEDS_CODE;
+	if (penHeld) return IMPORT_NEEDS_PEN;
+	if (!connected) return IMPORT_NEEDS_CONNECTION;
+	return null;
+}
+
+/** What an import takes and replaces, on one kind of slot. */
+export interface ImportKind {
+	/** What it replaces for everyone, in words. */
+	replaces: string;
+	/** The file it takes, in words. */
+	file: string;
+	/** The files the browser's dialog offers. */
+	accept: string;
+	/** The type the request gives the file. */
+	mediaType: string;
+}
+
+const WHITEBOARD: ImportKind = {
+	replaces: 'canvas',
+	file: 'an Excalidraw file',
+	accept: '.excalidraw,.json,application/json',
+	mediaType: 'application/json'
+};
+
+const DIAGRAM: ImportKind = {
+	replaces: 'diagram',
+	file: 'a drawio file',
+	accept: '.drawio,.xml',
+	mediaType: 'application/xml'
+};
+
+/** Return what an import takes and replaces on this slot. */
+export function importKind(slot: number): ImportKind {
+	return isDiagramSlot(slot) ? DIAGRAM : WHITEBOARD;
+}
 
 /** The name and the type of a file, as a `File` has them. */
 export interface FileLike {
@@ -125,15 +178,17 @@ export function nameHeader(displayName: string): string {
  * Return what to tell a person whose import failed. `error` is what the call
  * threw: an `ApiError` carries the server's code.
  */
-export function importProblem(error: unknown): string {
+export function importProblem(error: unknown, kind: ImportKind): string {
 	const code =
 		typeof error === 'object' && error !== null && 'code' in error
 			? (error as { code: unknown }).code
 			: null;
 	if (code === 'view_only') return IMPORT_NEEDS_CODE;
+	// Someone else took the diagram slot's pen since the file was chosen.
+	if (code === 'pen_held') return IMPORT_NEEDS_PEN;
 	if (code === 'payload_too_large') return 'That file is larger than this segl takes.';
 	if (code === 'invalid_document' || code === 'bad_request') {
-		return 'That is not an Excalidraw file.';
+		return `That is not ${kind.file}.`;
 	}
 	if (error instanceof Error && error.message !== '') return error.message;
 	return 'segl could not import that file.';

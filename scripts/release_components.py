@@ -36,7 +36,7 @@ from release_proc import CommandError, Runner
 from release_versions import is_newer, newest_stable, parse_version, within_pin
 
 PYTHON_TABLES = ("dependencies", "dev", "build", "docs")
-WEB_TABLES = ("dependencies", "dev")
+WEB_TABLES = ("dependencies", "dev", "overrides")
 WORKFLOWS = ".github/workflows"
 CONTAINER_FILES = "deploy/**/Containerfile*"
 
@@ -50,10 +50,11 @@ IMAGE_RELEASES = {
 # Node's image carries runtime.node, and moves with it.
 NODE_IMAGE = "docker.io/library/node"
 
-# drawio's releases, on GitHub. Diagram mode serves the web files of its war
-# (D2-039), pinned with the war's SHA-256 in versions.toml's [drawio] table.
+# drawio's releases, on GitHub. Diagram mode serves the web files in this folder
+# of a release's tag (D2-039), pinned with git's hash of the folder in
+# versions.toml's [drawio] table.
 DRAWIO_REPO = "jgraph/drawio"
-DRAWIO_ASSET = "draw.war"
+DRAWIO_FOLDER = "src/main/webapp"
 
 CURRENT = "current"
 NEWER = "newer"
@@ -199,22 +200,20 @@ class Sources:
             raise LookupFailed(f"cannot resolve {repo}@{tag}: {sha!r} is not a commit")
         return sha
 
-    def release_digest(self, repo: str, tag: str, asset: str) -> str:
-        """Return the SHA-256 GitHub reports for one file of a release, in hex.
+    def tree_hash(self, repo: str, tag: str, folder: str) -> str:
+        """Return git's hash of one folder of a repository at a tag, as GitHub reports it.
 
         Raises:
-            LookupFailed: When the release or the file is missing, or has no digest.
+            LookupFailed: When GitHub finds no such folder at the tag.
         """
         try:
-            out = self.runner.run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"]).stdout
-            assets = json.loads(out)["assets"]
+            out = self.runner.run(["gh", "api", f"repos/{repo}/git/trees/{tag}:{folder}"]).stdout
+            sha = str(json.loads(out)["sha"])
         except (CommandError, ValueError, KeyError, TypeError) as exc:
-            raise LookupFailed(f"{repo} {tag}: {exc}") from exc
-        for entry in assets:
-            digest = str(entry.get("digest") or "")
-            if entry.get("name") == asset and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-                return digest.removeprefix("sha256:")
-        raise LookupFailed(f"{repo} {tag} has no {asset} with a SHA-256")
+            raise LookupFailed(f"cannot find {folder} in {repo} {tag}: {exc}") from exc
+        if not _SHA.match(sha):
+            raise LookupFailed(f"cannot find {folder} in {repo} {tag}: {sha!r} is not a hash")
+        return sha
 
     def image_digest(self, name: str, tag: str) -> str:
         """Return the digest an image's tag points at now: its index, for every platform.

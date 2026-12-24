@@ -286,7 +286,7 @@ def test_the_versions_table_names_drawio_after_segl() -> None:
     doc = {
         "project": {"name": "segl", "version": "0.7.0"},
         "runtime": {"python": "3.15.2"},
-        "drawio": {"version": "32.7.7", "sha256": "e" * 64},
+        "drawio": {"version": "32.7.7", "tree": "e" * 40},
     }
 
     table = release_notes.version_table(doc)

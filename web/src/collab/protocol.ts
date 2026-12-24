@@ -21,8 +21,9 @@ import { isWireElement, type WireElement } from './elements.ts';
 import { parseFileRefs, type FileRef } from './files.ts';
 
 /**
- * A cursor, in the canvas's own coordinates. On slot 9 it is in the diagram's,
- * with the id of the diagram's page it is on, or null when drawio named none.
+ * A cursor, in the canvas's own coordinates. On a diagram slot it is in the
+ * diagram's, with the id of the diagram's page it is on, or null when drawio
+ * named none.
  */
 export interface Cursor {
 	x: number;
@@ -31,8 +32,8 @@ export interface Cursor {
 }
 
 /**
- * The area a browser shows, in the canvas's coordinates, and on slot 9 the
- * diagram's, with its page (T18). Its width and height are more than 0.
+ * The area a browser shows, in the canvas's coordinates, and on a diagram slot
+ * the diagram's, with its page (T18). Its width and height are more than 0.
  */
 export interface View {
 	x: number;
@@ -101,9 +102,9 @@ export interface SelectionMessage {
 }
 
 /**
- * What the server sends on slots 1–8. Slot 9 reads its own `selection`, of
- * drawio's cells (`../diagram/protocol.ts`), so this one is not in
- * `ServerMessage`, which both kinds of slot read.
+ * What the server sends on a whiteboard. A diagram slot reads its own
+ * `selection`, of drawio's cells (`../diagram/protocol.ts`), so this one is
+ * not in `ServerMessage`, which both kinds of slot read.
  */
 export type WhiteboardMessage = ServerMessage | SelectionMessage;
 
@@ -252,7 +253,7 @@ function fieldsOf(text: unknown): Fields | null {
 }
 
 /**
- * Return a message the server sent on slots 1–8, or null for text that is
+ * Return a message the server sent on a whiteboard, or null for text that is
  * not one this page knows.
  */
 export function parseWhiteboardMessage(text: unknown): WhiteboardMessage | null {

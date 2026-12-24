@@ -26,11 +26,11 @@ from typing import Any
 import anyio
 import pytest
 from fastapi.testclient import TestClient
-from harness import make_settings
+from harness import DIAGRAM_SLOT, make_settings
 from starlette.testclient import WebSocketTestSession
 
 from segl.app import create_app
-from segl.diagram import DIAGRAM_SLOT, EMPTY_DIAGRAM, DiagramRoom
+from segl.diagram import EMPTY_DIAGRAM, DiagramRoom
 from segl.repository import Repository
 from segl.room import MAX_PAGE_LENGTH, Connection, Hello, Room
 

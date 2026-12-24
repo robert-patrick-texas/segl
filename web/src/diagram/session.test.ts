@@ -1053,6 +1053,16 @@ describe('loads and restores (T19)', () => {
 		expect(socket.take()).toMatchObject([{ type: 'patch', epoch: 2, base: 5, pid: 'mine-1' }]);
 	});
 
+	test('an import loads as at a join, with no view', async () => {
+		const socket = await joined();
+
+		socket.receive({ ...restored('<mxfile>imported</mxfile>', 2), imported: true });
+		await settle();
+
+		expect(frame.calls).toEqual(['load <mxfile>imported</mxfile>']);
+		expect(frame.views.at(-1)).toBeNull();
+	});
+
 	test('a restore drops what this page made of the diagram that went, and nothing waits to be saved', async () => {
 		const socket = await joined();
 		socket.receive({ type: 'saved', epoch: 1, savedAt: '2026-11-27T10:00:00.000Z', seq: 0 });

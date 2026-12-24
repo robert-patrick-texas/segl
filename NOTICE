@@ -73,7 +73,7 @@ carry that file. It carries Liberation Sans 2.1.5 in its place
 Digitized data copyright (c) 2010 Google Corporation, Copyright (c) 2012 Red
 Hat, Inc., under the SIL Open Font License 1.1.
 
-Diagram mode, on slot 9, serves drawio's editor (https://github.com/jgraph/drawio),
+Diagram mode serves drawio's editor (https://github.com/jgraph/drawio),
 Copyright (c) 2006-2026 JGraph Holdings Ltd and draw.io AG, licensed under the
 Apache License, Version 2.0. The build fetches the web files of drawio's
 release and ships them as released, but for its two settings files,

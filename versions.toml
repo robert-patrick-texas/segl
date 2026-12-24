@@ -14,20 +14,20 @@ license = "Apache-2.0"
 python = "3.15.3"
 # Node builds the frontend and runs its tests; it is not a runtime service.
 # The newest LTS release. web/.node-version mirrors it (D2-023).
-node = "26.15.0"
+node = "26.15.1"
 
 [python.dependencies]
-fastapi = "0.168.1"
-uvicorn = "0.57.0"
+fastapi = "0.168.4"
+uvicorn = "0.58.0"
 websockets = "17.4"
 
 [python.dev]
-httpx2 = "2.18.1"
+httpx2 = "2.18.2"
 pytest = "9.2.0"
 pytest-xdist = "3.9.0"
-ruff = "0.17.7"
+ruff = "0.17.8"
 shellcheck-py = "0.12.0.1"
-ty = "1.4.0"
+ty = "1.5.0"
 
 # The build backend, [build-system] requires in pyproject.toml.
 [python.build]
@@ -37,33 +37,41 @@ hatchling = "1.33.0"
 # The documentation site's converter, tools/md2html (copied from vakr).
 # Its inline script metadata (PEP 723) mirrors these pins.
 [python.docs]
-markdown-it-py = "4.3.0"
-mdit-py-plugins = "0.7.0"
+markdown-it-py = "4.4.0"
+mdit-py-plugins = "0.8.0"
 
 # web/package.json mirrors these two tables: dependencies and devDependencies.
 [web.dependencies]
 "@excalidraw/excalidraw" = "0.18.1"
 react = "19.3.1"
 react-dom = "19.3.1"
-react-router = "8.5.4"
+react-router = "8.5.5"
+
+# web/package.json's `overrides`: packages under Excalidraw, moved past a
+# release with an advisory. The tests hold every copy in the lock to these.
+[web.overrides]
+katex = "0.19.1"
+lodash-es = "4.18.1"
+nanoid = "6.0.2"
 
 [web.dev]
-"@playwright/test" = "1.66.0"
+"@playwright/test" = "1.66.1"
 "@types/node" = "26.6.12"
 "@types/react" = "19.3.4"
 "@types/react-dom" = "19.3.0"
-"@vitejs/plugin-react" = "6.3.1"
+"@vitejs/plugin-react" = "6.4.0"
 prettier = "3.10.3"
-typescript = "7.0.2"
-vite = "8.4.4"
+typescript = "7.1.2"
+vite = "8.4.6"
 vitest = "5.1.2"
 
-# drawio's editor, Diagram mode on slot 9 (D2-039), from its GitHub
-# release (jgraph/drawio). The web build fetches the release's draw.war,
-# checks it by this SHA-256, and unpacks its web files (web/scripts/drawio.ts).
+# drawio's editor, Diagram mode (D2-039), from its GitHub
+# release (jgraph/drawio). The web build fetches the archive of the release's
+# tag, checks its src/main/webapp by git's hash of that folder, and unpacks
+# the web files (web/scripts/drawio.ts).
 [drawio]
-version = "32.8.8"
-sha256 = "cc6328e611ed6c5ccb9d8573ddbe07c5c3f0b4f6a37dde02eb01ff81e121ef98"
+version = "33.0.9"
+tree = "5f8c8f6941497df44b71a7a2a9b1e6e3e559dfcd"
 
 # Filled by scripts/release.py when a newer release fails tests.
 # Example:
