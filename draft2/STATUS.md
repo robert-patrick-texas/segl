@@ -2459,3 +2459,12 @@ This file is the source of truth for what is done and what to do next. Update it
   - `js/PostConfig.js` sets the scale with `view.setScale` in the two places that used `zoomTo`. The new test gives the follower a smaller window. It fails on `04b30b8`, 2.1 pixels off, and passes now.
   - `python3 scripts/suite.py --changed` passed at 15:14: in the dev container, `6 group(s) in 5.7 minutes: 554 passed, 0 failed, 0 flaky, 0 skipped`. The final Reviewer passed the change.
   - Open: a follower whose own frame changes size is fitted again only when the leader's view changes. It was so with `zoomTo` too.
+- 2026-12-24: Version 0.17.0 is cut. The user asked for it, after the commit and push of the work above. It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at the user's terminal. Evidence:
+  - Before the cut: CI run 51659808603 and Pages run 51659808449 succeeded on `46362ff`. The tree was clean and equal to `origin/main`.
+  - `python3 scripts/release.py cut` printed ``cut 0.17.0. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 44 seconds, from 15:24:54 to 15:27:38:
+    - `known good: CI passed on 46362ff. Changed since: 0 files`. `cut` runs `check --gate` first, and it passed.
+    - `checking the version change to 0.17.0`, 4 files: pytest `2788 passed in 29.73s`, and the browser tests it chose, `36 passed` in the dev container.
+  - What it wrote: the version in `versions.toml`, `pyproject.toml`, and `uv.lock`. In `CHANGELOG.md`, the heading `## 0.17.0 — 2026-12-24` stands over what was `Unreleased`, with an empty `Unreleased` above it. The section has the summary, 2 New, 7 Changed, 4 Fixed, and 1 Additional Note.
+  - `python3 scripts/release.py notes` prints the notes of 0.17.0, 19,839 bytes. `### Lines of code` has `| **All** | **327** | **61,286** | **15,014** | **12,887** | **42,909** | **5,490** |`.
+  - The first start after the update runs migration `0005`, which empties slot 8. The Additional Note tells people to export it first. No setting, nginx file, or unit changed.
+  - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.

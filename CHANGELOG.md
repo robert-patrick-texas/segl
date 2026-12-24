@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.17.0 — 2026-12-24
+
 Slot 8 is a second diagram slot, and both diagram slots import `.drawio` files. drawio moves to 33.0.9, and fourteen more components to their newest releases. The update empties slot 8, so export what you want to keep from it first.
 
 ### New
