@@ -2468,3 +2468,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py notes` prints the notes of 0.17.0, 19,839 bytes. `### Lines of code` has `| **All** | **327** | **61,286** | **15,014** | **12,887** | **42,909** | **5,490** |`.
   - The first start after the update runs migration `0005`, which empties slot 8. The Additional Note tells people to export it first. No setting, nginx file, or unit changed.
   - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.
+- 2026-12-24: 0.17.0 is published. The user ran `publish-segl.sh`. The run's last line says every check passed, so the entry is from the log, `dist/publish-0.17.0.log`. Evidence:
+  - CI run 51661591163 and Pages run 51661591056 succeeded on `cd2c3d9`, and then `check --gate` passed at 15:40.
+  - The log holds one run, from 16:05:37, with 17 `ok` and no `FAIL`. `dist/segl_0.17.0_amd64.deb` is the package CI installed and tested. It has 83,183,252 bytes, where 0.16.0's has 86,850,476.
+  - `v0.16.0 updates to 0.17.0, from the signed files: all 39 checks passed`, at 0:25. Then came `a server on v0.16.0 takes 0.17.0 from GitHub: all 45 checks passed`, at 0:36.
+  - The last line: `done: v0.17.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.17.0^{}'` names `cd2c3d9`, and `releases/latest` is `v0.17.0`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.16.0 and 0.17.0. The older one goes only at the user's word.
