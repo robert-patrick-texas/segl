@@ -98,7 +98,8 @@ window.ICON_SERVICE_PATH = null;
 // each edit they made, such as Arrange my diagram (LayoutPicker.js). An edit
 // with nothing left to undo takes none of those calls, so one of them would
 // undo the person's step before the tool's. segl's frame has that tool off,
-// and drawio's undo toast (UndoToast.js) too, in drawio 33.0.2 and 33.0.9.
+// and drawio's undo toast (UndoToast.js) too, in drawio 33.0.2, and in each
+// theme of 33.0.9.
 (function () {
 	var turning = 0;
 	// The messages made during the undo or redo that runs now, or null.
@@ -241,6 +242,23 @@ window.ICON_SERVICE_PATH = null;
 		return result;
 	};
 })();
+
+// segl: a pick of a theme closes the label being typed first. Most changes
+// of theme show only after a reload of the page, which would lose what is
+// typed. For those, drawio leaves the label open.
+(function () {
+	var setCurrentTheme = EditorUi.prototype.setCurrentTheme;
+	EditorUi.prototype.setCurrentTheme = function () {
+		this.editor.graph.stopEditing(false);
+		return setCurrentTheme.apply(this, arguments);
+	};
+})();
+
+// segl: the Sketch theme names its font by drawio's own copy, which segl
+// serves. drawio names it by an address at Google. Its frame takes the copy
+// in place of that address, but its print window asks Google.
+Editor.sketchFonts[0].fontUrl = STYLE_PATH + '/fonts/ArchitectsDaughter-Regular.ttf';
+Editor.sketchFontSource = encodeURIComponent(Editor.sketchFonts[0].fontUrl);
 
 // segl: where the person looks and points, and the others' cursors (T18);
 // the press, the selections, and a load that keeps the page (T19).
@@ -687,7 +705,16 @@ window.ICON_SERVICE_PATH = null;
 		});
 		// drawio fires this after each patch and load from the page.
 		ui.addListener('embedLoaded', function (sender, event) {
-			if (keeping != null && event.getProperty('action') === 'load') {
+			var loaded = event.getProperty('action') === 'load';
+			// The toolbars of the Simple and Sketch themes are drawn before the
+			// first load, when the frame can edit nothing. In a frame, drawio does
+			// not draw them again after it. So they stay grey, and Sketch shows no
+			// menu of the pages. These two events draw them again.
+			if (loaded) {
+				ui.fireEvent(new mxEventObject('lockedChanged'));
+				ui.editor.fireEvent(new mxEventObject('pagesPatched', 'patches', []));
+			}
+			if (keeping != null && loaded) {
 				var kept = keeping;
 				keeping = null;
 				comeBack(kept);

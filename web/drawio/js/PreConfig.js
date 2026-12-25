@@ -21,7 +21,8 @@
  * segl's copy of drawio's js/PreConfig.js, a settings file a site may
  * replace (D2-039). drawio loads it before its own code. The build lays it
  * over the release's file (web/scripts/drawio.ts). It sets what the
- * release's file sets, and one thing more: the shape sets shown at first.
+ * release's file sets, and two things more: the shape sets shown at first,
+ * and the grid and page view of a new page.
  */
 // Overrides of global vars need to be pre-loaded
 window.DRAWIO_PUBLIC_BUILD = true;
@@ -33,7 +34,13 @@ window.DRAWIO_LIGHTBOX_URL = null;
 window.DRAW_MATH_URL = 'math4/es5';
 // segl: drawio's default sets, with Network and Cisco among them. More
 // Shapes adds others, and drawio remembers a person's choice.
+//
+// The grid and the page view belong to a page, for everyone. The Simple and
+// Sketch themes would start a page without them, on a person's own choice of
+// theme. So a new page starts with both in every theme, as in Classic.
 window.DRAWIO_CONFIG = {
-	defaultLibraries: 'general;basic;arrows2;flowchart;network;cisco19'
+	defaultLibraries: 'general;basic;arrows2;flowchart;network;cisco19',
+	defaultGridEnabled: true,
+	defaultPageVisible: true
 };
 urlParams['sync'] = 'manual';

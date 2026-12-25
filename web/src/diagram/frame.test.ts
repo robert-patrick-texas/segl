@@ -331,10 +331,12 @@ test('drawio’s page is under segl’s root, in embed mode, with nothing outsid
 		proto: 'json',
 		stealth: '1',
 		lockdown: '1',
-		pwa: '0'
+		pwa: '0',
+		themes: '1'
 	});
-	// offline=1 would turn on drawio's service worker.
+	// offline=1 would turn on drawio's service worker, and ui would hide the Theme menu.
 	expect(parameters.has('offline')).toBe(false);
+	expect(parameters.has('ui')).toBe(false);
 });
 
 describe('a person’s view and typing', () => {

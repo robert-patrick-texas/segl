@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Each person can pick drawio's theme in Diagram mode. Classic stays the default.
+
+### New
+
+- Diagram mode has drawio's themes: Classic, Simple, Minimal, Sketch, and Atlas. A person picks one in drawio's menu, under `Settings`, `Theme`. When drawio then asks for a restart, reload the page to see the theme. The choice is that person's own, in their browser, for slots 8 and 9. People on different themes work on one diagram together. What a person draws takes the style of their theme, and everyone sees it so. In Sketch, that is a hand-drawn font and curved links. In Simple, it is curved links. A person who picks no theme stays on Classic (D-008). T-037 in the test plan runs it in the Sketch theme.
+
 ## 0.17.0 — 2026-12-24
 
 Slot 8 is a second diagram slot, and both diagram slots import `.drawio` files. drawio moves to 33.0.9, and fourteen more components to their newest releases. The update empties slot 8, so export what you want to keep from it first.

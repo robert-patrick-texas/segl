@@ -48,10 +48,14 @@ export async function openDiagram(page: Page, path = `s/${SLOTS.diagram}`): Prom
 	await diagramReady(page);
 }
 
-/** Wait until the page's drawio and its room are ready, after a load of the page. */
-export async function diagramReady(page: Page): Promise<void> {
+/**
+ * Wait until the page's drawio and its room are ready, after a load of the
+ * page. `rectangle` is the control that draws one: in the Sketch theme it is
+ * on the toolbar, and the shape panel is closed (T-037).
+ */
+export async function diagramReady(page: Page, rectangle = shapes(page).first()): Promise<void> {
 	await page.waitForFunction(() => window.SEGL_DIAGRAM !== undefined);
-	await expect(shapes(page).first()).toBeVisible({ timeout: DRAWIO_START_MS });
+	await expect(rectangle).toBeVisible({ timeout: DRAWIO_START_MS });
 	await expectLive(page);
 }
 
@@ -75,8 +79,8 @@ export async function expectVertices(page: Page, count: number): Promise<void> {
 }
 
 /** Draw one rectangle. drawio puts it in the middle of the view and selects it. */
-export async function drawShape(page: Page): Promise<void> {
-	await shapes(page).first().click();
+export async function drawShape(page: Page, rectangle = shapes(page).first()): Promise<void> {
+	await rectangle.click();
 }
 
 /** What the bar says of the pen. */
@@ -288,9 +292,9 @@ export function placeOf(
  * Draw one rectangle, and return its id once the frame holds it. It is left
  * selected, as drawio leaves it. Nobody else may draw meanwhile.
  */
-export async function drawCell(page: Page): Promise<string> {
+export async function drawCell(page: Page, rectangle?: Locator): Promise<string> {
 	const before = new Set((await contentOf(page)).cells.map((cell) => cell.id));
-	await drawShape(page);
+	await drawShape(page, rectangle);
 	let added: DiagramCell[] = [];
 	await expect
 		.poll(

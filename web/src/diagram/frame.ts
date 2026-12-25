@@ -151,8 +151,8 @@ export const EMBED_PARAMETERS =
 	// Embed mode, its JSON protocol, and no Save or Exit button: the
 	// diagram is saved as it changes. stealth and lockdown keep drawio from
 	// offering anything that reaches another site, and pwa=0 keeps its
-	// service worker off.
-	'embed=1&proto=json&noSaveBtn=1&noExitBtn=1&saveAndExit=0&stealth=1&lockdown=1&pwa=0';
+	// service worker off. themes=1 puts the Theme menu in drawio's Settings.
+	'embed=1&proto=json&noSaveBtn=1&noExitBtn=1&saveAndExit=0&stealth=1&lockdown=1&pwa=0&themes=1';
 
 /** Return the address of drawio's page under segl's root URL. */
 export function drawioAddress(root: URL): string {
