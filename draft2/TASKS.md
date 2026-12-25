@@ -1010,3 +1010,84 @@ As built (2026-12-07):
 - What the fix does not change: the script ignores a second stop, but at a terminal a second Ctrl+C or `kill %1` still reaches a short command, as it would without the script. A parent cannot move its child to another group after the child's exec (`EACCES`), so no code avoids that. A SIGKILL to the script alone still leaves its short command running, as it did in the foreground before. The `fg` case is for short commands, such as `scripts/release.py`'s `ssh-keygen`: the suite's long commands are sessions of their own, with no terminal, before and after the task.
 - Found in T21, and fixed: two browser runs at once in the dev container lost each other's image. A build in another tree moved the `segl-dev` tag, Docker's containerd image store then deleted the earlier image, and a run by its id failed with `No such image` (3 of 5 runs at once; also with two plain builds in a row). Each run of `scripts/e2e.py` now gives its image a name of its own beside `segl-dev`, runs that name, and removes it after.
 - Found, and not changed: segl's bar grows about 5 pixels for some 200 ms after a page is added on slot 9, which resizes drawio's frame for that moment. And the stop tests' `scripts/e2e.py` cases can fail when another process takes a port of their group before the script checks it (`_group_base`, unchanged by T21): once in 18 runs here, while other tests ran. The bar was fixed on 2026-12-07, outside the queue: the status keeps one width while a slot saves, and the version never takes a row of its own. The port race was fixed on 2026-12-07, outside the queue: the stop tests hold their group's ports while they run. Both failures seen fit another cause than the one named here: the script's own check connecting to itself. That was not proven.
+
+## T22 — Excalidraw's newer builds on the whiteboards
+
+- Status: queued
+- Requires: T21
+- Requirements: S-001 and S-002 (the whiteboards' editor, live), S-011 (import and export), S-014 (nothing from another host), S-021 and S-023 (follow, and the others' selections), S-024 and S-025 (web pages), N-001 to N-005 (network objects), and none for the release script (`docs/RELEASING.md`)
+- Read: the STATUS entry that queued T22, and those of 0.15.2, 0.15.3, 0.16.0, and 0.18.0; `docs/DECISIONS.md` D2-025, D2-026, D2-031, D2-041, D2-042, and D2-043; `docs/RELEASING.md` (policy, `check`, and `upgrade`); `web/src/canvas/`; `web/licenses/README.md`; `scripts/release_components.py`, `scripts/release_versions.py`, and `scripts/release_upgrade.py`; Excalidraw's own `CHANGELOG.md`, its `Unreleased` section; and the editor's own code in the build it moves to, before a sentence here or in a document says what the editor does
+
+Added on 2026-12-25 at the user's request. The whiteboards move from Excalidraw 0.18.1 to the newest build under npm's `next` tag, and stay current from then on. 0.18.1 is the code of March 2025 with one security fix. excalidraw.com served the `next` build of 2026-12-17 on the day this was queued.
+
+What a person can do after it:
+
+- Go on typing in a text while another person moves it, and keep the words, in most orders of events (below).
+- Use the newer editor's tools, sticky notes and the minimap among them.
+- Open every board drawn before the update, with its arrows still tied to their shapes.
+
+The move (D2-025):
+
+- Move to the newest `next` build on the day of the work. `versions.toml`, `web/package.json`, and the lock file hold its exact version. The package stays unmodified.
+- segl imports `@excalidraw/excalidraw` alone, and none of the packages under it, for types too.
+- A trial on 2026-12-25 found these changes in what segl calls. `excalidrawAPI` is now `onExcalidrawAPI`, and gives null when the editor goes. The page holds `userToFollow` and draws the follow sign itself (`viewportStatusFrame`). `serializeAsJSON` keeps deleted elements. `ToggleTheme` needs `allowSystemTheme`. Two types moved.
+- Remove from `[web.overrides]` each package that is no longer in the tree. In the trial, `katex` and `lodash-es` were gone, and `nanoid` stayed. `npm audit` finds nothing.
+- `web/licenses/`: remove each text that is for no package in the build. Read the licenses of the packages and fonts that are new.
+
+The guard, before anything else ships (`readable` in `web/src/canvas/scene.ts`):
+
+- In the trial, an arrow with no `points` passed the guard, and the slot then never loaded. It was 1 of 27 damaged elements tried. With 0.18.1, segl leaves that arrow out and the slot loads.
+- Measure every rule of the guard again, by the new build's own restore and drawing. The rules are `FIELDS`, the bound of 1,000,000, and the pattern's lines.
+- Measure what is new as well: the type `stickynote`, an ellipse's `arc`, and a `fontFamily` that is text. A binding's `mode` and a freehand line's `strokeOptions` are new too.
+- No element from a file, a socket, or a stored scene stops a page from loading its slot. A text that names a Google font asks no other host for it (S-014).
+
+Boards drawn before it:
+
+- A scene drawn on 0.18.1 is kept as a test file: tied arrows, labels, a frame, an image, a web page, and network objects. It loads in the new editor with every element and tie, and so does an older revision from History.
+- The new editor writes an arrow's tie as `mode` and `fixedPoint`, where 0.18.1 writes `focus` and `gap`. In the trial each editor read the other's, and the tie stayed.
+- A page still open on the old version shows a sticky note's text and not the note. The server keeps the note. Such a page already says to reload (S-022). The release notes say it only if a person can lose something.
+
+Typing in a text while another person moves it:
+
+- In the trial, 128 orders of events ran on both versions, three times or more each. 0.18.0 lost words that no rule asks for in 189 of 477 runs, and the new build in 77 of 449. The typist's page now takes the other person's copy, and writes its own words over it.
+- What is left: the typist leaves the text while the drag goes on, or the network is slow or gone. This task does not have to fix those. It measures them again and records them.
+- No order loses words that 0.18.0 keeps, except where two people change the words of one text. The user accepted that loss on 2026-12-25.
+- segl's own code for a text being typed (`typing` and `aside` in `web/src/canvas/editor.ts`) was written for the old rule. Keep what a test still needs, and remove the rest.
+- Browser tests hold the plain cases: a move, a color, and a size, each while another person types.
+
+Web pages (D2-042, D2-043):
+
+- The editor's own list of sites has 17 names. Google Drive, Microsoft Forms, and Instagram are new.
+- segl's list, its unit test, and the table in `docs/DEPLOY.md` follow it. No site's script runs in segl's page.
+
+What the browser suite found in the trial: 501 of 563 passed. The 62 failures came from 22 tests, and 11 of those passed once the port was corrected. The other 11, to fix in the code or in the test:
+
+- Follow, three tests: the follower's scroll does not end the follow, and neither does the sign's own stop (S-021). The third uses a zoom button that is gone.
+- The import guard and the ties, four tests.
+- Alt-drag now moves the copy and leaves the source in place. The copy still gets the new object id (N-003).
+- After a viewer's right-click on a shape, the page never says that the selection ended (S-023).
+- The Help dialog has no close button where the test looks for one.
+- The editor's empty scene has a new key, `lockedMultiSelections` (`src/segl/empty_scene.json`).
+
+The release script, for Excalidraw alone (`docs/RELEASING.md`):
+
+- `check` reads the version that npm's `next` tag names. The pin is current when it is that version. By SemVer such a build is older than 0.18.1, so the script does not compare the two by number.
+- `upgrade` moves it with the whole suite, as it does drawio, and holds it when the suite fails.
+- A newer build is listed and never fails `check --gate`, so it stops neither `cut` nor `publish`. It waits for the next release's `upgrade`. This is the user's word of 2026-12-25, and it differs from drawio.
+- `check` also says when npm's `latest` tag names a stable release newer than 0.18.1. Whether segl goes back to stable releases then is the user's choice.
+
+Before the commit, the user sees screenshots of the toolbar, the new tools, and the follow sign. They show a wide page and a narrow one.
+
+Tests:
+
+- Browser, in the dev container: every test above, the scene drawn on 0.18.1, the damaged elements, and the plain typing cases.
+- Vitest: the list of sites against the new build, and the guard's rules.
+- pytest: the release script's rules for this package, the exact pins, the overrides, and the license texts.
+- Each new test fails on the code before the task, or on a deliberate fault, in a scratch copy.
+- Measure, and record beside 0.18.0: the package's size, the time to open a slot, and panning a board of 3,000 shapes.
+
+Documents: D2-025 (which builds segl takes, and why), D2-026, D2-031, D2-041, D2-042, and D2-043 where the editor's behavior changed; `docs/RELEASING.md` (the policy, `check`, `upgrade`, and the gate); `docs/DEPLOY.md` (the new sites); `docs/TEST-PLAN.md`; `draft2/AGENTS.md`, rule 7; `web/licenses/README.md`; `NOTICE` if a license asks for it; and `CHANGELOG.md`.
+
+Acceptance: the new tests pass, `python3 scripts/suite.py` passes whole, with the browser tests in the dev container, `deploy/debian/package-test.sh` passes, and ruff, ty, and the web checks pass.
+
+Out of scope, for T23 or later: a full fix of the typing orders left, the editor's smoother cursors and animated moves (`updateCollaboratorPointer`, `animateTransforms`), fonts from Google, segl's device and link kinds in drawio's library, and a smaller package.
