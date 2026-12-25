@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.18.0 — 2026-12-25
+
 Each person can pick drawio's theme in Diagram mode. Classic stays the default.
 
 ### New
