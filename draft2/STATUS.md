@@ -2496,3 +2496,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py notes` prints the notes of 0.18.0, 16,028 bytes. `### Lines of code` has `| **All** | **328** | **61,519** | **15,077** | **12,903** | **43,126** | **5,490** |`.
   - `git diff --stat v0.17.0 HEAD -- deploy src/segl` lists nothing. No setting, nginx file, or unit changed, and there is no migration. The WebSocket's messages are as they were.
   - Not done: the tag, the signature, and the GitHub Release. They are `python3 scripts/release.py publish`, in the user's own terminal (`publish-segl.sh`), once CI has passed on this commit.
+- 2026-12-25: 0.18.0 is published. The user ran `publish-segl.sh`. The run's last line says every check passed, so the entry is from the log, `dist/publish-0.18.0.log`. Evidence:
+  - CI run 51738066131 and Pages run 51738066228 succeeded on `65d2fc2`, and then `check --gate` passed at 01:28.
+  - The log holds one run, from 04:04:43, with 17 `ok` and no `FAIL`. `dist/segl_0.18.0_amd64.deb` is the package CI installed and tested. It has 83,177,162 bytes.
+  - `v0.17.0 updates to 0.18.0, from the signed files: all 39 checks passed`, at 0:24. Then came `a server on v0.17.0 takes 0.18.0 from GitHub: all 45 checks passed`, at 0:33.
+  - The last line: `done: v0.18.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.18.0^{}'` names `65d2fc2`, and `releases/latest` is `v0.18.0`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.17.0 and 0.18.0. The older one goes only at the user's word.
