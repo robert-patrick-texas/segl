@@ -18,6 +18,7 @@ The whiteboards move to Excalidraw's newer builds, with sticky notes, a minimap,
 - Pasted lines become one text, with an offer to split them. Before, each line was a text of its own.
 - The release script follows Excalidraw's builds. `check` lists a newer build and does not fail the gate for it. `upgrade` tries it with the whole suite. `check` also says when a stable release newer than 0.18.1 is out.
 - The pins of KaTeX and lodash-es are gone from `[web.overrides]`, since neither is under Excalidraw any more.
+- fastapi 0.168.5, moved by `scripts/release.py upgrade` after the whole suite passed with it. Nothing is held.
 
 ### Fixed
 
