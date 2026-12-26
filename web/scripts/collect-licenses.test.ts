@@ -26,6 +26,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { WEB_ROOT, describePackage, type BundledPackage } from './bundled-packages.ts';
 import {
+	COMPILED_IN,
 	KEPT,
 	KEPT_PACKAGES,
 	collectFonts,
@@ -266,6 +267,58 @@ test("the pinned editor's packages say what is inside them", () => {
 	expect(withInside([common]).map(({ name }) => name)).toEqual(
 		expect.arrayContaining(['@excalidraw/common', 'nanoid', 'tinycolor2'])
 	);
+});
+
+test("each project in Excalidraw's font code has its text, and no text is for nothing", () => {
+	const dev = join(WEB_ROOT, 'node_modules', '@excalidraw', 'excalidraw', 'dist', 'dev');
+	const notices = new Set<string>();
+	const versions: string[] = [];
+	for (const file of readdirSync(dev).filter((name) => name.endsWith('.map'))) {
+		const map = JSON.parse(readFileSync(join(dev, file), 'utf8')) as {
+			sources: string[];
+			sourcesContent: string[];
+		};
+		map.sources.forEach((source, i) => {
+			if (!source.startsWith('../../subset/')) return;
+			const text = map.sourcesContent[i]!;
+			for (const [line] of text.matchAll(/^Copyright .*$/gm)) notices.add(line);
+			for (const [, version] of text.matchAll(/^\* @version (.*)$/gm)) versions.push(version!);
+		});
+	}
+	const kept = COMPILED_IN.map(
+		({ folder }) =>
+			readFileSync(join(WEB_ROOT, folder, 'LICENSE'), 'utf8').match(/^Copyright .*$/m)?.[0]
+	);
+
+	// When this fails, read what the new build's font code says, and correct COMPILED_IN.
+	expect([...notices].sort()).toEqual([...kept].sort());
+	// The WebAssembly names its version. The file of subset-font names a commit.
+	expect(versions.sort()).toEqual(
+		COMPILED_IN.slice(1)
+			.map(({ version }) => version)
+			.sort()
+	);
+	expect(readdirSync(join(KEPT, 'compiled')).sort()).toEqual(
+		COMPILED_IN.map(({ name }) => name).sort()
+	);
+	const target = join(root, 'out');
+	collectPackages(COMPILED_IN, target);
+	expect(readdirSync(join(target, 'harfbuzzjs@0.3.6')).sort()).toEqual([
+		'COPYING-harfbuzz',
+		'COPYING-musl',
+		'LICENSE',
+		'LICENSE-emscripten'
+	]);
+	expect(readdirSync(join(target, 'fonteditor-core@2.4.0')).sort()).toEqual([
+		'COPYING-musl',
+		'LICENSE',
+		'LICENSE-brotli',
+		'LICENSE-emscripten',
+		'LICENSE-libcxx',
+		'LICENSE-libcxxabi',
+		'LICENSE-woff2',
+		'LICENSE-woff2wasm'
+	]);
 });
 
 test("each font family's kept texts are copied", () => {

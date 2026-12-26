@@ -80,7 +80,7 @@ Comment: opentelemetry-api, which fastapi depends on. The full text is in the
 
 Files: opt/segl/app/web/dist/*
 Copyright: 2026 segl contributors; and the authors of the bundled packages
-License: Apache-2.0 and MIT and ISC and BSD-3-Clause and 0BSD and Zlib and CC0-1.0
+License: Apache-2.0 and MIT and ISC and BSD-3-Clause and 0BSD and Zlib and CC0-1.0 and MIT-Modern-Variant
 Comment:
  The web application, built from web/ with Vite. Its minified files hold
  segl's own code (Apache-2.0) together with Excalidraw
@@ -236,6 +236,11 @@ License: 0BSD
 
 License: Zlib
  The full text, with its copyright notice, is in the pako folder under
+ /usr/share/doc/segl/web-licenses/.
+
+License: MIT-Modern-Variant
+ The license of HarfBuzz, which is compiled into Excalidraw's font code. The
+ full text, with its copyright notices, is in the harfbuzzjs folder under
  /usr/share/doc/segl/web-licenses/.
 
 License: CC0-1.0

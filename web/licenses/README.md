@@ -2,7 +2,7 @@
 
 The web build bundles npm packages and carries the editor's fonts. Whoever passes the build on must pass their license texts on too. Most npm packages ship their own text, and `web/scripts/collect-licenses.ts` copies it. This folder holds the texts for what ships none.
 
-`collect-licenses.ts` fails when a bundled package or a font has no text, and when a text here is for nothing in the build. pytest runs it against the real build (`tests/test_package.py`), and the package build runs it (`deploy/debian/build.sh`). The `.deb` installs the result under `/usr/share/doc/segl/`.
+`collect-licenses.ts` fails when a bundled package or a font has no text, and when a text in `packages/` or `fonts/` is for nothing in the build. pytest runs it against the real build (`tests/test_package.py`), and the package build runs it (`deploy/debian/build.sh`). The `.deb` installs the result under `/usr/share/doc/segl/`.
 
 Each text is copied as its source has it. Fetched on 2026-11-13.
 
@@ -17,6 +17,27 @@ These npm packages have no license file in their npm files. Each names MIT in it
 Some packages come inside another one's files. `@excalidraw/common` holds `tinycolor2`, for one. The web build sees the outer package alone. So `collect-licenses.ts` reads the inner names and versions from the source maps in the outer package's `dist/dev`, and copies each inner package's text too. It takes the text from the copy npm installed. That copy is of another version when `versions.toml` overrides it, as it does for `nanoid`. An override does not change the code inside.
 
 `@excalidraw/fractional-indexing` names CC0-1.0 in its `package.json`, and its license file is Excalidraw's MIT text. segl copies that file. CC0 asks for no notice.
+
+## Code compiled into Excalidraw
+
+Excalidraw's font code makes a font smaller for an export. It holds a file from one project and WebAssembly from two more. Its own sources name them, and npm installs none of them. Their texts are in `compiled/`, and `COMPILED_IN` in `collect-licenses.ts` lists them. Fetched on 2026-12-25.
+
+| Project | License | File in `compiled/` | Source of the text |
+|---|---|---|---|
+| `subset-font` 2.3.0 | BSD-3-Clause | `subset-font/LICENSE` | `LICENSE` in <https://github.com/papandreou/subset-font>, at the commit that Excalidraw's source names |
+| `harfbuzzjs` 0.3.6 | MIT | `harfbuzzjs/LICENSE` | `LICENSE` in its npm files. It still names two files under Apache-2.0, which 0.3.6 no longer has. |
+| HarfBuzz, in `harfbuzzjs` | MIT-Modern-Variant | `harfbuzzjs/COPYING-harfbuzz` | `COPYING` in <https://github.com/harfbuzz/harfbuzz>, at the commit that `harfbuzzjs` 0.3.6 names |
+| `fonteditor-core` 2.4.0 | MIT | `fonteditor-core/LICENSE` | `LICENSE` in its npm files |
+| woff2-wasm, in `fonteditor-core` | MIT | `fonteditor-core/LICENSE-woff2wasm` | `LICENSE` in <https://github.com/alimilhim/woff2-wasm> |
+| WOFF2, in `fonteditor-core` | MIT | `fonteditor-core/LICENSE-woff2` | `LICENSE` in <https://github.com/google/woff2> |
+| Brotli, in `fonteditor-core` | MIT | `fonteditor-core/LICENSE-brotli` | `LICENSE` in <https://github.com/google/brotli> |
+| Emscripten, in both | MIT or NCSA | `LICENSE-emscripten` | `LICENSE` in <https://github.com/emscripten-core/emscripten>, at tag 1.38.48 |
+| musl, in both | MIT | `COPYING-musl` | `system/lib/libc/musl/COPYRIGHT` there, and at tag 3.1.16 for `harfbuzzjs` |
+| libc++ and libc++abi, in `fonteditor-core` | MIT or NCSA | `fonteditor-core/LICENSE-libcxx`, `fonteditor-core/LICENSE-libcxxabi` | `LICENSE.TXT` in `system/lib/libcxx` and `system/lib/libcxxabi` there |
+
+The Readme in `woff2src/` of `fonteditor-core`'s repository says to build with Emscripten 1.38.48. The build file of `harfbuzzjs` 0.3.6 names 3.1.16, where Emscripten's own license is the same. Where a project offers a choice, segl takes MIT.
+
+A Vitest test holds the three projects to the notices in the pinned build's sources, and `harfbuzzjs` and `fonteditor-core` to the versions there. Those sources do not name what is compiled into the two. So look again when a version or `subset-font`'s commit changes.
 
 ## Fonts
 

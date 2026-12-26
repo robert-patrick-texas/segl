@@ -24,12 +24,14 @@
  *   `name@version`, with that package's license and notice files, and
  *   `PACKAGES.txt`, the list. A package whose npm files have no license text
  *   gets the one kept in `licenses/packages/`. A package whose code is inside
- *   another's files is one of them (`withInside`).
+ *   another's files is one of them (`withInside`), and so is a project whose
+ *   code Excalidraw compiled into its own (`COMPILED_IN`).
  * - FONTS_DIR gets a folder for each font family the editor ships, from
  *   `licenses/fonts/`. The npm package has no license text for any of them.
  *
- * It fails when a package or a font has no text, and when a kept text is for
- * nothing in the build.
+ * It fails when a package or a font has no text, and when a text in
+ * `licenses/packages/` or `licenses/fonts/` is for nothing in the build. A
+ * Vitest test holds `licenses/compiled/` to the pinned editor.
  */
 import {
 	copyFileSync,
@@ -68,6 +70,18 @@ const LEGAL = /^(licen[cs]e|copying|notice)(-[a-z0-9]+)?(\.(md|txt))?$/i;
 export const KEPT_PACKAGES: readonly (readonly [string, string])[] = [
 	['@radix-ui/', 'radix-ui.txt']
 ];
+
+/**
+ * The projects whose code is in Excalidraw's font code, as its own sources say.
+ * It took a file from the first, and WebAssembly from the other two. npm installs
+ * none of them, so their texts are in `licenses/compiled/`, each with those of
+ * the projects compiled into it.
+ */
+export const COMPILED_IN: readonly BundledPackage[] = [
+	{ name: 'subset-font', version: '2.3.0', license: 'BSD-3-Clause' },
+	{ name: 'harfbuzzjs', version: '0.3.6', license: 'MIT' },
+	{ name: 'fonteditor-core', version: '2.4.0', license: 'MIT' }
+].map((entry) => ({ ...entry, folder: `licenses/compiled/${entry.name}` }));
 
 /** Return the names of a folder's license and notice files, sorted. */
 export function legalFiles(folder: string): string[] {
@@ -225,7 +239,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		console.error('usage: node scripts/collect-licenses.ts PACKAGES_DIR FONTS_DIR');
 		process.exit(2);
 	}
-	const packages = collectPackages(withInside(readBundled()), packagesDir);
+	const packages = collectPackages(withInside([...readBundled(), ...COMPILED_IN]), packagesDir);
 	const fonts = collectFonts(fontsDir);
 	const problems = [...packages.problems, ...fonts.problems];
 	for (const problem of problems) console.error(`collect-licenses: ${problem}`);

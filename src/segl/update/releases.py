@@ -26,6 +26,7 @@ trusted. They go through ``--proxy`` or ``update_proxy`` when one is set,
 and through ``https_proxy`` from the environment otherwise.
 """
 
+import http.client
 import json
 import os
 import ssl
@@ -141,14 +142,17 @@ class Https:
 
         Raises:
             ReleaseError: When the host cannot be reached, its certificate is
-                not trusted, the answer is an error or too long, or GitHub's
-                rate limit is used up.
+                not trusted, the answer is an error, not whole, or too long, or
+                GitHub's rate limit is used up.
         """
         try:
             with self._open(url) as answer:
                 body = answer.read(MAX_ANSWER_BYTES + 1)
-        except OSError as exc:
-            raise ReleaseError(f"{url}: {exc}") from exc
+                # Python says nothing of a body shorter than its Content-Length.
+                if answer.length and len(body) <= MAX_ANSWER_BYTES:
+                    raise ReleaseError(f"{url}: no usable answer ({answer.length} bytes missing)")
+        except (OSError, http.client.HTTPException) as exc:
+            raise ReleaseError(f"{url}: {_reason(exc)}") from exc
         if len(body) > MAX_ANSWER_BYTES:
             raise ReleaseError(f"{url}: the answer is longer than {MAX_ANSWER_BYTES} bytes")
         return body
@@ -168,9 +172,11 @@ class Https:
                     if written > MAX_PACKAGE_BYTES:
                         raise ReleaseError(f"{url}: longer than {MAX_PACKAGE_BYTES} bytes")
                     handle.write(block)
+                if answer.length:
+                    raise ReleaseError(f"{url}: no usable answer ({answer.length} bytes missing)")
             os.replace(part, dest)
-        except OSError as exc:
-            raise ReleaseError(f"{url}: {exc}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise ReleaseError(f"{url}: {_reason(exc)}") from exc
         finally:
             part.unlink(missing_ok=True)
 
@@ -184,14 +190,20 @@ class Https:
             if exc.code in (403, 429) and exc.headers.get("X-RateLimit-Remaining") == "0":
                 raise ReleaseError(_rate_limit(exc.headers.get("X-RateLimit-Reset"))) from exc
             raise ReleaseError(f"{url}: HTTP {exc.code} {exc.reason}") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        except (OSError, http.client.HTTPException) as exc:
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else _reason(exc)
             if isinstance(reason, ssl.SSLCertVerificationError):
                 raise ReleaseError(
                     f"{url}: the certificate is not trusted ({reason.verify_message}); "
                     f"{UNTRUSTED_HINT}"
                 ) from exc
             raise ReleaseError(f"{url}: {reason}") from exc
+
+
+def _reason(exc: Exception) -> Exception | str:
+    """Return what went wrong. Python's text for an answer that is not HTTP can
+    be what the host sent, so it is quoted."""
+    return exc if isinstance(exc, OSError) else f"no usable answer ({exc!r})"
 
 
 def _rate_limit(reset: str | None) -> str:

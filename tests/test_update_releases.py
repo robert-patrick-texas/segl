@@ -57,6 +57,10 @@ class _GitHub(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         site = cast(_Site, self.server)
         site.requests.append((self.path, dict(self.headers)))
+        if self.path in site.raw:
+            self.wfile.write(site.raw[self.path])
+            self.close_connection = True
+            return
         status, headers, body = site.routes.get(self.path, (404, {}, b"not found"))
         self.send_response(status)
         for name, value in headers.items():
@@ -78,6 +82,8 @@ class _Site(http.server.ThreadingHTTPServer):
         context.load_cert_chain(*certificate)
         self.socket = context.wrap_socket(self.socket, server_side=True)
         self.routes: dict[str, tuple[int, dict[str, str], bytes]] = {}
+        # Paths whose whole answer is these bytes, HTTP or not.
+        self.raw: dict[str, bytes] = {}
         self.requests: list[tuple[str, dict[str, str]]] = []
 
     @property
@@ -336,6 +342,35 @@ def test_an_answer_that_is_too_long_is_refused(
     with pytest.raises(ReleaseError, match="longer than 1000 bytes"):
         Https(context=trusting).download(f"{site.base}/long", tmp_path / "long")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        (b"\x1b[2Jnot HTTP\r\n\r\n", r"BadStatusLine\('\\x1b\[2Jnot HTTP"),
+        (b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc", "IncompleteRead"),
+        (b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc", r"6 bytes missing\)"),
+    ],
+)
+def test_a_broken_answer_is_an_error_and_leaves_nothing_behind(
+    site: _Site, trusting: ssl.SSLContext, tmp_path: Path, answer: bytes, said: str
+) -> None:
+    """A firewall or a proxy can answer in GitHub's place, or cut the answer off."""
+    site.raw["/broken"] = answer
+    broken = rf"^{site.base}/broken: no usable answer \({said}"
+
+    with pytest.raises(ReleaseError, match=broken):
+        Https(context=trusting).get(f"{site.base}/broken")
+    with pytest.raises(ReleaseError, match=broken):
+        Https(context=trusting).download(f"{site.base}/broken", tmp_path / "broken")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_connection_closed_with_no_answer_says_so(site: _Site, trusting: ssl.SSLContext) -> None:
+    site.raw["/closed"] = b""
+
+    with pytest.raises(ReleaseError, match=r"/closed: Remote end closed connection without"):
+        Https(context=trusting).get(f"{site.base}/closed")
 
 
 def test_a_used_up_rate_limit_says_when_it_starts_again(

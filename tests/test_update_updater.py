@@ -25,6 +25,7 @@ import http.server
 import json
 import os
 import shutil
+import socketserver
 import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -515,6 +516,36 @@ def test_a_version_that_answers_as_another_is_a_failure(machine: Machine) -> Non
     assert updater_.update(None, yes) == 1
 
     assert "segl.service did not answer as 9.0.2 within 6 s (it answers as 9.0.1)" in machine.text()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [b"not HTTP\r\n\r\n", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc"],
+)
+def test_a_version_whose_answer_is_broken_is_a_failure(machine: Machine, answer: bytes) -> None:
+    """The update goes back to the version before, and ends in no traceback."""
+    machine.release(NEW)
+    updater_ = machine.updater()
+
+    class Broken(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            while self.rfile.readline().strip():
+                pass
+            self.wfile.write(answer)
+
+    with socketserver.TCPServer(("127.0.0.1", 0), Broken) as server:
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        port = server.server_address[1]
+        updater_.probe = lambda url: (
+            local_get(f"http://127.0.0.1:{port}/")
+            if machine.package == NEW
+            else machine._probe(url)
+        )
+        assert updater_.update(None, yes) == 1
+        server.shutdown()
+
+    assert "did not answer as 9.0.2 within 6 s (no usable answer (" in machine.text()
+    assert machine.said[-1] == "segl update: 9.0.1 answers again"
 
 
 def test_a_unit_that_systemd_gave_up_on_is_not_waited_for(machine: Machine) -> None:

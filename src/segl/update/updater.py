@@ -48,6 +48,7 @@ the new ``segl``.
 
 import contextlib
 import fcntl
+import http.client
 import json
 import os
 import shutil
@@ -96,10 +97,17 @@ class _Failed(Exception):
 
 
 def local_get(url: str) -> bytes:
-    """Ask segl on this host, directly: never through a proxy from the environment."""
+    """Ask segl on this host, directly: never through a proxy from the environment.
+
+    Raises:
+        OSError: When nothing answers, or the answer is an error or not HTTP.
+    """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(url, timeout=5) as answer:
-        return answer.read(65536)
+    try:
+        with opener.open(url, timeout=5) as answer:
+            return answer.read(65536)
+    except http.client.HTTPException as exc:
+        raise ConnectionError(f"no usable answer ({exc!r})") from exc
 
 
 def _now() -> datetime:

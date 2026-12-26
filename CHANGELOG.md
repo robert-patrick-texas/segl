@@ -26,6 +26,8 @@ The whiteboards move to Excalidraw's newer builds, with sticky notes, a minimap,
 - A person who may only look sees no panel for a network object. Where the menu opens after the release, a right-click on one showed the panel, and its buttons changed the drawing in that browser alone. T-022 in the test plan holds it.
 - The panel for a network object moves beside the editor's Properties. Before, Properties covered it.
 - With `embed_sites` set, a link such as `https://youtube.com/@someone` names the entry that is missing. Before, the box could stay empty.
+- `segl update` says so when an answer from GitHub is not HTTP, or when its content stops before the end. Before, the first ended in a traceback, and a package that came in part was said not to match its checksum. An update also goes back to the version before when the new segl's own answer is not HTTP.
+- The package carries the license texts of the projects compiled into Excalidraw's font code. They are subset-font, harfbuzzjs, and fonteditor-core, with HarfBuzz, WOFF2, Brotli, and the libraries they are built with. `web/licenses/README.md` lists them.
 
 ### Additional Notes
 

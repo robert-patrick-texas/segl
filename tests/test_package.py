@@ -537,7 +537,7 @@ def test_every_license_the_copyright_file_uses_has_its_paragraph() -> None:
 
 
 def test_the_copyright_file_names_the_bsd_license_inside_excalidraws_source() -> None:
-    """Its font code holds a file under BSD-3-Clause, which no collected text names."""
+    """Its font code holds a file under BSD-3-Clause."""
     maps = list((ROOT / "web/node_modules/@excalidraw/excalidraw/dist/dev").glob("*.js.map"))
     if not maps:
         pytest.skip("Excalidraw is not installed: `npm --prefix web ci`")
@@ -578,6 +578,8 @@ def test_everything_in_the_real_build_has_a_license_text(tmp_path: Path) -> None
     excalidraw = VERSIONS["web"]["dependencies"]["@excalidraw/excalidraw"]
     assert f"@excalidraw/excalidraw {excalidraw} MIT\n" in listed
     assert f"react {VERSIONS['web']['dependencies']['react']} MIT\n" in listed
+    for name in ("subset-font", "harfbuzzjs", "fonteditor-core"):
+        assert re.search(rf"^{name} [0-9]", listed, flags=re.MULTILINE), name
     # The build's own list, and the packages inside Excalidraw's files.
     built = json.loads(read(ROOT / "web" / ".bundled-packages.json"))
     assert len(re.findall(r"^\S+ [0-9]", listed, flags=re.MULTILINE)) > len(built)
