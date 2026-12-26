@@ -1013,7 +1013,7 @@ As built (2026-12-07):
 
 ## T22 — Excalidraw's newer builds on the whiteboards
 
-- Status: queued
+- Status: done
 - Requires: T21
 - Requirements: S-001 and S-002 (the whiteboards' editor, live), S-011 (import and export), S-014 (nothing from another host), S-021 and S-023 (follow, and the others' selections), S-024 and S-025 (web pages), N-001 to N-005 (network objects), and none for the release script (`docs/RELEASING.md`)
 - Read: the STATUS entry that queued T22, and those of 0.15.2, 0.15.3, 0.16.0, and 0.18.0; `docs/DECISIONS.md` D2-025, D2-026, D2-031, D2-041, D2-042, and D2-043; `docs/RELEASING.md` (policy, `check`, and `upgrade`); `web/src/canvas/`; `web/licenses/README.md`; `scripts/release_components.py`, `scripts/release_versions.py`, and `scripts/release_upgrade.py`; Excalidraw's own `CHANGELOG.md`, its `Unreleased` section; and the editor's own code in the build it moves to, before a sentence here or in a document says what the editor does
