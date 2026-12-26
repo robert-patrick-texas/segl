@@ -2548,3 +2548,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py cut` printed ``cut 0.19.0. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 44 seconds, from 22:51:30 to 22:54:14. pytest gave `2816 passed in 28.25s`, and the browser test that reads the version gave `36 passed, 0 failed`.
   - The section holds 1 New, 7 Changed, 7 Fixed, and 1 Additional Note. The New bullet makes it 0.19.0 and not 0.18.1.
   - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
+- 2026-12-25: 0.19.0 is published. The user ran `publish-segl.sh`. The run's last line says every check passed, so the entry is from the log, `dist/publish-0.19.0.log`. Evidence:
+  - CI run 51893233461 and Pages run 51893233467 succeeded on `d8de05a`, and then `check --gate` passed at 23:04.
+  - The log holds one run, from 23:20:42, with 17 `ok` and no `FAIL`. `dist/segl_0.19.0_amd64.deb` is the package CI installed and tested. It has 82,980,420 bytes.
+  - `v0.18.0 updates to 0.19.0, from the signed files: all 39 checks passed`, at 0:24. Then came `a server on v0.18.0 takes 0.19.0 from GitHub: all 45 checks passed`, at 0:34.
+  - The last line: `done: v0.19.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.19.0^{}'` names `d8de05a`, and `releases/latest` is `v0.19.0`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.18.0 and 0.19.0. The older one goes only at the user's word.
