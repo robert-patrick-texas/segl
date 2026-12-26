@@ -66,7 +66,7 @@ CREATE TABLE slot_file (
 
 Startup inserts slots 1–9 with title `Workspace N`, epoch 1, the editor's empty scene, editor label `System`, and `name_counter.next_value = 1`. The head of slot 8 and of slot 9 is the empty diagram in its place ("The diagram slots", below). Rows that already exist are left alone.
 
-The empty scene is `src/segl/empty_scene.json`, which the wheel carries. It is the document the pinned editor itself serializes for storage when its canvas is empty, captured from the running editor in T04, not written by hand:
+The empty scene is `src/segl/empty_scene.json`, which the wheel carries. It is the document the pinned editor itself serializes for storage when its canvas is empty, captured from the running editor, not written by hand:
 
 ```json
 {
@@ -78,14 +78,15 @@ The empty scene is `src/segl/empty_scene.json`, which the wheel carries. It is t
     "gridSize": 20,
     "gridStep": 5,
     "gridModeEnabled": false,
-    "viewBackgroundColor": "#ffffff"
+    "viewBackgroundColor": "#ffffff",
+    "lockedMultiSelections": {}
   }
 }
 ```
 
 That is the shape of every stored scene: an Excalidraw JSON document, with the elements, and the part of the editor's state it keeps for storage. A stored scene has every element the slot's room holds, the deleted ones included (`isDeleted` true), so that a restart does not forget a deletion and an older copy cannot bring the element back. The other parts of the document, such as `appState`, stay as the head had them: a flush writes the head's own document with the room's elements in it. The bytes of images are not in it (see "The files of images"). The repository stores the file's JSON without its whitespace, and a flush writes ASCII, with every other character as a `\u` escape. A browser test, `web/e2e/fixture.spec.ts`, gives the editor a slot with no elements and compares what it would store with the file, so a new editor release that changes the document fails the test. `DEVELOPMENT.md` has the command that captures it again.
 
-Before T04, a new head held the placeholder `{"elements":[]}` (`PLACEHOLDER_SCENE`). Startup gives the empty scene to a head that still holds exactly that text with the label `System`, and leaves its epoch as it is. Every other head is left alone.
+Before T04, a new head held the placeholder `{"elements":[]}` (`PLACEHOLDER_SCENE`). Startup gives the empty scene to a head that still holds exactly that text with the label `System`, and leaves its epoch as it is. Every other head is left alone. A slot from before the editor wrote `lockedMultiSelections` keeps the four other keys of `appState`, and loads the same way.
 
 Times are text in UTC to the millisecond, such as `2026-11-12T09:00:00.000Z`. `slot.updated_at` changes when the title or the epoch does. `slot_head.saved_at` changes when the head is written, and is the `savedAt` the API returns.
 

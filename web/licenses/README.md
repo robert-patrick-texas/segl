@@ -12,9 +12,11 @@ These npm packages have no license file in their npm files. Each names MIT in it
 
 | Package | File | Source of the text |
 |---|---|---|
-| `@excalidraw/excalidraw` | `packages/excalidraw.txt` | `LICENSE` in <https://github.com/excalidraw/excalidraw>, at tag `v0.18.0` |
-| every `@radix-ui/` package | `packages/radix-ui.txt` | `LICENSE` in <https://github.com/radix-ui/primitives> |
-| `fastdom` | `packages/fastdom.txt` | The License section of `README.md` in <https://github.com/wilsonpage/fastdom>. The repository has no license file. |
+| each `@radix-ui/` package with no file of its own | `packages/radix-ui.txt` | `LICENSE` in <https://github.com/radix-ui/primitives> |
+
+Some packages come inside another one's files. `@excalidraw/common` holds `tinycolor2`, for one. The web build sees the outer package alone. So `collect-licenses.ts` reads the inner names and versions from the source maps in the outer package's `dist/dev`, and copies each inner package's text too. It takes the text from the copy npm installed. That copy is of another version when `versions.toml` overrides it, as it does for `nanoid`. An override does not change the code inside.
+
+`@excalidraw/fractional-indexing` names CC0-1.0 in its `package.json`, and its license file is Excalidraw's MIT text. segl copies that file. CC0 asks for no notice.
 
 ## Fonts
 
@@ -73,7 +75,7 @@ To move to a newer Liberation Sans: fetch the release, check the license record 
 
 ## When the editor moves
 
-A new `@excalidraw/excalidraw` can bundle a package with no license file, ship another font, or move the font segl replaces. The build stops when `web/fonts/` holds a file the editor no longer ships. `collect-licenses.ts` then fails and names it. Add the text here, with its source in the tables above. For a font, read the `name` table of the shipped file first: records 0 (copyright), 13 (license), and 14 (license address).
+Each release's `upgrade` tries the newest build of `@excalidraw/excalidraw` (`docs/RELEASING.md`). It can bundle a package with no license file, put another package inside its own files, ship another font, or move the font segl replaces. The web build stops when `web/fonts/` holds a file the editor no longer ships. `collect-licenses.ts` fails and names each package or font with no text. Add the text here, with its source in the tables above. For a font, read the `name` table of the shipped file first: records 0 (copyright), 13 (license), and 14 (license address).
 
 ## drawio
 

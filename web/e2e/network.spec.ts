@@ -236,6 +236,22 @@ test('a state set in the panel shows as a tag in every browser', async ({
 		expect(words.x + words.width / 2).toBeCloseTo(line.x + lineEnd![0] / 2, 0);
 	}
 	expect(seglOf((await holder(other, cableId))!)!['state']).toBe('existing');
+
+	// A label the person moved along its line stays there, with its tag.
+	const middleOf = ({ x, width }: { x: number; width: number }) => x + width / 2;
+	const words = (await labelOf(page, cable.id))!;
+	// By its end: at the line's middle, the press would bend the line.
+	const from = await onPage(page, words.x + words.width - 2, words.y + words.height / 2);
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 40, from.y, { steps: 8 });
+	await page.mouse.up();
+	const moved = (await labelOf(page, cable.id))!;
+	expect(middleOf(moved)).toBeLessThan(middleOf(words) - 20);
+	await setState(page, 'Planned');
+	const tagged = (await labelOf(page, cable.id))!;
+	expect(tagged.originalText).toBe('P 10G');
+	expect(middleOf(tagged)).toBeCloseTo(middleOf(moved), 0);
 });
 
 test('a link between two devices keeps both ends when one moves', async ({
@@ -319,18 +335,19 @@ test('a copy gets a new id, and a cut and a paste keeps it', async ({ page, pers
 	expect(await tagText(source)).toEqual(['P']);
 	await drag(page, duplicate, 0, 200);
 
-	// Alt-drag: the editor leaves the copy where the source was.
+	// Alt-drag: the copy goes with the pointer, and the source stays where it was.
 	before = await objectElementIds(page);
 	await page.keyboard.press('Escape');
 	await page.keyboard.down('Alt');
 	await drag(page, router, 260, 0);
 	await page.keyboard.up('Alt');
-	const leftBehind = await newObject(page, before);
-	expect(objectIdOf(leftBehind)).not.toBe(source);
-	expect(objectIdOf(leftBehind)).not.toBe(objectIdOf(duplicate));
-	expect(Math.round(leftBehind.x)).toBe(Math.round(router.x));
-	expect(Math.round((await holder(page, source))!.x)).toBe(Math.round(router.x + 260));
-	expect(await tagText(objectIdOf(leftBehind))).toEqual(['P']);
+	const dragged = await newObject(page, before);
+	expect(objectIdOf(dragged)).not.toBe(source);
+	expect(objectIdOf(dragged)).not.toBe(objectIdOf(duplicate));
+	expect(Math.round(dragged.x)).toBe(Math.round(router.x + 260));
+	expect(Math.round((await holder(page, source))!.x)).toBe(Math.round(router.x));
+	expect(await tagText(objectIdOf(dragged))).toEqual(['P']);
+	expect(await tagText(source)).toEqual(['P']);
 
 	// A paste while the source is on the canvas.
 	before = await objectElementIds(page);
@@ -341,7 +358,7 @@ test('a copy gets a new id, and a cut and a paste keeps it', async ({ page, pers
 	await page.keyboard.press('Control+v');
 	const pasted = await newObject(page, before);
 	const pastedId = objectIdOf(pasted);
-	expect([source, objectIdOf(duplicate), objectIdOf(leftBehind)]).not.toContain(pastedId);
+	expect([source, objectIdOf(duplicate), objectIdOf(dragged)]).not.toContain(pastedId);
 
 	// A cut and a paste: the first copy is gone, so the id stays.
 	await select(page, pasted);
@@ -357,7 +374,7 @@ test('a copy gets a new id, and a cut and a paste keeps it', async ({ page, pers
 	expect(await tagText(pastedId)).toEqual(['P']);
 
 	// The other browser holds each object under the id this browser gave it.
-	const mine = [source, objectIdOf(duplicate), objectIdOf(leftBehind), pastedId].sort();
+	const mine = [source, objectIdOf(duplicate), objectIdOf(dragged), pastedId].sort();
 	await expectSaved(page);
 	await expect
 		.poll(async () =>
@@ -542,6 +559,49 @@ test('records and tags are the same after an export and an import', async ({ pag
 		.toEqual(['R']);
 });
 
+test('devices that one person locks together are apart again once another unlocks them', async ({
+	page,
+	person
+}, testInfo) => {
+	const other = await person('Bea');
+	for (const browser of [page, other]) await joinSlot(browser, SLOT);
+	const at = region(testInfo, 9);
+	for (const browser of [page, other]) await lookAt(browser, at.x + 200, at.y + 50);
+	const router = await place(page, 0, at);
+	const second = await place(page, 1, { x: at.x + 300, y: at.y });
+	for (const each of [router, second]) await waitFor(other, objectIdOf(each));
+
+	await select(page, router);
+	await page.keyboard.down('Shift');
+	const name = await onPage(page, second.x + second.width / 2, second.y + second.height - 15);
+	await page.mouse.click(name.x, name.y);
+	await page.keyboard.up('Shift');
+	await page.keyboard.press('Control+Shift+l');
+	const locked = async () => [
+		(await holder(other, objectIdOf(router)))!.locked,
+		(await holder(other, objectIdOf(second)))!.locked
+	];
+	await expect.poll(locked).toEqual([true, true]);
+
+	// The other person unlocks both, and works with one.
+	await clickEmpty(other, at.x + 200, at.y + 250);
+	const empty = await onPage(other, at.x + 200, at.y + 250);
+	await other.mouse.click(empty.x, empty.y, { button: 'right' });
+	await other
+		.locator('.context-menu')
+		.getByText(/unlock all/i)
+		.click();
+	await expect.poll(locked).toEqual([false, false]);
+	await clickEmpty(other, at.x + 200, at.y + 250);
+	await select(other, router);
+	await expect(panel(other)).toBeVisible();
+	await drag(other, router, 0, 150);
+	await expect
+		.poll(async () => (await holder(page, objectIdOf(router)))!.y)
+		.toBeGreaterThan(router.y + 100);
+	expect((await holder(page, objectIdOf(second)))!.y).toBe(second.y);
+});
+
 test('a browser the server makes a viewer shows no panel', async ({ page }, testInfo) => {
 	const tap = await tapSockets(page);
 	await joinSlot(page, SLOT);
@@ -555,21 +615,23 @@ test('a browser the server makes a viewer shows no panel', async ({ page }, test
 	await expect(panel(page)).toHaveCount(0);
 });
 
-/** The parts of the editor a person works with, where they are on the page. */
+/** The parts of the editor a person works with. Each shows at one width or more. */
+const EDITOR_TOOLS = [
+	'.App-toolbar',
+	'.selected-shape-actions',
+	'.default-sidebar-trigger',
+	'.dropdown-menu-button',
+	'.zoom-actions',
+	'.undo-redo-buttons',
+	'.help-icon',
+	'.App-bottom-bar .Island',
+	'.minimap',
+	'.exc-stats'
+];
+
+/** Those of them that show now, and where they are on the page. */
 async function editorTools(page: Page): Promise<{ name: string; box: number[] }[]> {
-	return page.evaluate(() => {
-		const parts = [
-			'.App-toolbar',
-			'.App-menu__left',
-			'.layer-ui__wrapper__top-right',
-			'.default-sidebar-trigger',
-			'.mobile-misc-tools-container',
-			'.dropdown-menu-button',
-			'.zoom-actions',
-			'.undo-redo-buttons',
-			'.help-icon',
-			'.App-bottom-bar .Island'
-		];
+	return page.evaluate((parts) => {
 		const found: { name: string; box: number[] }[] = [];
 		for (const part of parts) {
 			for (const node of document.querySelectorAll(`.excalidraw ${part}`)) {
@@ -579,7 +641,7 @@ async function editorTools(page: Page): Promise<{ name: string; box: number[] }[
 			}
 		}
 		return found;
-	});
+	}, EDITOR_TOOLS);
 }
 
 test('the panel covers none of the editor tools, at any width', async ({ page }, testInfo) => {
@@ -587,6 +649,10 @@ test('the panel covers none of the editor tools, at any width', async ({ page },
 	const at = region(testInfo, 7);
 	await lookAt(page, at.x + 60, at.y + 50);
 	const router = await place(page, 0, { x: at.x, y: at.y });
+	// Open what the editor keeps closed: its minimap, and its Properties.
+	await page.getByTestId('button-minimap').click();
+	await page.keyboard.press('Alt+/');
+	const shown = new Set<string>();
 	for (const width of [1280, 800, 390]) {
 		await resize(page, width, 844);
 		await lookAt(page, router.x + 60, router.y + 50);
@@ -595,12 +661,21 @@ test('the panel covers none of the editor tools, at any width', async ({ page },
 		await expect(panel(page)).toHaveCount(0);
 		await select(page, router);
 		await expect(panel(page)).toBeVisible();
+		await expect
+			.poll(async () => {
+				const own = (await panel(page).boundingBox())!;
+				const tools = await editorTools(page);
+				for (const { name } of tools) shown.add(name);
+				return tools.filter(
+					({ box: [left, top, right, bottom] }) =>
+						own.x < right! &&
+						own.x + own.width > left! &&
+						own.y < bottom! &&
+						own.y + own.height > top!
+				);
+			}, `the editor's tools the panel covers at ${width} px`)
+			.toEqual([]);
 		const own = (await panel(page).boundingBox())!;
-		const covered = (await editorTools(page)).filter(
-			({ box: [left, top, right, bottom] }) =>
-				own.x < right! && own.x + own.width > left! && own.y < bottom! && own.y + own.height > top!
-		);
-		expect(covered, `the editor's tools the panel covers at ${width} px`).toEqual([]);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 			width
 		);
@@ -609,6 +684,9 @@ test('the panel covers none of the editor tools, at any width', async ({ page },
 		expect(own.y).toBeGreaterThanOrEqual(canvas.y);
 		expect(own.x + own.width).toBeLessThanOrEqual(width);
 	}
+
+	// Every part was looked at. The editor may rename one.
+	expect([...shown].sort()).toEqual([...EDITOR_TOOLS].sort());
 
 	// On a wide page the panel moves left of the library while it is open.
 	await resize(page, 1280, 844);

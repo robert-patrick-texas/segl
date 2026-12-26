@@ -25,7 +25,9 @@ from pathlib import Path
 
 import pytest
 import release
+import release_edits as edits
 import release_notes
+from release_components import EXCALIDRAW, LookupFailed
 from release_proc import CommandError, Result
 from release_publish import (
     BUILD,
@@ -294,6 +296,22 @@ def test_the_versions_table_names_drawio_after_segl() -> None:
     assert table[4:7] == ["| Python | 3.15.2 |", "| segl | 0.7.0 |", "| drawio | 32.7.7 |"]
 
 
+def test_the_notes_name_an_excalidraw_build_as_it_is_pinned(whiteboards: Path, fake_runner) -> None:
+    path = whiteboards / "versions.toml"
+    held = ("0.18.0-6917251", "0.18.0-0d9da45", "tests/test_x.py::t", "2026-11-12")
+    path.write_text(edits.set_hold(path.read_text(), EXCALIDRAW, *held))
+    lock = {"node_modules/@excalidraw/math": {"version": "0.18.0-6917251"}}
+    (whiteboards / "web").mkdir()
+    (whiteboards / "web" / "package-lock.json").write_text(json.dumps({"packages": lock}))
+    doc = tomllib.loads(path.read_text())
+
+    lines = release_notes.preview(whiteboards, fake_runner(whiteboards), doc).splitlines()
+
+    assert f"| {EXCALIDRAW} | 0.18.0-6917251 |" in lines
+    assert "| @excalidraw/math | 0.18.0-6917251 |" in lines
+    assert [line for line in lines if line.startswith(f"- Kept {EXCALIDRAW} at 0.18.0-6917251.")]
+
+
 def test_notes_command_prints_the_preview(
     tree: Path, monkeypatch: pytest.MonkeyPatch, fake_runner, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -428,7 +446,7 @@ def add_package_test_and_lose_the_key(repo: Path, run_git) -> None:
             {},
             "GitHub checks passed for HEAD",
         ),
-        (None, {}, {"good": "1.1.0"}, "every component is current or held"),
+        (None, {}, {"good": "1.1.0"}, "every component but Excalidraw is current or held"),
         (
             add_package_test_without_a_key,
             {(PACKAGE_TEST,): Result(0, "all checks passed\n")},
@@ -672,6 +690,20 @@ def test_pypi_is_used_only_when_enabled(repo: Path, fake_runner, fake_sources, r
     assert publish(repo, runner, fake_sources(runner)) == 0
     assert runner.called("uv", "build")
     assert runner.called("uv", "publish")
+
+
+@pytest.mark.parametrize(
+    "newest", ["0.18.0-0d9da45", LookupFailed("timed out")], ids=["newer", "not-known"]
+)
+def test_excalidraws_newest_build_stops_neither_cut_nor_publish(
+    whiteboards: Path, repo: Path, fake_runner, fake_sources, run_git, newest
+) -> None:
+    runner = fake_runner(repo, {("gh", "api"): json.dumps(GREEN), **FakeGitHub(repo).replies()})
+    sources = fake_sources(runner, {f"{EXCALIDRAW}@next": newest})
+    cut_and_commit(repo, runner, sources, run_git)
+
+    assert publish(repo, runner, sources) == 0
+    assert runner.called("gh", "release", "create")
 
 
 def test_the_command_line_reaches_each_command(

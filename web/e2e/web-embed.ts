@@ -18,7 +18,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /** Draw a box with the Web Embed tool. The editor then asks for the address. */
 export async function drawEmbed(page: Page): Promise<Locator> {
 	await page.locator('.App-toolbar__extra-tools-trigger').click();
-	await page.getByRole('button', { name: 'Web Embed' }).click();
+	await page.getByRole('menuitem', { name: 'Web Embed' }).click();
 	await page.mouse.move(400, 250);
 	await page.mouse.down();
 	await page.mouse.move(800, 600, { steps: 5 });

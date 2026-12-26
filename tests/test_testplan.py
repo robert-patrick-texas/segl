@@ -722,7 +722,7 @@ def test_the_command_fails_and_names_the_row_when_one_test_failed(
     browser[test]["board"] = FAILED
     status, out = run_main(Suites(server, browser, exits=(0, 1)), capsys)
     assert status == 1
-    assert "  T-002  FAIL  1 pytest, 2 browser\n" in out
+    assert "  T-002  FAIL  1 pytest, 17 browser\n" in out
     assert f"failed in board: {test}" in out
     assert out.rstrip().endswith("FAILED: T-002")
     assert "  T-001  pass" in out
@@ -922,7 +922,7 @@ def test_given_reports_a_test_that_failed_in_either_part_fails_its_row(
 
     out = capsys.readouterr().out
     assert status == 1
-    assert "  T-002  FAIL  1 pytest, 2 browser\n" in out
+    assert "  T-002  FAIL  1 pytest, 17 browser\n" in out
     assert f"failed in board: {test}" in out
     assert out.rstrip().endswith("FAILED: T-002")
 

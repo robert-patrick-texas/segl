@@ -30,7 +30,7 @@ import { drawEmbed, enter, paste } from './web-embed.ts';
 const test = base.extend<{ server: RestartableServer }>({
 	server: async ({ baseURL }, use) => {
 		const server = new RestartableServer(baseURL!, [
-			'embed_sites = ["*.example.com", "www.youtube.com"]'
+			'embed_sites = ["*.example.com", "www.youtube.com", "www.instagram.com"]'
 		]);
 		try {
 			await server.start();
@@ -79,7 +79,9 @@ test('a box shows a page of a permitted site alone, and says which site is not',
 		[OUTSIDE, 'outside.example.net'],
 		['https://example.com/', 'example.com'],
 		['https://x.com/someone/status/20', 'platform.twitter.com'],
-		['https://vimeo.com/76979871', 'player.vimeo.com']
+		['https://vimeo.com/76979871', 'player.vimeo.com'],
+		// The editor frames a post from the listed name, and any other page from the link's own.
+		['https://instagram.com/someone', 'instagram.com']
 	] as const) {
 		await edit.click();
 		await enter(address, link);

@@ -240,8 +240,7 @@ License: Zlib
 
 License: CC0-1.0
  On Debian systems, the full text of the CC0 1.0 Universal dedication is in
- /usr/share/common-licenses/CC0-1.0. The package also carries it in the
- fractional-indexing folder under /usr/share/doc/segl/web-licenses/.
+ /usr/share/common-licenses/CC0-1.0.
 
 License: OFL-1.1
  The full text of the SIL Open Font License 1.1 is in each such font's

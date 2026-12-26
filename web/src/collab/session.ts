@@ -334,8 +334,9 @@ export class CollabSession {
 
 	/**
 	 * Follow this connection's view, or stop: null (T18). The editor shows
-	 * its own sign of the follow, and ends it when the person scrolls, zooms,
-	 * or clicks on the canvas, which it tells `unfollowed`.
+	 * its own sign of the follow. The canvas ends it when the person scrolls,
+	 * zooms, or clicks on the canvas, or presses the sign's stop, and tells
+	 * `unfollowed`.
 	 */
 	follow(connectionId: string | null): void {
 		if (!this.live || connectionId === this.state.following) return;
@@ -345,7 +346,7 @@ export class CollabSession {
 		this.showFollow(connectionId);
 	}
 
-	/** The editor ended its follow of this connection: the person looked away. */
+	/** The canvas ended its follow of this connection: the person looked away. */
 	unfollowed(connectionId: string): void {
 		if (this.state.following !== connectionId) return;
 		this.send({ type: 'follow', connectionId: null });
@@ -387,7 +388,7 @@ export class CollabSession {
 
 	/** Show the follow of this connection, or of nobody, here and in the editor. */
 	private showFollow(connectionId: string | null): void {
-		// First: what the editor says of the follow it ends is read against this.
+		// First: what the canvas says of the follow it ends is read against this.
 		this.setState({ following: connectionId });
 		const peer = connectionId === null ? undefined : this.peers.get(connectionId);
 		this.options.editor.showFollow(

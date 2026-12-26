@@ -33,7 +33,14 @@ from pathlib import Path
 import release_notes
 import release_publish
 import release_upgrade
-from release_components import Sources, gate_passes, load_versions, report
+from release_components import (
+    EXCALIDRAW,
+    Sources,
+    gate_passes,
+    load_versions,
+    report,
+    stable_excalidraw,
+)
 from release_proc import Runner, stop_once
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,13 +54,17 @@ def cmd_check(root: Path, sources: Sources, gate: bool) -> int:
     statuses = report(root, sources)
     for status in statuses:
         print(status.line)
+        if status.component.name == EXCALIDRAW and (stable := stable_excalidraw(sources)):
+            print(stable)
     if not gate:
         return 0
     blocking = [status for status in statuses if status.blocks]
     if blocking:
         print(f"gate: {len(blocking)} component(s) are not current or held")
-    else:
+    elif all(status.settled for status in statuses):
         print("gate: every component is current or held")
+    else:
+        print("gate: every component is current or held, but for Excalidraw's build")
     return 0 if gate_passes(statuses) else 1
 
 
@@ -76,7 +87,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--gate",
         action="store_true",
-        help="with check, exit 1 unless every component is current or held",
+        help="with check, exit 1 unless every component but Excalidraw is current or held",
     )
     return parser.parse_args(argv)
 

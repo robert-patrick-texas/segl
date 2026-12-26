@@ -19,7 +19,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from release_components import WEB_TABLES
+from release_components import EXCALIDRAW, WEB_TABLES
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = tomllib.loads((ROOT / "versions.toml").read_text(encoding="utf-8"))
@@ -29,8 +29,10 @@ EXACT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][A-Za-z0-9.]*)")
 WEB = ROOT / "web"
 PACKAGE = json.loads((WEB / "package.json").read_text(encoding="utf-8"))
 NODE_PIN: str = VERSIONS["runtime"]["node"]
-# An exact npm version: no range, tag, or URL.
+# An exact npm version: no range, tag, or URL. Excalidraw's alone may be a build,
+# which ends in the commit it was made from: `0.18.0-6917251` (D2-025).
 EXACT_NPM = re.compile(r"\d+\.\d+\.\d+")
+EXACT_EXCALIDRAW = re.compile(r"\d+\.\d+\.\d+(-[0-9a-f]{7,40})?")
 
 
 def exact_pins(requirements: list[str]) -> dict[str, str]:
@@ -137,7 +139,8 @@ def test_every_web_dependency_is_listed_at_the_same_exact_version() -> None:
         assert group not in PACKAGE, f"{group} needs a versions.toml table"
     for table in VERSIONS["web"].values():
         for name, version in table.items():
-            assert EXACT_NPM.fullmatch(version), f"{name} {version!r} is not an exact version"
+            exact = EXACT_EXCALIDRAW if name == EXCALIDRAW else EXACT_NPM
+            assert exact.fullmatch(version), f"{name} {version!r} is not an exact version"
 
 
 def test_the_web_lockfile_holds_the_same_versions() -> None:

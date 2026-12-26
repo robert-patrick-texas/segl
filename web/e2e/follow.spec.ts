@@ -17,8 +17,9 @@
  * T-025 and T-026). A person presses a name in the bar's list of who is here
  * and follows that person's view, on a whiteboard and on slot 9, where each
  * take of the pen starts the others following the holder. Following ends when
- * the follower scrolls, zooms, or clicks themselves. Since T21 a follower's
- * turn to a page on slot 9 sends nothing.
+ * the follower scrolls, zooms, or clicks themselves. On a whiteboard the page
+ * ends it, on each press, and when the editor says that the person looked
+ * away. Since T21 a follower's turn to a page on slot 9 sends nothing.
  *
  * The two browsers of a test have the same size of window, so the follower's
  * view is the leader's, to the pixel. The tests of a follower's turns to a
@@ -105,7 +106,7 @@ async function press(page: Page, name: string): Promise<void> {
 
 /** The editor's own sign of a follow, on a whiteboard. */
 function badge(page: Page) {
-	return page.locator('.excalidraw .follow-mode__badge');
+	return page.locator('.excalidraw .viewport-status-frame__badge');
 }
 
 /** The bar's sign of a follow, on slot 9. */
@@ -146,6 +147,13 @@ async function overCanvas(page: Page): Promise<void> {
 	await page.mouse.move(canvas.x + 640, canvas.y + 400);
 }
 
+/** Zoom in one step, from the menu under the editor's zoom level. */
+async function zoomIn(page: Page): Promise<void> {
+	const item = page.getByTestId('zoom-menu-zoomIn');
+	if (!(await item.isVisible())) await page.getByTestId('zoom-menu-trigger').click();
+	await item.click();
+}
+
 test.describe('on a whiteboard', () => {
 	test('a follower’s view matches the leader’s as the leader scrolls and zooms', async ({
 		page,
@@ -162,8 +170,8 @@ test.describe('on a whiteboard', () => {
 
 		await overCanvas(leader);
 		await leader.mouse.wheel(180, 260);
-		await leader.locator('.zoom-in-button').click();
-		await leader.locator('.zoom-in-button').click();
+		await zoomIn(leader);
+		await zoomIn(leader);
 		expect((await boardView(leader)).zoom).toBeGreaterThan(1.1);
 		await expect.poll(() => boardFits(page, leader)).toBe('fits');
 		await expect(badge(page)).toBeVisible();
@@ -187,6 +195,108 @@ test.describe('on a whiteboard', () => {
 		await leader.waitForTimeout(600);
 		expect(await boardView(page)).toEqual(mine);
 		await expect(await openPeople(page)).not.toContainText(['Beafollowing']);
+	});
+
+	test('each way to look away ends the follow, here and at the server, and the leader’s view does not', async ({
+		page,
+		person
+	}) => {
+		const leader = await person('Bea');
+		const tap = await tapSockets(leader);
+		await joinSlot(page, SLOTS.follow);
+		await joinSlot(leader, SLOTS.follow);
+		// How many the server says follow the leader.
+		const followers = () =>
+			tap.received.filter((message) => message.type === 'followers').at(-1)?.['count'];
+		const ways: Record<string, () => Promise<void>> = {
+			scroll: () => page.mouse.wheel(0, 300),
+			'zoom with the wheel': async () => {
+				await page.keyboard.down('Control');
+				await page.mouse.wheel(0, -100);
+				await page.keyboard.up('Control');
+			},
+			'zoom from the menu': () => zoomIn(page),
+			'press on the canvas': () => page.mouse.click(640, 460),
+			'press with the laser': async () => {
+				await page.locator('.App-toolbar__extra-tools-trigger').click();
+				await page.getByTestId('toolbar-laser').click();
+				await expect(badge(page)).toBeVisible();
+				await page.mouse.click(640, 460);
+			},
+			// The laser is still picked. The editor hands the page no such press.
+			'right press with the laser': async () => {
+				await page.mouse.click(640, 460, { button: 'right' });
+				await page.keyboard.press('Escape');
+			},
+			'drag on the minimap': async () => {
+				await page.getByTestId('button-minimap').click();
+				await expect(badge(page)).toBeVisible();
+				const map = (await page.locator('.excalidraw .minimap canvas').boundingBox())!;
+				// A drag does nothing until the editor has drawn the map.
+				await expect(async () => {
+					await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2);
+					await page.mouse.down();
+					await page.mouse.move(map.x + map.width / 2 + 30, map.y + map.height / 2, { steps: 5 });
+					await page.mouse.up();
+					await expect(badge(page)).toBeHidden({ timeout: 500 });
+				}).toPass({ timeout: 5_000 });
+			},
+			'the sign’s stop': () => badge(page).getByRole('button').click()
+		};
+
+		for (const [way, lookAway] of Object.entries(ways)) {
+			await press(page, 'Bea');
+			await expect(badge(page), way).toBeVisible();
+			await expect.poll(followers, way).toBe(1);
+			// The leader moves, and the follower's canvas with it. The follow goes on.
+			const before = await boardView(leader);
+			await overCanvas(leader);
+			await leader.mouse.wheel(0, 120);
+			await expect.poll(async () => (await boardView(leader)).scrollY).not.toBe(before.scrollY);
+			await expect.poll(() => boardFits(page, leader), way).toBe('fits');
+			await expect(badge(page), way).toBeVisible();
+			expect(followers(), way).toBe(1);
+
+			await overCanvas(page);
+			await lookAway();
+
+			await expect(badge(page), way).toBeHidden();
+			await expect.poll(followers, way).toBe(0);
+		}
+	});
+
+	test('a press with the laser on a frame’s name ends the follow', async ({ page, person }) => {
+		const leader = await person('Bea');
+		const tap = await tapSockets(leader);
+		const followers = () =>
+			tap.received.filter((message) => message.type === 'followers').at(-1)?.['count'];
+		await joinSlot(page, SLOTS.follow);
+		await joinSlot(leader, SLOTS.follow);
+		// The name is an element of its own over the canvas.
+		await page.mouse.click(640, 460);
+		await page.keyboard.press('f');
+		await page.mouse.move(700, 350);
+		await page.mouse.down();
+		await page.mouse.move(900, 450, { steps: 5 });
+		await page.mouse.up();
+		const name = page.locator('.excalidraw .frame-name');
+		await expect(name).toBeVisible();
+
+		await press(page, 'Bea');
+		await page.locator('.App-toolbar__extra-tools-trigger').click();
+		await page.getByTestId('toolbar-laser').click();
+		await expect(badge(page)).toBeVisible();
+		await expect.poll(followers).toBe(1);
+		await name.click();
+		await expect(badge(page)).toBeHidden();
+		await expect.poll(followers).toBe(0);
+
+		// The slot is as it was, for the tests after this one.
+		await page.keyboard.press('v');
+		await page.keyboard.press('Control+a');
+		await page.keyboard.press('Delete');
+		await expect(name).toHaveCount(0);
+		await expectSaved(page);
 	});
 
 	test('pressing the name again, or the editor’s own stop, ends the follow', async ({

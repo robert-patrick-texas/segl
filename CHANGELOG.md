@@ -4,6 +4,33 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+The whiteboards move to Excalidraw's newer builds, with sticky notes, a minimap, and more tools. The words a person types in a text now stay when another person moves it, in most cases.
+
+### New
+
+- The whiteboards have the newer editor's tools: sticky notes, draw to shape, a bucket fill, a lasso, a minimap, and a zoom menu. A label can be moved along its arrow. An ellipse can become a pie slice.
+
+### Changed
+
+- Excalidraw 0.18.0-6917251, the newest build under npm's `next` tag, in place of 0.18.1. segl follows these builds from now on (D2-025). A board drawn before opens with its elements and its arrows' ties. T-009 and T-011 in the test plan hold it.
+- A line or an arrow has a maximum length: 75,000 pixels wide or high. A person who draws a longer one sees it shortened as they let go. A longer one that is already on a board no longer shows, since Excalidraw takes it off. The server keeps it. T-009 in the test plan holds it.
+- A pasted or a dropped link to Google Drive, Microsoft Forms, or Instagram becomes a web page on the whiteboard. Before, it stayed text or did nothing.
+- Pasted lines become one text, with an offer to split them. Before, each line was a text of its own.
+- The release script follows Excalidraw's builds. `check` lists a newer build and does not fail the gate for it. `upgrade` tries it with the whole suite. `check` also says when a stable release newer than 0.18.1 is out.
+- The pins of KaTeX and lodash-es are gone from `[web.overrides]`, since neither is under Excalidraw any more.
+
+### Fixed
+
+- A person can type in a text on a whiteboard while another moves it, or changes its color or size. The words and the change both stay. Words can still be lost when the typist leaves the text while the drag goes on, or when the network is slow or gone. If two people type in one text, the words of the one who leaves it last stand. T-002 in the test plan holds it.
+- One person types in the label of a shape while another deletes the shape. When the typist leaves the label, the shape comes back with it. On a slow or lost network the label can still come back alone.
+- A person who may only look sees no panel for a network object. Where the menu opens after the release, a right-click on one showed the panel, and its buttons changed the drawing in that browser alone. T-022 in the test plan holds it.
+- The panel for a network object moves beside the editor's Properties. Before, Properties covered it.
+- With `embed_sites` set, a link such as `https://youtube.com/@someone` names the entry that is missing. Before, the box could stay empty.
+
+### Additional Notes
+
+- In the image export, `Include drawing data` says to import the file later to edit it. segl's Import takes `.excalidraw` files and no image. To keep a drawing you can edit, use `Save to...` in the menu.
+
 ## 0.18.0 — 2026-12-25
 
 Each person can pick drawio's theme in Diagram mode. Classic stays the default.

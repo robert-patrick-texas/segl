@@ -8,17 +8,20 @@
 
 segl releases the way vakr and Sunstone do:
 
-- Every component moves to its newest stable release: Python (patch or minor, from what `uv python list` offers), each direct Python and web dependency, the packages under Excalidraw that `[web.overrides]` names, Node's newest LTS release, the GitHub Actions the workflows pin, the images and the Go tool the container files in `deploy/` pin, and drawio's release, which Diagram mode serves. A release's age is never a reason to wait. One published an hour ago counts.
-- Pre-releases (`a`, `b`, `rc`, `dev`, and SemVer suffixes such as `-beta.1`) never count as the newest release.
+- Every component but Excalidraw moves to its newest stable release: Python (patch or minor, from what `uv python list` offers), each direct Python and web dependency, the packages under Excalidraw that `[web.overrides]` names, Node's newest LTS release, the GitHub Actions the workflows pin, the images and the Go tool the container files in `deploy/` pin, and drawio's release, which Diagram mode serves. A release's age is never a reason to wait. One published an hour ago counts.
+- Excalidraw moves to the newest build that npm's `next` tag names, such as `0.18.0-6917251` (D2-025). `upgrade` tries it before each release. A newer build never stops a release: it waits for the next release's `upgrade`.
+- Pre-releases (`a`, `b`, `rc`, `dev`, and SemVer suffixes such as `-beta.1`) never count as the newest release, but for Excalidraw's builds.
 - A component is held back only after its newest release fails the tests and the fix is not a straightforward correction in this repository. The hold is a `[held.<name>]` entry in `versions.toml` (the version kept, the version skipped, the reason, the date) and an Additional Notes bullet in the release notes. Other components still move.
 - A hold lasts until the component publishes a release newer than the one that failed. Then it is tried again.
 - Currency is checked again when a release is published, not only when it was prepared.
+
+When Excalidraw publishes a stable release newer than 0.18.1, `check` says so. The maintainer then chooses. To stay with the builds, put the new version in `EXCALIDRAW_STABLE` in `scripts/release_components.py`. Going back to stable releases is a change of code, with its tests and documents. Take Excalidraw's rules out of `scripts/release_components.py`, `scripts/release.py`, and the tests in `tests/`: each of these files names `EXCALIDRAW`. `upgrade` then moves the pin to the stable release.
 
 ## Commands
 
 ```bash
 python3 scripts/release.py check          # each component beside its newest release; changes nothing
-python3 scripts/release.py check --gate   # exit 1 unless every component is current or held
+python3 scripts/release.py check --gate   # exit 1 unless every component but Excalidraw is current or held
 python3 scripts/release.py upgrade        # move components, test what each can break, hold failures
 python3 scripts/release.py notes          # print the release-note body
 python3 scripts/release.py cut            # gate and suite, then the version bump and changelog section
@@ -27,15 +30,16 @@ python3 scripts/release.py publish        # preflight, tag, and GitHub Release
 
 The script needs only the host's `python3` (3.11 or newer). It runs `uv`, `gh`, `git`, `cloc`, `ssh-keygen`, `npm`, and `docker`, with the Node of `web/.node-version` first on `PATH`.
 
-- `check` lists every pinned component beside its newest stable release:
+- `check` lists every pinned component beside its newest release:
   - Python, from `uv python list`.
   - Each direct Python dependency in `versions.toml`, from PyPI. A release whose files are all yanked does not count.
   - Node's newest LTS release from nodejs.org, and each direct web dependency from npm, once `runtime.node` and the `[web.*]` tables are filled.
+  - Excalidraw, from npm's `next` tag. The pin is current when it is the version that tag names. The script does not compare the two by number: by number a build is older than 0.18.1, and two builds have no order. `upgrade` moves it with the whole suite. A hold covers the one build that failed, and `upgrade` tries the next build the tag names. A second line comes when npm's `latest` tag names a stable release newer than 0.18.1, or when that lookup fails.
   - Each action the workflows in `.github/workflows/` pin, from `gh api`. A tag pin such as `actions/checkout@v7` is current while 7.y.z is the newest series. A commit pin is compared by the version in its trailing comment (`# v10.3.3`). A branch pin, or a commit pin without that comment, cannot be checked.
   - Each image a container file under `deploy/` pins by digest (`FROM name:tag@sha256:...`), by the version its tag starts with: uv's from PyPI, Go's from go.dev. Node's image carries `runtime.node` and is not listed on its own. An image named by tag alone, as the base `ubuntu:26.04` is, is not a pin. An image with no source in `IMAGE_RELEASES` (`scripts/release_components.py`), or a tag that does not start with a version, cannot be checked. A new build of the same tag is not a release, and is not reported.
   - Each Go tool a container file builds at an exact version (`go install github.com/...@vX.Y.Z`), nfpm among them, from its GitHub releases. A module that is not on GitHub cannot be checked.
   - drawio, `[drawio]` in `versions.toml`, from `jgraph/drawio`'s GitHub releases, without the tag's `v`. `upgrade` moves it with the whole suite, and writes git's hash of `src/main/webapp` at the new tag beside its version, as GitHub reports it. The web build checks the web files by that hash (D2-039). A tag with no `src/main/webapp` cannot be moved to. drawio may release several times in a week.
-- `check --gate` exits 1 when a component has a newer release and no hold, when a component could not be checked, or when a hold is stale because a release newer than the skipped one exists.
+- `check --gate` exits 1 when a component has a newer release and no hold, when a component could not be checked, or when a hold is stale because a release newer than the skipped one exists. Excalidraw's builds never fail it: neither a newer build nor a failed lookup of the `next` tag. No answer from that tag could fail the gate, so a missing answer does not. The gate's last line then says `but for Excalidraw's build`. `upgrade` still exits 1 when that lookup fails. A pin of Excalidraw that is not an exact version fails the gate, as any other does.
 - `upgrade` moves every outdated component and holds the one that fails. It does not run the whole suite for each:
   - The components that can break anything move together, and the suite runs once. A pass keeps them all. That is the usual case, and it costs one run.
   - When that run fails, `upgrade` restores the files and runs the suite on the tree as it stands. If that fails too, the tree is at fault: it changes nothing and exits 1. If it passes, it moves each of those components alone and runs the suite for each. One component alone is not run again: it is held with the failure already seen. The tree as it stands is not run again either when it is known to be good: the whole suite passed on it here, or CI passed on a commit with the same files (`DEVELOPMENT.md`, the suite in one command). A failed row of the test plan needs that run all the same. A test that a row names may skip on this host and not in CI. When the row fails before any move too, no component is held for it.

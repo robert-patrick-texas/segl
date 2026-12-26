@@ -54,7 +54,7 @@ import {
 	type TestFile
 } from './pages.ts';
 import { onPage } from './network.ts';
-import { drawEmbed } from './web-embed.ts';
+import { drawEmbed, paste } from './web-embed.ts';
 
 /** Each project's image is another color, so another file. */
 const COLORS: Record<string, Rgb> = {
@@ -550,132 +550,149 @@ test('a link that is not text is dropped in every browser', async ({
 	}
 });
 
-test('a browser changes no element it leaves out, and keeps each tie to one', async ({
-	page,
-	person,
-	request,
-	baseURL
-}) => {
-	// Each browser leaves out an element the editor cannot read, and the
-	// server keeps it. The browser's own edits leave that element, and each
-	// tie to it, as the server holds them.
-	const slot = SLOTS.importing;
-	const run = randomUUID();
-	const id = (name: string) => `${name}-${run}`;
-	const tie = (name: string) => ({ elementId: id(name), focus: 0, gap: 1 });
-	const bound = (name: string, type: string) => ({ boundElements: [{ id: id(name), type }] });
-	const line = (length: number) => ({
-		...{ type: 'arrow', width: length, height: 0 },
-		points: [
-			[0, 0],
-			[length, 0]
-		]
+/** An arrow's tie as Excalidraw 0.18.1 writes it, and as the editor does now. */
+const TIES = [
+	['focus and gap', { focus: 0, gap: 1 }],
+	['mode and fixedPoint', { mode: 'orbit', fixedPoint: [1, 0.6] }]
+] as const;
+
+for (const [form, how] of TIES) {
+	test(`a browser changes no element it leaves out, and keeps each tie to one (${form})`, async ({
+		page,
+		person,
+		request,
+		baseURL
+	}) => {
+		// Each browser leaves out an element the editor cannot read, and the
+		// server keeps it. The browser's own edits leave that element, and each
+		// tie to it, as the server holds them.
+		const slot = SLOTS.importing;
+		const run = randomUUID();
+		const id = (name: string) => `${name}-${run}`;
+		const tie = (name: string) => ({ elementId: id(name), ...how });
+		const bound = (name: string, type: string) => ({ boundElements: [{ id: id(name), type }] });
+		const line = (length: number) => ({
+			...{ type: 'arrow', width: length, height: 0 },
+			points: [
+				[0, 0],
+				[length, 0]
+			]
+		});
+		const label = {
+			type: 'text',
+			text: 'a',
+			originalText: 'a',
+			fontSize: 20,
+			width: 10,
+			height: 25
+		};
+		const far = { x: 2_000_000 };
+		// An arrow and a label are tied to shapes that go past the bound. One
+		// shape's arrow is longer than the editor takes from the start, and another
+		// shape's frame is past the bound. An arrow is tied to a web embed that its
+		// maker holds back until it has an address.
+		const given = [
+			stored(id('box'), 'a0', 260, bound('arrow', 'arrow')),
+			stored(id('arrow'), 'a1', 360, { ...line(80), startBinding: tie('box') }),
+			stored(id('holder'), 'a2', 470, bound('label', 'text')),
+			stored(id('label'), 'a3', 480, { ...label, containerId: id('holder') }),
+			stored(id('kept'), 'a4', 580, bound('long', 'arrow')),
+			stored(id('long'), 'a5', 600, { ...line(80_000), startBinding: tie('kept') }),
+			stored(id('back'), 'a6', 690, {}),
+			stored(id('frame'), 'a7', 0, { type: 'frame', name: 'f', ...far }),
+			stored(id('child'), 'a8', 260, { y: 300, frameId: id('frame') }),
+			stored(id('pointer'), 'a9', 360, { ...line(80), y: 300, endBinding: tie('embed') }),
+			stored(id('odd'), 'aA', 470, { y: 300 }),
+			stored(id('flat'), 'aB', 580, { y: 300 })
+		];
+		const scene = () => serverScene(request, slot);
+		const tiesOf = (elements: Record<string, Record<string, unknown>>) => ({
+			arrow: elements[id('arrow')]!['startBinding'],
+			label: elements[id('label')]!['containerId'],
+			kept: elements[id('kept')]!['boundElements'],
+			child: elements[id('child')]!['frameId'],
+			pointer: elements[id('pointer')]!['endBinding']
+		});
+		const ties = {
+			arrow: tie('box'),
+			label: id('holder'),
+			kept: bound('long', 'arrow').boundElements,
+			child: id('frame'),
+			pointer: tie('embed')
+		};
+		const data = { type: 'excalidraw', version: 2, elements: given, files: {} };
+		expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+		const other = await person('Bea');
+		for (const browser of [page, other]) await joinSlot(browser, slot);
+
+		// Newer copies on a socket: two shapes past the bound, one of them sent to
+		// the back, and two of kinds the editor drops. Then a new shape takes the
+		// old place in the drawing order, with an id that comes first.
+		const url = collabUrl(baseURL, slot);
+		await sendElements(page, url, [
+			stored(id('box'), 'a0', 2_000_000, { version: 2, ...bound('arrow', 'arrow') }),
+			stored(id('holder'), 'a2', 2_000_000, { version: 2, ...bound('label', 'text') }),
+			stored(id('back'), 'Zz', 2_000_000, { version: 2 }),
+			stored(id('odd'), 'aA', 470, { version: 2, y: 300, type: 'hexagon' }),
+			stored(id('flat'), 'aB', 580, { version: 2, y: 300, width: 0, height: 0 })
+		]);
+		await sendElements(page, url, [stored(id('after'), 'a6', 690, { y: 400 })]);
+		const gone = ['box', 'holder', 'back', 'odd', 'flat', 'long', 'frame'].map(id);
+		for (const browser of [page, other]) {
+			await expect.poll(() => elementIds(browser)).toContain(id('after'));
+			expect((await elementIds(browser)).filter((each) => gone.includes(each))).toEqual([]);
+		}
+
+		// The second browser draws a shape and deletes it. The editor's delete
+		// looks at every deleted element on the canvas.
+		const drawn = await drawRectangle(other, 250, 60);
+		await other.keyboard.press('Delete');
+		await expect.poll(async () => (await scene())[drawn]?.['isDeleted']).toBe(true);
+		const held = await scene();
+		expect(held[id('back')]).toMatchObject({ version: 2, isDeleted: false });
+		expect(tiesOf(held)).toEqual(ties);
+
+		// A browser that opens the slot now leaves out the same elements, and
+		// moves every shape it shows.
+		const later = await person('Cy');
+		await joinSlot(later, slot);
+		expect((await elementIds(later)).filter((each) => gone.includes(each))).toEqual([]);
+		await clickEmpty(later);
+		await later.keyboard.press('Control+a');
+		await later.keyboard.press('ArrowRight');
+		const moved = ['arrow', 'kept', 'child', 'pointer'].map(id);
+		await expect
+			.poll(async () => {
+				const now = await scene();
+				return moved.every(
+					(each) => Number(now[each]!['version']) > Number(held[each]!['version'])
+				);
+			})
+			.toBe(true);
+		expect(tiesOf(await scene())).toEqual(ties);
+
+		// The box comes back inside the bound. The third browser's editor dropped
+		// the arrow's tie when it loaded, and its canvas puts the tie back. So the
+		// arrow follows the box when the third browser moves it.
+		await sendElements(later, url, [
+			stored(id('box'), 'a0', 260, {
+				version: 3,
+				backgroundColor: '#a5d8ff',
+				...bound('arrow', 'arrow')
+			})
+		]);
+		await expect.poll(() => elementIds(later)).toContain(id('box'));
+		const arrow = Number((await scene())[id('arrow')]!['version']);
+		const middle = await onPage(later, 300, 225);
+		await later.keyboard.press('Escape');
+		await later.mouse.click(middle.x, middle.y);
+		await later.keyboard.press('ArrowDown');
+		await expect
+			.poll(async () => Number((await scene())[id('arrow')]!['version']))
+			.toBeGreaterThan(arrow);
+		expect((await scene())[id('arrow')]!['startBinding']).toMatchObject({ elementId: id('box') });
 	});
-	const label = { type: 'text', text: 'a', originalText: 'a', fontSize: 20, width: 10, height: 25 };
-	const far = { x: 2_000_000 };
-	// An arrow and a label are tied to shapes that go past the bound. One
-	// shape's arrow is past the bound from the start, and another shape's
-	// frame is past it. An arrow is tied to a web embed that its maker holds
-	// back until it has an address.
-	const given = [
-		stored(id('box'), 'a0', 260, bound('arrow', 'arrow')),
-		stored(id('arrow'), 'a1', 360, { ...line(80), startBinding: tie('box') }),
-		stored(id('holder'), 'a2', 470, bound('label', 'text')),
-		stored(id('label'), 'a3', 480, { ...label, containerId: id('holder') }),
-		stored(id('kept'), 'a4', 580, bound('long', 'arrow')),
-		stored(id('long'), 'a5', 600, { ...line(2_000_000), startBinding: tie('kept') }),
-		stored(id('back'), 'a6', 690, {}),
-		stored(id('frame'), 'a7', 0, { type: 'frame', name: 'f', ...far }),
-		stored(id('child'), 'a8', 260, { y: 300, frameId: id('frame') }),
-		stored(id('pointer'), 'a9', 360, { ...line(80), y: 300, endBinding: tie('embed') }),
-		stored(id('odd'), 'aA', 470, { y: 300 }),
-		stored(id('flat'), 'aB', 580, { y: 300 })
-	];
-	const scene = () => serverScene(request, slot);
-	const tiesOf = (elements: Record<string, Record<string, unknown>>) => ({
-		arrow: elements[id('arrow')]!['startBinding'],
-		label: elements[id('label')]!['containerId'],
-		kept: elements[id('kept')]!['boundElements'],
-		child: elements[id('child')]!['frameId'],
-		pointer: elements[id('pointer')]!['endBinding']
-	});
-	const ties = {
-		arrow: tie('box'),
-		label: id('holder'),
-		kept: bound('long', 'arrow').boundElements,
-		child: id('frame'),
-		pointer: tie('embed')
-	};
-	const data = { type: 'excalidraw', version: 2, elements: given, files: {} };
-	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
-	const other = await person('Bea');
-	for (const browser of [page, other]) await joinSlot(browser, slot);
-
-	// Newer copies on a socket: two shapes past the bound, one of them sent to
-	// the back, and two of kinds the editor drops. Then a new shape takes the
-	// old place in the drawing order, with an id that comes first.
-	const url = collabUrl(baseURL, slot);
-	await sendElements(page, url, [
-		stored(id('box'), 'a0', 2_000_000, { version: 2, ...bound('arrow', 'arrow') }),
-		stored(id('holder'), 'a2', 2_000_000, { version: 2, ...bound('label', 'text') }),
-		stored(id('back'), 'Zz', 2_000_000, { version: 2 }),
-		stored(id('odd'), 'aA', 470, { version: 2, y: 300, type: 'hexagon' }),
-		stored(id('flat'), 'aB', 580, { version: 2, y: 300, width: 0, height: 0 })
-	]);
-	await sendElements(page, url, [stored(id('after'), 'a6', 690, { y: 400 })]);
-	const gone = ['box', 'holder', 'back', 'odd', 'flat', 'long', 'frame'].map(id);
-	for (const browser of [page, other]) {
-		await expect.poll(() => elementIds(browser)).toContain(id('after'));
-		expect((await elementIds(browser)).filter((each) => gone.includes(each))).toEqual([]);
-	}
-
-	// The second browser draws a shape and deletes it. The editor's delete
-	// looks at every deleted element on the canvas.
-	const drawn = await drawRectangle(other, 250, 60);
-	await other.keyboard.press('Delete');
-	await expect.poll(async () => (await scene())[drawn]?.['isDeleted']).toBe(true);
-	const held = await scene();
-	expect(held[id('back')]).toMatchObject({ version: 2, isDeleted: false });
-	expect(tiesOf(held)).toEqual(ties);
-
-	// A browser that opens the slot now leaves out the same elements, and
-	// moves every shape it shows.
-	const later = await person('Cy');
-	await joinSlot(later, slot);
-	expect((await elementIds(later)).filter((each) => gone.includes(each))).toEqual([]);
-	await clickEmpty(later);
-	await later.keyboard.press('Control+a');
-	await later.keyboard.press('ArrowRight');
-	const moved = ['arrow', 'kept', 'child', 'pointer'].map(id);
-	await expect
-		.poll(async () => {
-			const now = await scene();
-			return moved.every((each) => Number(now[each]!['version']) > Number(held[each]!['version']));
-		})
-		.toBe(true);
-	expect(tiesOf(await scene())).toEqual(ties);
-
-	// The box comes back inside the bound. The third browser's editor dropped
-	// the arrow's tie when it loaded, and its canvas puts the tie back. So the
-	// arrow follows the box when the third browser moves it.
-	await sendElements(later, url, [
-		stored(id('box'), 'a0', 260, {
-			version: 3,
-			backgroundColor: '#a5d8ff',
-			...bound('arrow', 'arrow')
-		})
-	]);
-	await expect.poll(() => elementIds(later)).toContain(id('box'));
-	const arrow = Number((await scene())[id('arrow')]!['version']);
-	const middle = await onPage(later, 300, 225);
-	await later.keyboard.press('Escape');
-	await later.mouse.click(middle.x, middle.y);
-	await later.keyboard.press('ArrowDown');
-	await expect
-		.poll(async () => Number((await scene())[id('arrow')]!['version']))
-		.toBeGreaterThan(arrow);
-	expect((await scene())[id('arrow')]!['startBinding']).toMatchObject({ elementId: id('box') });
-});
+}
 
 test('an arrow keeps its tie to a web embed that waits for its address', async ({
 	page,
@@ -719,6 +736,245 @@ test('an arrow keeps its tie to a web embed that waits for its address', async (
 		.poll(async () => Number((await head())[arrow.id]!['version']))
 		.toBeGreaterThan(arrow.version);
 	expect((await head())[arrow.id]!['endBinding']).toMatchObject(tie);
+});
+
+test('an arrow that an older editor sends alone keeps its tie to a shape', async ({
+	page,
+	person,
+	request,
+	baseURL
+}) => {
+	// Excalidraw 0.18.1 writes a tie as `focus` and `gap`, and a page still
+	// open on an older segl sends it. The editor works out its own form from
+	// the arrow and the shape. Here the arrow comes alone, to a canvas that
+	// holds the shape at its start. No canvas holds the one at its end.
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const [box, arrow, far] = ['box', 'arrow', 'far'].map((name) => `${name}-${run}`) as [
+		string,
+		string,
+		string
+	];
+	const line = {
+		...{ type: 'arrow', width: 100, height: 0, endArrowhead: 'arrow' },
+		points: [
+			[0, 0],
+			[100, 0]
+		],
+		startBinding: { elementId: box, focus: 0, gap: 5 },
+		endBinding: { elementId: far, focus: 0, gap: 5 }
+	};
+	const data = {
+		...{ type: 'excalidraw', version: 2, files: {} },
+		elements: [
+			stored(box, 'a0', 400, {
+				...{ backgroundColor: '#a5d8ff', height: 80 },
+				boundElements: [{ id: arrow, type: 'arrow' }]
+			})
+		]
+	};
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	const other = await person('Bea');
+	for (const browser of [page, other]) await joinSlot(browser, slot);
+
+	await sendElements(other, collabUrl(baseURL, slot), [
+		stored(arrow, 'a1', 485, { ...line, y: 240 })
+	]);
+	for (const browser of [page, other]) {
+		await expect
+			.poll(() => elementOf(browser, arrow))
+			.toMatchObject({ version: 1, startBinding: { elementId: box, mode: 'orbit' } });
+	}
+
+	// The person moves the shape, and the arrow's end goes with it. The tie to
+	// the shape that is not there stays as the server has it.
+	const at = await onPage(page, 440, 240);
+	await page.mouse.click(at.x, at.y);
+	await page.keyboard.press('Shift+ArrowDown');
+	await page.keyboard.press('Shift+ArrowDown');
+	const scene = () => serverScene(request, slot);
+	await expect.poll(async () => Number((await scene())[arrow]!['version'])).toBeGreaterThan(1);
+	const moved = (await scene())[arrow]!;
+	expect(moved['startBinding']).toMatchObject({ elementId: box });
+	expect(moved['endBinding']).toEqual(line.endBinding);
+	expect(Number(moved['y'])).toBeGreaterThan(240);
+});
+
+test('an arrow with an end on a shape that no browser holds moves with the rest', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	// The editor's arrow keys move no arrow with an end on a shape that is not
+	// selected. The shape here is past the bound. The page is open, so two
+	// arrows come with an import, and one alone on a socket.
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const id = (name: string) => `${name}-${run}`;
+	const ties: Record<string, object> = {
+		older: { elementId: id('far'), focus: 0, gap: 1 },
+		imported: { elementId: id('far'), mode: 'orbit', fixedPoint: [1, 0.6] },
+		sent: { elementId: id('far'), mode: 'orbit', fixedPoint: [1, 0.6] }
+	};
+	const arrow = (name: string, index: string, y: number) =>
+		stored(id(name), index, 500, {
+			...{ type: 'arrow', y, height: 0, startBinding: ties[name] },
+			points: [
+				[0, 0],
+				[80, 0]
+			]
+		});
+	const scene = () => serverScene(request, slot);
+	/** Move everything by the arrow keys, and wait until the server has it. */
+	const moveAll = async (to: number) => {
+		await clickEmpty(page);
+		await page.keyboard.press('Control+a');
+		await page.keyboard.press('Shift+ArrowRight');
+		await expect.poll(async () => (await scene())[id('box')]!['x']).toBe(to);
+	};
+	await joinSlot(page, slot);
+	const elements = [
+		stored(id('far'), 'a0', 2_000_000, {}),
+		stored(id('box'), 'a1', 300, {}),
+		arrow('older', 'a2', 200),
+		arrow('imported', 'a3', 300)
+	];
+	const data = { type: 'excalidraw', version: 2, elements, files: {} };
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	await expect.poll(() => elementIds(page)).toContain(id('imported'));
+	await moveAll(305);
+	for (const name of ['older', 'imported']) {
+		expect((await scene())[id(name)]).toMatchObject({ x: 505, startBinding: ties[name] });
+	}
+
+	await sendElements(page, collabUrl(baseURL, slot), [arrow('sent', 'a4', 400)]);
+	await expect.poll(() => elementIds(page)).toContain(id('sent'));
+	await moveAll(310);
+	for (const [name, x] of [
+		['older', 510],
+		['imported', 510],
+		['sent', 505]
+	] as const) {
+		expect((await scene())[id(name)]).toMatchObject({ x, startBinding: ties[name] });
+	}
+});
+
+test('a text that a person has emptied stays theirs when another opens the slot', async ({
+	page,
+	person,
+	request
+}) => {
+	// The editor deletes a text with no words from a scene it loads. The page
+	// that opened the slot would send that, and the words typed next would go.
+	const slot = SLOTS.importing;
+	const text = `text-${randomUUID()}`;
+	const words = { type: 'text', text: 'old', originalText: 'old', width: 30, height: 25 };
+	const data = {
+		...{ type: 'excalidraw', version: 2, files: {} },
+		elements: [stored(text, 'a0', 400, words)]
+	};
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	const scene = () => serverScene(request, slot);
+	await joinSlot(page, slot);
+	const at = await onPage(page, 405, 205);
+	await page.mouse.dblclick(at.x, at.y);
+	await page.keyboard.press('Control+a');
+	await page.keyboard.press('Backspace');
+	await expect.poll(async () => (await scene())[text]!['originalText']).toBe('');
+
+	const other = await person('Bea');
+	await joinSlot(other, slot);
+	const drawn = await drawRectangle(other, 0, 150);
+	await expect.poll(() => elementIds(page)).toContain(drawn);
+	expect((await scene())[text]).toMatchObject({ isDeleted: false });
+
+	await page.keyboard.type('new');
+	await page.keyboard.press('Escape');
+	for (const browser of [page, other]) {
+		await expect.poll(() => elementOf(browser, text)).toMatchObject({ originalText: 'new' });
+	}
+	await expect.poll(async () => (await scene())[text]!['originalText']).toBe('new');
+});
+
+test('a sticky note that one person draws is sent by nobody else', async ({ page, person }) => {
+	// The editor makes a note that is still too small larger. In the other
+	// browser that is no edit of the person there.
+	const slot = SLOTS.importing;
+	const other = await person('Bea');
+	const { sent } = await tapSockets(other);
+	await joinSlot(page, slot);
+	await joinSlot(other, slot);
+	const before = new Set(await elementIds(page));
+	await page.getByTestId('toolbar-stickynote').click({ force: true });
+	await page.mouse.move(500, 300);
+	await page.mouse.down();
+	const note = async () =>
+		(await sceneDocument(other)).elements.find((each) => !before.has(each.id));
+	// Each step reaches the other browser before the next.
+	for (const size of [20, 40, 60]) {
+		const last = (await note())?.version ?? 0;
+		await page.mouse.move(500 + size, 300 + size, { steps: 2 });
+		await expect.poll(async () => (await note())?.version ?? 0).toBeGreaterThan(last);
+	}
+	await page.mouse.move(700, 500, { steps: 3 });
+	await page.mouse.up();
+	await page.keyboard.type('Call the site');
+	await page.keyboard.press('Escape');
+
+	await expect.poll(note).toMatchObject({ type: 'stickynote', width: 200, height: 200 });
+	const label = async () =>
+		(await sceneDocument(other)).elements.find(
+			(each) => 'containerId' in each && !before.has(each.id)
+		);
+	await expect.poll(label).toMatchObject({ originalText: 'Call the site' });
+	const edits = sent.filter((message) => message.type === 'elements');
+	expect(edits.flatMap((message) => message['elements'])).toEqual([]);
+});
+
+test('a line or an arrow that one person cancels leaves the undo of another', async ({
+	page,
+	person,
+	request
+}) => {
+	// The editor sends a line that a person cancels as deleted, with the one
+	// point it has left. No editor shows a line with one point.
+	const slot = SLOTS.importing;
+	const data = JSON.parse(EMPTY.text) as object;
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	const other = await person('Bea');
+	for (const browser of [page, other]) await joinSlot(browser, slot);
+	const first = await drawRectangle(other, -250, 60);
+	const second = await drawRectangle(other, 250, 60);
+	await expect.poll(() => elementIds(page)).toEqual([first, second]);
+
+	const deleted = async (type: string) =>
+		Object.values(await serverScene(request, slot))
+			.filter((element) => element['type'] === type)
+			.map((element) => element['isDeleted']);
+	for (const tool of ['line', 'arrow']) {
+		await page.locator(`[data-testid="toolbar-${tool}"]`).click({ force: true });
+		await page.mouse.click(500, 250);
+		await page.mouse.move(600, 280, { steps: 4 });
+		await expect.poll(() => deleted(tool)).toEqual([false]);
+		await page.keyboard.press('Escape');
+		await expect.poll(() => deleted(tool)).toEqual([true]);
+	}
+	await expect.poll(() => elementIds(other)).toEqual([first, second]);
+	await other.keyboard.press('Control+z');
+	await expect.poll(() => elementIds(other)).toEqual([first]);
+	await other.keyboard.press('Control+z');
+	await expect.poll(() => elementIds(other)).toEqual([]);
+
+	// The editor would delete each of them again in a page that opens the slot.
+	// That page sends the shape its person draws, and nothing before it.
+	const later = await person('Cy');
+	const { sent } = await tapSockets(later);
+	await joinSlot(later, slot);
+	const drawn = await drawRectangle(later, 0, 60);
+	await expect.poll(() => elementIds(page)).toEqual([drawn]);
+	const edits = sent.filter((message) => message.type === 'elements');
+	const ids = edits.flatMap((message) => message['elements'] as { id: string }[]);
+	expect(ids.filter(({ id }) => id !== drawn)).toEqual([]);
 });
 
 test('an undo does not bring back a shape that another browser moved past the bound', async ({
@@ -877,9 +1133,9 @@ test('an element with a field the editor cannot read is left out in every browse
 	};
 	const unread: Record<string, Record<string, unknown>> = {
 		'text-text': { type: 'text', text: 5 },
-		'line-points': { type: 'line', points: [null, null] },
-		'arrow-points': { type: 'arrow', points: [[0, 0], 5] },
+		'arrow-nulls': { type: 'arrow', points: [null, null] },
 		'arrow-none': { type: 'arrow' },
+		'note-height': { type: 'stickynote', baseHeight: 'a' },
 		'elbow-segments': { ...curve, type: 'arrow', elbowed: true, fixedSegments: [null] },
 		'freehand-points': { type: 'freedraw', points: 5 },
 		'freehand-text': {
@@ -890,7 +1146,8 @@ test('an element with a field the editor cannot read is left out in every browse
 			]
 		}
 	};
-	// Fields the editor can do without: the shape shows with none.
+	// Fields the editor can do without: the shape shows with none, or as the
+	// editor itself mends it. A line with a wrong point goes across its box.
 	const label = (container: string) => ({ type: 'text', text: 'a', containerId: container });
 	const filled: Record<string, Record<string, unknown>> = {
 		'frame-name': { type: 'frame', name: {} },
@@ -912,7 +1169,44 @@ test('an element with a field the editor cannot read is left out in every browse
 		'bound-number': { boundElements: 5 },
 		'bound-null': { boundElements: [null] },
 		// A name that every object of the page has.
-		'image-file': { type: 'image', fileId: '__proto__' }
+		'image-file': { type: 'image', fileId: '__proto__' },
+		'text-family': { type: 'text', text: 'a', fontFamily: 'toString' },
+		'group-ids': { groupIds: [5, null] },
+		'line-points': { type: 'line', points: [null, null] },
+		'arrow-points': { type: 'arrow', points: [[0, 0], 5] },
+		'arrow-mode': {
+			...{
+				type: 'arrow',
+				points: [
+					[0, 0],
+					[80, 40]
+				]
+			},
+			startBinding: { elementId: `groups-${run}`, mode: {}, fixedPoint: [null, 0.5] }
+		},
+		'elbow-head': {
+			...{
+				type: 'arrow',
+				elbowed: true,
+				points: [
+					[0, 0],
+					[40, 0],
+					[40, 40]
+				]
+			},
+			endArrowhead: {}
+		},
+		'ellipse-arc': { type: 'ellipse', arc: { start: 'a', sweep: {} } },
+		'freehand-pen': {
+			type: 'freedraw',
+			points: [
+				[0, 0],
+				[40, 30]
+			],
+			pressures: 5,
+			strokeOptions: 5
+		},
+		'note-made': { type: 'stickynote', created: 'a', height: 80 }
 	};
 	// No place in the drawing order, as the editor reads one: it gives each a new one.
 	const least = `A${'0'.repeat(25)}1`;
@@ -921,7 +1215,8 @@ test('an element with a field the editor cannot read is left out in every browse
 	const last = `last-${run}`;
 	// Each in a place of its own, to the right of the panel the editor opens
 	// beside a selected shape.
-	const keys = [...'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((digit) => `a${digit}`);
+	const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy';
+	const keys = [...digits].map((digit) => `a${digit}`);
 	const given = [
 		[first, {}] as const,
 		...Object.entries({ ...unread, ...filled }).map(
@@ -935,8 +1230,8 @@ test('an element with a field the editor cannot read is left out in every browse
 			...fields
 		})
 	);
-	const kept = [...Object.keys(filled), ...Object.keys(unplaced)];
-	const shown = [first, last, ...kept.map((name) => `${name}-${run}`)].sort();
+	const readable = [...Object.keys(filled), ...Object.keys(unplaced)];
+	const shown = [first, last, ...readable.map((name) => `${name}-${run}`)].sort();
 	const shownIn = async (browser: Page) => (await elementIds(browser)).sort();
 	const text = JSON.stringify({ type: 'excalidraw', version: 2, elements: given, files: {} });
 
@@ -948,6 +1243,8 @@ test('an element with a field the editor cannot read is left out in every browse
 		scene: { elements: Record<string, unknown>[] };
 	};
 	expect(head.scene.elements).toEqual(expect.arrayContaining(given));
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
 	await joinSlot(page, slot);
 	expect(await shownIn(page)).toEqual(shown);
 	// A person can change each text whose size was wrong.
@@ -975,6 +1272,17 @@ test('an element with a field the editor cannot read is left out in every browse
 	await page.keyboard.press('ArrowRight');
 	await expect.poll(async () => (await elementOf(page, last))!.x).toBeGreaterThan(before);
 	expect(await shownIn(page)).toEqual(expect.arrayContaining(shown));
+	// They can copy every shape at once too.
+	await page.keyboard.press('Control+d');
+	await expect.poll(async () => (await elementIds(page)).length).toBeGreaterThan(shown.length + 1);
+	expect(errors).toEqual([]);
+	// The page changed nothing of what it left out.
+	const kept = await serverScene(request, slot);
+	for (const name of Object.keys(unread)) {
+		expect(kept[`${name}-${run}`]).toEqual(
+			given.find((element) => element['id'] === `${name}-${run}`)
+		);
+	}
 
 	// An import: both open browsers put the file's scene in place of theirs.
 	const other = await person('Bea');
@@ -983,6 +1291,14 @@ test('an element with a field the editor cannot read is left out in every browse
 	for (const browser of [page, other]) await expect.poll(() => elementIds(browser)).toEqual([]);
 	await confirmImport(await chooseImport(page, { name: 'fields.excalidraw', text }));
 	for (const browser of [page, other]) await expect.poll(() => shownIn(browser)).toEqual(shown);
+	// The server has the place that an open browser gave each of the last.
+	const places = async () => {
+		const now = await serverScene(request, slot);
+		return Object.keys(unplaced).map((name) => String(now[`${name}-${run}`]!['index']));
+	};
+	await expect
+		.poll(async () => (await places()).filter((index) => !/^[B-Za-z]\w+$/.test(index)))
+		.toEqual([]);
 	// A shape drawn in the second browser still reaches the first.
 	const drawn = await drawRectangle(other, 250, 60);
 	await expect.poll(() => elementIds(page)).toContain(drawn);
@@ -1002,6 +1318,130 @@ test('an element with a field the editor cannot read is left out in every browse
 		expect(await elementIds(browser)).not.toContain(last);
 		expect(await elementOf(browser, first)).toMatchObject({ version: 2, index: 'a0' });
 	}
+});
+
+test('a shape whose label is not a text can be duplicated in every browser', async ({
+	page,
+	person,
+	request,
+	baseURL
+}) => {
+	// The editor reads the words of whatever a shape names as its label. Where
+	// that has none, a Duplicate of the shape stopped the page.
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const id = (name: string) => `${name}-${run}`;
+	const label = (name: string) => ({ boundElements: [{ id: id(name), type: 'text' }] });
+	const words = { type: 'text', text: 'a', originalText: 'a', fontSize: 20, width: 10, height: 25 };
+	const elements = [
+		stored(id('box'), 'a0', 300, label('diamond')),
+		stored(id('diamond'), 'a1', 300, { type: 'diamond', y: 350 }),
+		stored(id('itself'), 'a2', 450, label('itself')),
+		stored(id('note'), 'a3', 600, { type: 'stickynote', height: 80, ...label('image') }),
+		stored(id('image'), 'a4', 600, { type: 'image', y: 350, fileId: 'none' }),
+		stored(id('early'), 'a5', 750, label('late')),
+		stored(id('soon'), 'a5V', 750, { y: 275, ...label('late') }),
+		stored(id('labeled'), 'a7', 900, label('words')),
+		stored(id('words'), 'a8', 935, { ...words, y: 212, containerId: id('labeled') })
+	];
+	const other = await person('Bea');
+	const errors: string[] = [];
+	for (const browser of [page, other]) {
+		browser.on('pageerror', (error) => errors.push(error.message));
+	}
+	const duplicate = async (browser: Page, name: string) => {
+		const { x, y } = (await elementOf(browser, id(name)))!;
+		const side = await onPage(browser, x, y + 5);
+		await browser.mouse.click(side.x, side.y);
+		await browser.keyboard.press('Control+d');
+		// The editor puts the copy 10 to the right and 10 down.
+		const copies = async () =>
+			(await sceneDocument(browser)).elements.filter(
+				(each) => each.x === x + 10 && each.y === y + 10
+			);
+		await expect.poll(copies).toHaveLength(1);
+		expect(errors).toEqual([]);
+	};
+
+	// One browser is open as the file comes.
+	await joinSlot(page, slot);
+	const data = { type: 'excalidraw', version: 2, elements, files: {} };
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	await expect.poll(() => elementIds(page)).toContain(id('early'));
+	await duplicate(page, 'box');
+	// Another opens the slot after it.
+	await joinSlot(other, slot);
+	for (const name of ['itself', 'note']) await duplicate(other, name);
+	// What two shapes name as their label comes last, on a socket.
+	await sendElements(page, collabUrl(baseURL, slot), [
+		stored(id('late'), 'a6', 750, { type: 'ellipse', y: 350 })
+	]);
+	for (const [browser, name] of [
+		[page, 'early'],
+		[other, 'soon']
+	] as const) {
+		await expect.poll(() => elementIds(browser)).toContain(id('late'));
+		await duplicate(browser, name);
+		expect(await elementOf(browser, id('labeled'))).toMatchObject(label('words'));
+	}
+});
+
+test('a text in a Google font asks no other host for it, whichever way it comes', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	// The editor's build lists nine Google fonts, and names one in a text as
+	// `google:Kalam`. It fetches them only where a page gives it Google as a
+	// source of fonts, and segl gives it none (S-014).
+	const slot = SLOTS.importing;
+	const run = randomUUID();
+	const id = (way: string) => `${way}-${run}`;
+	const words = { type: 'text', text: 'router', originalText: 'router', fontSize: 20 };
+	const text = (way: string, index: string, x: number) =>
+		stored(id(way), index, x, { ...words, fontFamily: 'google:Kalam' });
+	const others: string[] = [];
+	const isOther = (url: URL) =>
+		/^https?:$/.test(url.protocol) && url.origin !== mountOf(baseURL).origin;
+	await page.route(isOther, (route) => {
+		others.push(route.request().url());
+		return route.abort('internetdisconnected');
+	});
+	const family = (way: string) => async () =>
+		((await elementOf(page, id(way))) as { fontFamily?: string } | undefined)?.fontFamily;
+
+	// The scene the page loads, and an edit from a socket.
+	const loads = {
+		...{ type: 'excalidraw', version: 2, files: {} },
+		elements: [text('load', 'a0', 300)]
+	};
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data: loads })).status()).toBe(200);
+	await joinSlot(page, slot);
+	await expect.poll(family('load')).toBe('google:Kalam');
+	await sendElements(page, collabUrl(baseURL, slot), [text('socket', 'a1', 450)]);
+	await expect.poll(family('socket')).toBe('google:Kalam');
+
+	// A paste from another tab, and a file.
+	const pasted = { type: 'excalidraw/clipboard', elements: [text('paste', 'a2', 600)] };
+	await paste(page, JSON.stringify(pasted));
+	const copies = async () =>
+		(await sceneDocument(page)).elements.filter(
+			(element) => (element as { fontFamily?: string }).fontFamily === 'google:Kalam'
+		).length;
+	await expect.poll(copies).toBe(3);
+	const file = JSON.stringify({ ...loads, elements: [text('file', 'a0', 300)] });
+	await confirmImport(await chooseImport(page, { name: 'font.excalidraw', text: file }));
+	await expect.poll(family('file')).toBe('google:Kalam');
+
+	// A person types in the text.
+	const at = await onPage(page, 305, 210);
+	await page.mouse.dblclick(at.x, at.y);
+	await page.keyboard.type(' 1');
+	await page.keyboard.press('Escape');
+	await expect.poll(() => elementOf(page, id('file'))).not.toMatchObject({ version: 1 });
+	// The editor loads fonts at most once a second as a scene changes.
+	await page.waitForTimeout(1_200);
+	expect(others).toEqual([]);
 });
 
 test('a shape past the bound of the canvas is left out, and a pattern of too many lines is solid', async ({
@@ -1025,6 +1465,14 @@ test('a shape past the bound of the canvas is left out, and a pattern of too man
 				[0, 0],
 				[1e300, 10]
 			]
+		},
+		// The editor takes off a line or an arrow longer than 75,000.
+		'long-line': {
+			type: 'line',
+			points: [
+				[0, 0],
+				[75_100, 10]
+			]
 		}
 	};
 	const near: Record<string, Record<string, unknown>> = {
@@ -1037,8 +1485,8 @@ test('a shape past the bound of the canvas is left out, and a pattern of too man
 			...{ ...filled, fillStyle: 'cross-hatch', type: 'line', strokeWidth: 0.01 },
 			points: [
 				[0, 0],
-				[900_000, 0],
-				[900_000, 900_000],
+				[70_000, 0],
+				[70_000, 70_000],
 				[0, 0]
 			]
 		},
@@ -1096,6 +1544,13 @@ test('a shape past the bound of the canvas is left out, and a pattern of too man
 			'wide-loop': 'solid'
 		});
 	}
+	// Neither page changed the server's copy of what it left out.
+	const kept = await serverScene(request, slot);
+	for (const name of Object.keys(far)) {
+		expect(kept[`${name}-${run}`]).toEqual(
+			given.find((element) => element['id'] === `${name}-${run}`)
+		);
+	}
 
 	// The editor can fit all of them in view, and a person can draw there. The
 	// shape has its place in numbers, and reaches the other browser.
@@ -1123,6 +1578,78 @@ test('a shape past the bound of the canvas is left out, and a pattern of too man
 		await expect.poll(() => elementIds(browser)).toContain(sent);
 		expect(await elementIds(browser)).not.toContain(last);
 	}
+});
+
+test('a line that a person makes too long is shortened for everyone once they let go', async ({
+	page,
+	person,
+	request
+}) => {
+	const slot = SLOTS.importing;
+	const other = await person('Bea');
+	const data = { type: 'excalidraw', version: 2, elements: [], files: {} };
+	expect((await request.post(`api/v1/slots/${slot}/import`, { data })).status()).toBe(200);
+	for (const browser of [page, other]) await joinSlot(browser, slot);
+	const canvas = (await page.locator('.excalidraw canvas.interactive').boundingBox())!;
+	const at = (x: number, y: number) => [canvas.x + x, canvas.y + y] as const;
+	const lineIn = async (browser: Page) => {
+		const { elements } = await sceneDocument(browser);
+		return (elements as unknown as Record<string, unknown>[]).find(({ type }) => type === 'arrow');
+	};
+	const widthIn = async (browser: Page) => Math.round(Number((await lineIn(browser))?.['width']));
+
+	// The other person has a step to undo, and keeps it.
+	await other.locator('[data-testid="toolbar-ellipse"]').click({ force: true });
+	await other.mouse.move(...at(900, 200));
+	await other.mouse.down();
+	await other.mouse.move(...at(960, 260), { steps: 4 });
+	await other.mouse.up();
+	await expect.poll(async () => (await elementIds(page)).length).toBe(1);
+
+	// An arrow with its end on a box, and the box dragged far away.
+	await page.locator('[data-testid="toolbar-rectangle"]').click({ force: true });
+	await page.mouse.move(...at(400, 300));
+	await page.mouse.down();
+	await page.mouse.move(...at(440, 340), { steps: 4 });
+	await page.mouse.up();
+	await page.locator('[data-testid="toolbar-arrow"]').click({ force: true });
+	await page.mouse.move(...at(700, 420));
+	await page.mouse.down();
+	await page.mouse.move(...at(442, 322), { steps: 8 });
+	await page.mouse.up();
+	await page.keyboard.press('Escape');
+	const near = await widthIn(page);
+	expect(near).toBeLessThan(300);
+	await expect.poll(() => widthIn(other)).toBe(near);
+	await page.mouse.move(...at(400, 320));
+	await page.mouse.down();
+	await page.mouse.move(...at(390, 320), { steps: 3 });
+	await page.mouse.wheel(-90_000, 0);
+	await page.mouse.move(...at(380, 320), { steps: 3 });
+
+	// While the person holds it, the others keep the last arrow that fits.
+	await expect.poll(() => widthIn(page)).toBeGreaterThan(90_000);
+	await other.waitForTimeout(400);
+	expect(await widthIn(other)).toBeLessThan(300);
+
+	await page.mouse.up();
+	for (const browser of [page, other]) await expect.poll(() => widthIn(browser)).toBe(74_999);
+	expect(await lineIn(other)).toMatchObject({ points: (await lineIn(page))!['points'] });
+	expect(await lineIn(other)).toMatchObject({ endBinding: { elementId: expect.any(String) } });
+
+	// An undo of the drag, and a redo that makes it too long again.
+	await page.keyboard.press('Control+z');
+	for (const browser of [page, other]) await expect.poll(() => widthIn(browser)).toBe(near);
+	await page.keyboard.press('Control+Shift+z');
+	for (const browser of [page, other]) await expect.poll(() => widthIn(browser)).toBe(74_999);
+
+	// The other person's own undo still works.
+	await other.keyboard.press('Control+z');
+	const ellipses = async () =>
+		((await sceneDocument(page)).elements as unknown as { type: string }[]).filter(
+			({ type }) => type === 'ellipse'
+		);
+	await expect.poll(ellipses).toEqual([]);
 });
 
 test("the editor's own way to open a file is gone, and its export is there", async ({ page }) => {

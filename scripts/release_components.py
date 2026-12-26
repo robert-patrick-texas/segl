@@ -12,23 +12,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Every pinned component beside its newest stable release, and the gate.
+"""Every pinned component beside its newest release, and the gate.
 
 The components are Python, Node, the direct Python and web dependencies in
 versions.toml, the GitHub Actions the workflows pin, and the images and Go
-tools the container files in deploy/ pin (docs/RELEASING.md).
+tools the container files in deploy/ pin (docs/RELEASING.md). Each has its
+newest stable release beside it, but for Excalidraw, whose builds segl follows.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import tomllib
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from operator import ne
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +57,15 @@ NODE_IMAGE = "docker.io/library/node"
 # versions.toml's [drawio] table.
 DRAWIO_REPO = "jgraph/drawio"
 DRAWIO_FOLDER = "src/main/webapp"
+
+# The whiteboards' editor. segl takes the build that npm's `next` tag names, and
+# not the stable release under `latest` (D2-025). A build's version is the last
+# release's with the commit after it, 0.18.0-6917251, so numbers put it below
+# 0.18.1 and give two builds no order. The tag alone says which is the newest.
+EXCALIDRAW = "@excalidraw/excalidraw"
+EXCALIDRAW_TAG = "next"
+# The newest stable release when segl left them. `check` names a newer one.
+EXCALIDRAW_STABLE = "0.18.1"
 
 CURRENT = "current"
 NEWER = "newer"
@@ -99,7 +110,8 @@ class Component:
     is also the ``[held.<name>]`` key. ``table`` is the versions.toml table of
     a dependency. ``ref`` is the text after ``@`` in a workflow, and
     ``version`` is then the tag, or the version in the comment after a commit
-    pin. For an image, ``ref`` is the whole tag, and for a Go tool the module.
+    pin. For an image, ``ref`` is the whole tag, for a Go tool the module, and
+    for a web dependency the npm tag it follows when that is not ``latest``.
     """
 
     kind: str
@@ -118,17 +130,24 @@ class Component:
 
 @dataclass(frozen=True)
 class Status:
-    """A component compared with its newest stable release."""
+    """A component compared with its newest release."""
 
     component: Component
     state: str
     latest: str = ""
     detail: str = ""
+    # False for what never fails the gate: Excalidraw's builds.
+    gated: bool = True
+
+    @property
+    def settled(self) -> bool:
+        """Report whether this component is current or held."""
+        return self.state in (CURRENT, HELD)
 
     @property
     def blocks(self) -> bool:
         """Report whether this component fails the gate."""
-        return self.state in (NEWER, STALE, UNKNOWN)
+        return self.gated and not self.settled
 
     @property
     def line(self) -> str:
@@ -144,7 +163,7 @@ def fetch_json(url: str) -> Any:
 
 
 class Sources:
-    """Looks up the newest stable release of a component.
+    """Looks up the newest release of a component.
 
     PyPI, the npm registry, nodejs.org, and go.dev are read over HTTPS.
     CPython comes from ``uv python list``, GitHub Actions and Go tools from
@@ -156,7 +175,7 @@ class Sources:
         self.fetch = fetch
 
     def latest(self, component: Component) -> str:
-        """Return the newest stable release of ``component``.
+        """Return the newest stable release of ``component``, or the build its npm tag names.
 
         Raises:
             LookupFailed: When the source did not answer or named no stable release.
@@ -167,7 +186,7 @@ class Sources:
             elif component.kind == "python":
                 found = self._pypi(component.name)
             elif component.kind == "web":
-                found = self._npm(component.name)
+                found = self._npm(component.name, component.ref or "latest")
             elif component.kind == "image":
                 found = self._image(component.name)
             else:  # an action, a Go tool, or drawio: their GitHub releases
@@ -175,7 +194,7 @@ class Sources:
                 if found and component.kind == "drawio":
                     # Its tags start with v, and versions.toml's pin does not.
                     found = found.removeprefix("v")
-        except (urllib.error.URLError, TimeoutError, CommandError, ValueError) as exc:
+        except (OSError, http.client.HTTPException, CommandError, ValueError) as exc:
             raise LookupFailed(str(exc)) from exc
         except (KeyError, TypeError, AttributeError) as exc:
             raise LookupFailed(f"unexpected answer ({exc!r})") from exc
@@ -262,9 +281,11 @@ class Sources:
             if any(not file.get("yanked") for file in files)
         )
 
-    def _npm(self, name: str) -> str | None:
+    def _npm(self, name: str, tag: str) -> str | None:
         quoted = urllib.parse.quote(name, safe="@")
-        version = str(self.fetch(f"https://registry.npmjs.org/{quoted}/latest")["version"])
+        version = str(self.fetch(f"https://registry.npmjs.org/{quoted}/{tag}")["version"])
+        if tag == EXCALIDRAW_TAG:
+            return version if parse_version(version) else None
         return newest_stable([version])
 
     def _github(self, repo: str) -> str | None:
@@ -368,10 +389,9 @@ def discover(root: Path) -> list[Component]:
     found = [Component("runtime", "python", str(runtime.get("python", "")))]
     if runtime.get("node"):
         found.append(Component("runtime", "node", str(runtime["node"])))
-    found.extend(
-        Component(ecosystem, name, version, table=table)
-        for ecosystem, table, name, version in direct_rows(doc)
-    )
+    for ecosystem, table, name, version in direct_rows(doc):
+        tag = EXCALIDRAW_TAG if name == EXCALIDRAW else ""
+        found.append(Component(ecosystem, name, version, table=table, ref=tag))
     drawio = doc.get("drawio", {})
     if drawio.get("version"):
         found.append(Component("drawio", DRAWIO_REPO, str(drawio["version"])))
@@ -381,8 +401,16 @@ def discover(root: Path) -> list[Component]:
 
 
 def assess(component: Component, sources: Sources, holds: dict[str, Any]) -> Status:
-    """Compare one component with its newest stable release and its hold."""
+    """Compare one component with its newest release and its hold.
+
+    Excalidraw's pin is current when it is the build npm's tag names, and a hold
+    covers the one build it names. What is found of its builds never fails the
+    gate: a newer one waits for the next `upgrade`. So a failed lookup of the
+    tag does not fail it either, since no answer to it could.
+    """
     pin = component.version
+    gated = component.name != EXCALIDRAW
+    newer = is_newer if gated else ne
     if component.kind == "action" and parse_version(pin) is None:
         if _SHA.match(component.ref):
             detail = "pinned to a commit without a '# vX.Y.Z' comment"
@@ -394,20 +422,36 @@ def assess(component: Component, sources: Sources, holds: dict[str, Any]) -> Sta
     try:
         latest = sources.latest(component)
     except LookupFailed as exc:
-        return Status(component, UNKNOWN, detail=f"lookup failed ({exc})")
+        return Status(component, UNKNOWN, detail=f"lookup failed ({exc})", gated=gated)
     hold = holds.get(component.name)
     reduced = component.kind == "action" and not _SHA.match(component.ref)
-    if within_pin(pin, latest) if reduced else not is_newer(latest, pin):
+    if within_pin(pin, latest) if reduced else not newer(latest, pin):
         detail = "current, and its hold can go" if hold else ""
         return Status(component, CURRENT, latest, detail)
     if isinstance(hold, dict):
         skipped = str(hold.get("skipped", ""))
-        if is_newer(latest, skipped):
+        if newer(latest, skipped):
             detail = f"newer {latest}, and the hold only covers {skipped}"
-            return Status(component, STALE, latest, detail)
+            return Status(component, STALE, latest, detail, gated)
         reason = str(hold.get("reason", "no reason recorded"))
         return Status(component, HELD, latest, f"held, {latest} skipped ({reason})")
-    return Status(component, NEWER, latest, f"newer {latest}")
+    detail = f"newer {latest}" if gated else f"newer {latest}, for the next `upgrade`"
+    return Status(component, NEWER, latest, detail, gated)
+
+
+def stable_excalidraw(sources: Sources) -> str | None:
+    """Return what `check` says of a stable Excalidraw newer than the one segl left, or None.
+
+    Whether segl goes back to stable releases then is a person's choice. So this
+    fails no gate, and `upgrade` does nothing about it.
+    """
+    try:
+        latest = sources.latest(Component("web", EXCALIDRAW, EXCALIDRAW_STABLE))
+    except LookupFailed as exc:
+        return f"web {EXCALIDRAW}, stable releases: lookup failed ({exc})"
+    if not is_newer(latest, EXCALIDRAW_STABLE):
+        return None
+    return f"web {EXCALIDRAW}: stable release {latest} is out (docs/RELEASING.md, policy)"
 
 
 def report(root: Path, sources: Sources) -> list[Status]:
@@ -417,5 +461,5 @@ def report(root: Path, sources: Sources) -> list[Status]:
 
 
 def gate_passes(statuses: list[Status]) -> bool:
-    """Report whether every component is current or held."""
+    """Report whether every component but Excalidraw is current or held."""
     return not any(status.blocks for status in statuses)

@@ -236,7 +236,7 @@ class Preflight:
             (f"the version is not {UNPUBLISHED}", self.publishable),
             (f"tag {self.tag} is new", self.tag_absent),
             ("GitHub checks passed for HEAD", self.ci_green),
-            ("every component is current or held", self.currency),
+            ("every component but Excalidraw is current or held", self.currency),
         ]
         if has_package(self.root):
             # A server installs only a release signed with a key its package

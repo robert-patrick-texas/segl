@@ -19,7 +19,12 @@
 import { Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
-import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import type {
+	AppState,
+	ExcalidrawImperativeAPI,
+	OnUserFollowedPayload,
+	UserToFollow
+} from '@excalidraw/excalidraw/types';
 import {
 	useCallback,
 	useEffect,
@@ -27,7 +32,8 @@ import {
 	useRef,
 	useState,
 	type CSSProperties,
-	type DragEvent
+	type DragEvent,
+	type PointerEvent
 } from 'react';
 import type { Cursor, View } from '../collab/protocol.ts';
 import type { SceneEditor } from '../collab/session.ts';
@@ -36,7 +42,7 @@ import type { LinkKind, State } from '../network/kinds.ts';
 import { NetworkPanel } from '../network/NetworkPanel.tsx';
 import { selectedObject, type NetworkObject } from '../network/selection.ts';
 import './canvas.css';
-import { makeEditor, removeHtmlBoxes, watchSelection } from './editor.ts';
+import { makeEditor, removeHtmlBoxes, shortenLines, watchSelection } from './editor.ts';
 import { becomesEmbed, embedRules } from './embed.ts';
 import { visibleArea } from './fit.ts';
 import { clearHandle, publishHandle } from './handle.ts';
@@ -69,9 +75,9 @@ export interface CanvasProps {
 	/** Called with the area of the scene the canvas shows, whenever the editor changed (T18). */
 	onView?: (view: View) => void;
 	/**
-	 * Called when the editor ended its follow of this connection: the person
-	 * scrolled, zoomed, clicked on the canvas, or pressed its own Stop, or the
-	 * person followed left.
+	 * Called when the person ended the follow of this connection: they
+	 * scrolled, zoomed, pressed the canvas, or pressed the stop in the
+	 * editor's sign.
 	 */
 	onUnfollow?: (connectionId: string) => void;
 }
@@ -99,7 +105,7 @@ const MAIN_MENU = (
 		<MainMenu.DefaultItems.Help />
 		<MainMenu.DefaultItems.ClearCanvas />
 		<MainMenu.Separator />
-		<MainMenu.DefaultItems.ToggleTheme />
+		<MainMenu.DefaultItems.ToggleTheme allowSystemTheme={false} />
 		<MainMenu.DefaultItems.ChangeCanvasBackground />
 	</MainMenu>
 );
@@ -117,6 +123,15 @@ function focusHelp(): void {
 	dialog?.addEventListener('keydown', (event) => {
 		if (event.key === 'Tab') event.preventDefault();
 	});
+}
+
+/** How far the editor's open panels reach in from the canvas's right edge, in pixels. */
+function widthAtRight(canvas: HTMLElement | null): number {
+	const editor = canvas?.querySelector('.excalidraw');
+	if (!editor) return 0;
+	const { right } = editor.getBoundingClientRect();
+	const panels = [...editor.querySelectorAll('.sidebar, .exc-stats')];
+	return right - Math.min(right, ...panels.map((each) => each.getBoundingClientRect().left));
 }
 
 /** Whether the panel would show the same thing for both. */
@@ -152,7 +167,7 @@ export default function Canvas({
 	);
 	const wrapper = useRef<HTMLDivElement>(null);
 	const [picked, setPicked] = useState<NetworkObject | null>(null);
-	const [sidebar, setSidebar] = useState(0);
+	const [atRight, setAtRight] = useState(0);
 	const [help, setHelp] = useState(false);
 	// The editor hands out its API from its constructor: during a render, and
 	// before it has mounted or loaded the scene. In development React constructs
@@ -161,8 +176,8 @@ export default function Canvas({
 	// has loaded, which the one that was thrown away never does.
 	const offered = useRef<ExcalidrawImperativeAPI[]>([]);
 	const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
-	const keepApi = useCallback((given: ExcalidrawImperativeAPI) => {
-		offered.current.push(given);
+	const keepApi = useCallback((given: ExcalidrawImperativeAPI | null) => {
+		if (given !== null) offered.current.push(given);
 	}, []);
 	const selectionChanged = useMemo(watchSelection, []);
 	const changed = useCallback(
@@ -176,17 +191,15 @@ export default function Canvas({
 			}
 			// Nothing else sees the box: taking it off is a change of its own, and comes here again.
 			if (api !== null && removeHtmlBoxes(api, elements)) return;
+			// The same for a line that is too long: it comes here again at its new length.
+			if (api !== null && shortenLines(api, elements, appState)) return;
 			const next = selectedObject(elements, new Set(Object.keys(appState.selectedElementIds)));
 			setPicked((before) => (sameObject(before, next) ? before : next));
 			const selected = selectionChanged(appState.selectedElementIds);
 			if (selected !== null) onSelection?.(selected);
-			// The panel moves left of the library while it is open.
-			const open = appState.openSidebar !== null;
-			const width = open
-				? (wrapper.current?.querySelector('.excalidraw .sidebar')?.getBoundingClientRect().width ??
-					0)
-				: 0;
-			setSidebar((before) => (before === width ? before : width));
+			// The panel moves left of the library, and of the editor's Properties, while one is open.
+			const open = appState.openSidebar !== null || appState.stats.open;
+			setAtRight(open ? widthAtRight(wrapper.current) : 0);
 			setHelp(appState.openDialog?.name === 'help');
 			onView?.(
 				visibleArea({
@@ -200,6 +213,34 @@ export default function Canvas({
 			onChange?.();
 		},
 		[api, onChange, onSelection, onView, selectionChanged]
+	);
+
+	// Whom this browser follows. The page holds it and the editor shows it. The
+	// editor never ends a follow itself: it says that the person looked away.
+	const [following, setFollowing] = useState<UserToFollow | null>(null);
+	const endFollow = useCallback(
+		({ socketId }: UserToFollow) => {
+			setFollowing(null);
+			onUnfollow?.(socketId);
+		},
+		[onUnfollow]
+	);
+	const followAsked = useCallback(
+		({ userToFollow, action }: OnUserFollowedPayload) => {
+			// Only an end matters: a follow starts from segl's bar.
+			if (action === 'UNFOLLOW') endFollow(userToFollow);
+		},
+		[endFollow]
+	);
+	// The editor lets a follower point with its laser. Every press ends a follow
+	// here (S-021). The editor's own report of a press leaves some out, so this
+	// hears each one on its way to the canvas, or to a frame's name over it.
+	const pressed = useCallback(
+		({ target }: PointerEvent) => {
+			const onCanvas = (target as Element).closest('canvas.interactive, .frame-name') !== null;
+			if (onCanvas && following !== null) endFollow(following);
+		},
+		[endFollow, following]
 	);
 
 	const setState = useCallback(
@@ -218,7 +259,7 @@ export default function Canvas({
 	useEffect(() => {
 		if (api === null) return;
 		publishHandle(api);
-		onEditor?.(makeEditor(api));
+		onEditor?.(makeEditor(api, setFollowing));
 		return () => {
 			clearHandle();
 			onEditor?.(null);
@@ -228,15 +269,6 @@ export default function Canvas({
 	useEffect(() => {
 		if (help) focusHelp();
 	}, [help]);
-
-	// The editor says when a follow starts and ends, segl's own changes too.
-	// Only an end matters: a follow starts from segl's bar.
-	useEffect(() => {
-		if (api === null || onUnfollow === undefined) return;
-		return api.onUserFollow(({ userToFollow, action }) => {
-			if (action === 'UNFOLLOW') onUnfollow(userToFollow.socketId);
-		});
-	}, [api, onUnfollow]);
 
 	const pointerMoved = useCallback(
 		({ pointer }: PointerUpdate) => onCursor?.({ x: pointer.x, y: pointer.y }),
@@ -266,11 +298,25 @@ export default function Canvas({
 			className="segl-canvas"
 			ref={wrapper}
 			onDropCapture={dropped}
-			style={{ '--segl-sidebar': `${sidebar}px` } as CSSProperties}
+			onPointerDownCapture={pressed}
+			style={{ '--segl-at-right': `${atRight}px` } as CSSProperties}
 		>
 			<Excalidraw
 				initialData={initialData}
-				excalidrawAPI={keepApi}
+				onExcalidrawAPI={keepApi}
+				userToFollow={following}
+				onUserFollow={followAsked}
+				viewportStatusFrame={
+					following
+						? {
+								border: 'var(--color-primary)',
+								label: {
+									label: `Following ${following.username}`,
+									onClose: () => endFollow(following)
+								}
+							}
+						: null
+				}
 				name={exportName}
 				UIOptions={UI_OPTIONS}
 				viewModeEnabled={viewOnly}
@@ -283,7 +329,7 @@ export default function Canvas({
 			>
 				{MAIN_MENU}
 			</Excalidraw>
-			{picked !== null && api !== null && (
+			{picked !== null && api !== null && !viewOnly && (
 				<NetworkPanel object={picked} onState={setState} onKind={setKind} />
 			)}
 		</div>

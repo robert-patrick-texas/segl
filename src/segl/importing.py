@@ -20,7 +20,8 @@ the elements, and the files of the images among them. The editor writes each
 file into the document as a ``data:`` URL. segl keeps files outside a scene
 (D2-028), so the bytes come out here, for the caller to store as an upload is
 stored. Everything else in the document is left: its ``appState`` holds the
-background and the grid, which a slot does not share.
+background and the grid, which a slot does not share. One thing in it is read:
+the groups the editor made of shapes that a person locked together.
 
 Nothing here touches a database, a folder, or a socket.
 """
@@ -119,6 +120,10 @@ def _elements(document: dict[str, Any], max_scene_bytes: int) -> list[Element]:
         return []
     if not isinstance(listed, list):
         raise InvalidDocument("its elements are not a list")
+    # The editor groups shapes that a person locks together, and names the group
+    # here. No other page knows it, so an unlock there would not end the group.
+    state = document.get("appState")
+    locks = state.get("lockedMultiSelections") if isinstance(state, dict) else None
     elements: list[Element] = []
     seen: set[str] = set()
     size = 0
@@ -129,6 +134,9 @@ def _elements(document: dict[str, Any], max_scene_bytes: int) -> list[Element]:
         if element["id"] in seen:
             raise InvalidDocument(f"element {place} has the id of an earlier one")
         seen.add(element["id"])
+        if isinstance(locks, dict) and isinstance(element.get("groupIds"), list):
+            groups = [group for group in element["groupIds"] if str(group) not in locks]
+            element = {**element, "groupIds": groups}
         try:
             size += len(_strict(element))
         except (ValueError, RecursionError) as exc:

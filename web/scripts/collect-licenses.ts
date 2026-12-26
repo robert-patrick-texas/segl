@@ -23,7 +23,8 @@
  * - PACKAGES_DIR gets a folder for each npm package in the build, named
  *   `name@version`, with that package's license and notice files, and
  *   `PACKAGES.txt`, the list. A package whose npm files have no license text
- *   gets the one kept in `licenses/packages/`.
+ *   gets the one kept in `licenses/packages/`. A package whose code is inside
+ *   another's files is one of them (`withInside`).
  * - FONTS_DIR gets a folder for each font family the editor ships, from
  *   `licenses/fonts/`. The npm package has no license text for any of them.
  *
@@ -41,7 +42,12 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUNDLED_FILE, WEB_ROOT, type BundledPackage } from './bundled-packages.ts';
+import {
+	BUNDLED_FILE,
+	WEB_ROOT,
+	describePackage,
+	type BundledPackage
+} from './bundled-packages.ts';
 import { EDITOR_FONTS } from './editor-fonts.ts';
 
 /** The texts segl keeps for what ships none (`licenses/README.md`). */
@@ -60,9 +66,7 @@ const LEGAL = /^(licen[cs]e|copying|notice)(-[a-z0-9]+)?(\.(md|txt))?$/i;
  * `licenses/packages/`.
  */
 export const KEPT_PACKAGES: readonly (readonly [string, string])[] = [
-	['@excalidraw/excalidraw', 'excalidraw.txt'],
-	['@radix-ui/', 'radix-ui.txt'],
-	['fastdom', 'fastdom.txt']
+	['@radix-ui/', 'radix-ui.txt']
 ];
 
 /** Return the names of a folder's license and notice files, sorted. */
@@ -83,6 +87,45 @@ export function keptFor(name: string): string | null {
 /** The folder a package's texts go to: `@scope/name` at 1.2.3 is `@scope__name@1.2.3`. */
 export function folderName(bundled: BundledPackage): string {
 	return `${bundled.name.replace('/', '__')}@${bundled.version}`;
+}
+
+/** A module of an inner package in a source map: its version, and its name. */
+const INSIDE = /\/\.pnpm\/[^/]+?@(\d[^/_(]*)[^/]*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//;
+
+/**
+ * Add the packages whose code is inside another package's own files.
+ *
+ * Excalidraw's packages are built that way: `@excalidraw/common` holds
+ * tinycolor2, for one, and the web build sees the outer package alone. The
+ * source maps in the outer package's `dist/dev` name what is inside, with its
+ * version. `dist/prod`, which segl bundles, has the same code and no maps.
+ *
+ * npm installs the inner package too, since the outer one depends on it, and
+ * its license is read there. That copy may be of another version, when
+ * `versions.toml` overrides it. The one inside stays as Excalidraw built it.
+ */
+export function withInside(
+	bundled: readonly BundledPackage[],
+	root: string = WEB_ROOT
+): BundledPackage[] {
+	const all = new Map(bundled.map((entry) => [folderName(entry), entry]));
+	for (const outer of bundled) {
+		const dev = join(root, outer.folder, 'dist', 'dev');
+		if (!existsSync(dev)) continue;
+		for (const file of readdirSync(dev, { recursive: true, encoding: 'utf8' })) {
+			if (!file.endsWith('.map')) continue;
+			const map = JSON.parse(readFileSync(join(dev, file), 'utf8')) as { sources: string[] };
+			for (const source of map.sources) {
+				const [, version, name] = INSIDE.exec(source) ?? [];
+				if (version === undefined || name === undefined) continue;
+				const nested = join(root, outer.folder, 'node_modules', name);
+				const installed = existsSync(nested) ? nested : join(root, 'node_modules', name);
+				const inner = { ...describePackage(installed, root), version };
+				if (!all.has(folderName(inner))) all.set(folderName(inner), inner);
+			}
+		}
+	}
+	return [...all.values()].sort((a, b) => (folderName(a) < folderName(b) ? -1 : 1));
 }
 
 export interface Collected {
@@ -182,7 +225,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		console.error('usage: node scripts/collect-licenses.ts PACKAGES_DIR FONTS_DIR');
 		process.exit(2);
 	}
-	const packages = collectPackages(readBundled(), packagesDir);
+	const packages = collectPackages(withInside(readBundled()), packagesDir);
 	const fonts = collectFonts(fontsDir);
 	const problems = [...packages.problems, ...fonts.problems];
 	for (const problem of problems) console.error(`collect-licenses: ${problem}`);

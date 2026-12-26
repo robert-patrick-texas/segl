@@ -208,7 +208,7 @@ def test_the_command_stops_when_it_cannot_store_uploaded_files(
 
 
 def test_the_media_types_are_the_editors_image_types() -> None:
-    # IMAGE_MIME_TYPES of @excalidraw/excalidraw 0.18.1 (D2-028).
+    # IMAGE_MIME_TYPES of the pinned @excalidraw/excalidraw (D2-028).
     assert sorted(MEDIA_TYPES) == [
         "image/avif",
         "image/bmp",

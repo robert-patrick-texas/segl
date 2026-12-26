@@ -81,6 +81,7 @@ export interface Binding {
 
 /** An element as the scene document has it, with the fields these tests read. */
 export interface Element {
+	locked?: boolean;
 	id: string;
 	type: string;
 	version: number;

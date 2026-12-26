@@ -24,7 +24,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import type { BundledPackage } from './bundled-packages.ts';
+import { WEB_ROOT, describePackage, type BundledPackage } from './bundled-packages.ts';
 import {
 	KEPT,
 	KEPT_PACKAGES,
@@ -33,7 +33,8 @@ import {
 	folderName,
 	keptFor,
 	legalFiles,
-	readBundled
+	readBundled,
+	withInside
 } from './collect-licenses.ts';
 import { EDITOR_FONTS } from './editor-fonts.ts';
 
@@ -104,15 +105,13 @@ test.each([
 });
 
 test.each([
-	['@excalidraw/excalidraw', 'excalidraw.txt'],
 	['@radix-ui/react-slot', 'radix-ui.txt'],
-	['@radix-ui/primitive', 'radix-ui.txt'],
-	['fastdom', 'fastdom.txt']
+	['@radix-ui/primitive', 'radix-ui.txt']
 ])('%s has the kept text %s', (name, file) => {
 	expect(keptFor(name)).toBe(file);
 });
 
-test.each(['react', '@excalidraw/laser-pointer', 'fastdom-extra', 'radix-ui', '@radix-ui'])(
+test.each(['react', '@excalidraw/excalidraw', '@radix-ui-extra/thing', 'radix-ui', '@radix-ui'])(
 	'%s has no kept text',
 	(name) => {
 		expect(keptFor(name)).toBeNull();
@@ -167,19 +166,20 @@ test('a package with no license file gets the kept text', () => {
 	expect(readFileSync(join(target, '@radix-ui__thing@1.0.0', 'LICENSE'), 'utf8')).toBe(
 		'kept radix-ui.txt'
 	);
-	expect(readFileSync(join(target, 'fastdom@1.0.0', 'LICENSE'), 'utf8')).toBe('kept fastdom.txt');
 });
 
 test("a package's own license file is used before the kept text", () => {
 	const packages = usersOfKept();
-	write('node_modules/fastdom/LICENSE', 'its own');
+	write('node_modules/@radix-ui/thing/LICENSE', 'its own');
 	const target = join(root, 'out');
 
 	const result = collectPackages(packages, target, root, keptPackages());
 
-	expect(readFileSync(join(target, 'fastdom@1.0.0', 'LICENSE'), 'utf8')).toBe('its own');
+	expect(readFileSync(join(target, '@radix-ui__thing@1.0.0', 'LICENSE'), 'utf8')).toBe('its own');
 	// The kept text is then for nothing, and the build says so.
-	expect(result.problems).toEqual(['licenses/packages/fastdom.txt (fastdom) is for no package']);
+	expect(result.problems).toEqual([
+		'licenses/packages/radix-ui.txt (@radix-ui/) is for no package'
+	]);
 });
 
 test('a package with no license file and no kept text is a problem', () => {
@@ -215,6 +215,57 @@ test('what an earlier run left in the target is removed', () => {
 	collectPackages(usersOfKept(), join(root, 'out'), root, keptPackages());
 
 	expect(existsSync(join(root, 'out', 'gone@1.0.0'))).toBe(false);
+});
+
+test("the packages inside another package's own files are listed", () => {
+	const install = (folder: string, name: string, version: string) =>
+		write(`${folder}/${name}/package.json`, JSON.stringify({ name, version, license: 'MIT' }));
+	const map = (...sources: string[]) => JSON.stringify({ sources });
+	const pnpm = '../../../../node_modules/.pnpm';
+	write(
+		'node_modules/@outer/one/dist/dev/index.js.map',
+		map(
+			'../../src/index.ts',
+			`${pnpm}/@in+scoped@6.0.2/node_modules/@in/scoped/dist/index.js`,
+			`${pnpm}/plain@3.3.8/node_modules/plain/a.js`,
+			`${pnpm}/plain@3.3.8/node_modules/plain/b.js`,
+			`${pnpm}/listed@4.1.1/node_modules/listed/index.js`
+		)
+	);
+	write(
+		'node_modules/@outer/one/dist/dev/chunk/x.js.map',
+		map(`${pnpm}/peers@1.0.0_react@19.0.0/node_modules/peers/index.js`)
+	);
+	install('node_modules', '@in/scoped', '6.0.2');
+	// An override installed a newer one. The code inside is the older.
+	install('node_modules', 'plain', '6.0.2');
+	install('node_modules', 'listed', '4.1.1');
+	install('node_modules', 'peers', '2.0.0');
+	install('node_modules/@outer/one/node_modules', 'peers', '1.0.0');
+	const one = bundled('@outer/one', '1.0.0');
+	// The build's own entry stays, with the folder it names.
+	const listed = { ...bundled('listed', '4.1.1'), folder: 'node_modules/two/node_modules/listed' };
+	// A package with no `dist/dev` has nothing to add.
+	write('node_modules/two/index.js');
+	const two = bundled('two', '2.0.0');
+
+	expect(withInside([one, listed, two], root)).toEqual([
+		bundled('@in/scoped', '6.0.2'),
+		one,
+		listed,
+		{ ...bundled('peers', '1.0.0'), folder: 'node_modules/@outer/one/node_modules/peers' },
+		bundled('plain', '3.3.8'),
+		two
+	]);
+});
+
+test("the pinned editor's packages say what is inside them", () => {
+	const common = describePackage(join(WEB_ROOT, 'node_modules', '@excalidraw', 'common'));
+
+	// When this fails, look at how the new build names them, or if it has any.
+	expect(withInside([common]).map(({ name }) => name)).toEqual(
+		expect.arrayContaining(['@excalidraw/common', 'nanoid', 'tinycolor2'])
+	);
 });
 
 test("each font family's kept texts are copied", () => {

@@ -17,13 +17,13 @@
 /*
  * The panel floats over the canvas, clear of the editor's tools. On a wide
  * page it sits under the editor's top right row, beside the Library button,
- * and moves left while the library is open. The editor's style menu is on
- * the left while anything is selected.
+ * and moves left while the library or the editor's Properties are open. The
+ * editor's style menu is on the left while anything is selected.
  */
 .segl-network {
 	position: absolute;
 	top: 64px;
-	right: calc(16px + var(--segl-sidebar, 0px));
+	right: calc(16px + var(--segl-at-right, 0px));
 	z-index: 3;
 	box-sizing: border-box;
 	width: 15rem;
@@ -45,9 +45,9 @@
 }
 
 /*
- * In the editor's narrow layout its tools are a row at the top, a column at
- * the right edge, and a bar at the bottom. The panel goes under the top row,
- * on the left, clear of the column.
+ * In the editor's narrow layout its menu and Library buttons are a row at the
+ * top, and its tools a bar at the bottom. The panel goes under the top row, on
+ * the left.
  */
 .segl__canvas:has(.excalidraw--mobile) .segl-network {
 	right: auto;

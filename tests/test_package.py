@@ -22,6 +22,7 @@ systemd (docs/TEST-PLAN.md T-017).
 
 import configparser
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -535,6 +536,19 @@ def test_every_license_the_copyright_file_uses_has_its_paragraph() -> None:
     assert used == explained
 
 
+def test_the_copyright_file_names_the_bsd_license_inside_excalidraws_source() -> None:
+    """Its font code holds a file under BSD-3-Clause, which no collected text names."""
+    maps = list((ROOT / "web/node_modules/@excalidraw/excalidraw/dist/dev").glob("*.js.map"))
+    if not maps:
+        pytest.skip("Excalidraw is not installed: `npm --prefix web ci`")
+    web = read(DEBIAN / "copyright").split("Files: opt/segl/app/web/dist/*", 1)[1]
+    licenses = re.search(r"^License: (.+)$", web, flags=re.MULTILINE)
+
+    assert licenses
+    if any("Neither the name of" in read(path) for path in maps):
+        assert "BSD-3-Clause" in licenses.group(1).split(" and ")
+
+
 def test_the_build_checks_the_license_texts_the_copyright_file_points_at() -> None:
     build = read(DEBIAN / "build.sh")
 
@@ -564,9 +578,20 @@ def test_everything_in_the_real_build_has_a_license_text(tmp_path: Path) -> None
     excalidraw = VERSIONS["web"]["dependencies"]["@excalidraw/excalidraw"]
     assert f"@excalidraw/excalidraw {excalidraw} MIT\n" in listed
     assert f"react {VERSIONS['web']['dependencies']['react']} MIT\n" in listed
+    # The build's own list, and the packages inside Excalidraw's files.
+    built = json.loads(read(ROOT / "web" / ".bundled-packages.json"))
+    assert len(re.findall(r"^\S+ [0-9]", listed, flags=re.MULTILINE)) > len(built)
     for folder in (tmp_path / "web").iterdir():
         if folder.is_dir():
             assert any(folder.iterdir()), f"{folder.name} has no license text"
+    # The folders the copyright file names are among them.
+    named = re.findall(
+        r"the\s+(\S+)\s+folder\s+under\s+/usr/share/doc/segl/web-licenses/",
+        read(DEBIAN / "copyright"),
+    )
+    assert named
+    for name in named:
+        assert list((tmp_path / "web").glob(f"{name}@*")), f"no license folder for {name}"
     fonts = sorted(folder.name for folder in (tmp_path / "fonts").iterdir())
     assert fonts == sorted(
         folder.name for folder in (ROOT / "web" / "dist" / "fonts").iterdir() if folder.is_dir()

@@ -41,7 +41,10 @@ const EDITOR_SITES: ReadonlySet<string> = new Set([
 	'stackblitz.com',
 	'val.town',
 	'giphy.com',
-	'reddit.com'
+	'reddit.com',
+	'drive.google.com',
+	'forms.microsoft.com',
+	'instagram.com'
 ]);
 
 /**
@@ -49,14 +52,16 @@ const EDITOR_SITES: ReadonlySet<string> = new Set([
  * first four with the site's script, in a page of its own making. Each site
  * also makes a page of a post for a frame, with the site's own origin, and
  * segl frames that one. For val.town the pinned editor gets the address
- * wrong: `https://val.town/v/a.b` becomes a page of `embedal.town`.
+ * wrong: `https://val.town/v/a.b` becomes a page of `embedal.town`. A form is
+ * often longer than its box, and the editor's frame turns off its scrolling.
  */
 const DRAWN_BY_SEGL: ReadonlySet<string> = new Set([
 	'x.com',
 	'twitter.com',
 	'reddit.com',
 	'gist.github.com',
-	'val.town'
+	'val.town',
+	'forms.microsoft.com'
 ]);
 
 /**
@@ -114,12 +119,18 @@ export function isPermitted(url: URL, sites: readonly string[]): boolean {
 	);
 }
 
-/** The host whose player the editor frames, for a link to one of these sites. */
-const PLAYERS: ReadonlyMap<string, string> = new Map([
-	['youtube.com', 'www.youtube.com'],
-	['youtu.be', 'www.youtube.com'],
-	['vimeo.com', 'player.vimeo.com'],
-	['figma.com', 'www.figma.com']
+/**
+ * The editor's sites with a player: its host, and the paths that the editor
+ * frames it for. The editor frames any other page of these sites as it is, and
+ * turns off the page's scrolling. So segl draws that one.
+ */
+const PLAYERS: ReadonlyMap<string, { host: string; paths: RegExp }> = new Map([
+	['youtube.com', { host: 'www.youtube.com', paths: /^\/[\w-]/ }],
+	['youtu.be', { host: 'www.youtube.com', paths: /^\/[\w-]/ }],
+	['vimeo.com', { host: 'player.vimeo.com', paths: /^\/./ }],
+	['figma.com', { host: 'www.figma.com', paths: /^/ }],
+	['drive.google.com', { host: 'drive.google.com', paths: /^\/(?:file\/d\/[\w-]|(?:open|uc)$)/ }],
+	['instagram.com', { host: 'www.instagram.com', paths: /^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/[\w-]/ }]
 ]);
 
 /** The host name as the editor compares it. */
@@ -140,11 +151,12 @@ function editorDraws(link: string, url: URL): boolean {
 	return (
 		isEditorSite(url.href) &&
 		!DRAWN_BY_SEGL.has(bareHost(url)) &&
+		(PLAYERS.get(bareHost(url))?.paths.test(url.pathname) ?? true) &&
 		!MAY_RUN_A_SCRIPT.test(link.trim())
 	);
 }
 
-/** The page a site makes of one post, or of one val, for a frame. Null for any other page of it. */
+/** The page a site makes of one post, val, or form for a frame. Null for any other page of it. */
 function postPage(url: URL, theme: Theme): string | null {
 	const part = (path: RegExp) => path.exec(url.pathname)?.[1];
 	switch (bareHost(url)) {
@@ -166,6 +178,11 @@ function postPage(url: URL, theme: Theme): string | null {
 		case 'val.town': {
 			const val = part(/^\/(?:v|embed)\/([\w$]+\.[\w$]+)/);
 			return val === undefined ? null : `https://www.val.town/embed/${val}`;
+		}
+		case 'forms.microsoft.com': {
+			const form = new URL(url);
+			form.searchParams.set('embed', 'true');
+			return form.href;
 		}
 		default:
 			return null;
@@ -196,7 +213,7 @@ export function embedShows(
 	if (url.origin === origin) return { kind: 'notice', text: OWN_ADDRESS };
 	const byEditor = editorDraws(given, url);
 	const player = byEditor ? PLAYERS.get(bareHost(url)) : undefined;
-	const page = player ? `https://${player}/` : (postPage(url, theme) ?? url.href);
+	const page = player ? `https://${player.host}/` : (postPage(url, theme) ?? url.href);
 	if (!isPermitted(new URL(page), sites)) {
 		return { kind: 'notice', text: notPermitted(new URL(page)) };
 	}

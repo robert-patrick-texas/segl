@@ -67,12 +67,7 @@ declare global {
 export function publishHandle(api: ExcalidrawImperativeAPI): void {
 	window.SEGL_CANVAS = {
 		document: () =>
-			serializeAsJSON(
-				api.getSceneElementsIncludingDeleted(),
-				api.getAppState(),
-				api.getFiles(),
-				'database'
-			),
+			serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), 'database'),
 		reconcile: (local, remote) =>
 			JSON.stringify(
 				reconcileWith(api, JSON.parse(local) as WireElement[], JSON.parse(remote) as WireElement[])

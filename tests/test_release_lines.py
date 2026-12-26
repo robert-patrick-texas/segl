@@ -56,7 +56,7 @@ BY_FILE = {
         ("web/package-lock.json", "JSON"),
         ("deploy/display-names.txt", "Text"),
         ("draft2/display-names.txt", "Text"),
-        ("web/licenses/packages/excalidraw.txt", "Text"),
+        ("web/licenses/packages/radix-ui.txt", "Text"),
         ("web/licenses/fonts/Cascadia/LICENSE", "Markdown"),
         ("web/licenses/fonts/Cascadia/LICENSE.md", "Markdown"),
     ],

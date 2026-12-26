@@ -12,17 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""`check` and its gate: components, newest stable releases, and holds."""
+"""`check` and its gate: components, their newest releases, and holds."""
 
+import http.client
 import json
 import tomllib
 from pathlib import Path
 
 import pytest
 import release
+import release_components
 import release_edits as edits
 from release_components import (
     CURRENT,
+    EXCALIDRAW,
     HELD,
     NEWER,
     STALE,
@@ -30,9 +33,11 @@ from release_components import (
     Component,
     LookupFailed,
     Sources,
+    assess,
     discover,
     gate_passes,
     report,
+    stable_excalidraw,
 )
 from release_proc import CommandError, Result
 from release_versions import at_precision, is_newer, newest_stable, parse_version, within_pin
@@ -423,3 +428,165 @@ def test_a_newer_drawio_fails_the_gate(tree: Path, fake_runner, fake_sources) ->
     sources = fake_sources(fake_runner(tree), {"jgraph/drawio": "32.7.8"})
 
     assert state_of(tree, sources, "jgraph/drawio") == NEWER
+
+
+# Excalidraw, whose builds segl follows by npm's `next` tag (D2-025)
+
+PASSES_BUT = "gate: every component is current or held, but for Excalidraw's build"
+
+
+def said(root: Path, sources: Sources, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    """Return the exit status of `check --gate`, and what it says of Excalidraw and the gate."""
+    code = release.cmd_check(root, sources, gate=True)
+    lines = capsys.readouterr().out.splitlines()
+    return code, [line for line in lines if EXCALIDRAW in line or line.startswith("gate: ")]
+
+
+def test_npms_next_tag_is_read_for_excalidraw_and_latest_for_the_others(
+    whiteboards: Path, fake_runner
+) -> None:
+    path = whiteboards / "versions.toml"
+    path.write_text(path.read_text().replace("[web.dev]\n", '[web.dev]\nvite = "8.4.6"\n'))
+    web = [c for c in discover(whiteboards) if c.kind == "web"]
+    npm = "https://registry.npmjs.org"
+    documents = {
+        f"{npm}/@excalidraw%2Fexcalidraw/next": {"version": "0.18.0-0d9da45"},
+        f"{npm}/@excalidraw%2Fexcalidraw/latest": {"version": "0.18.1"},
+        f"{npm}/vite/latest": {"version": "9.0.0-beta.1"},
+    }
+    sources = Sources(fake_runner(whiteboards), fetch=documents.__getitem__)
+
+    assert web == [
+        Component("web", EXCALIDRAW, "0.18.0-6917251", table="dependencies", ref="next"),
+        Component("web", "vite", "8.4.6", table="dev"),
+    ]
+    assert sources.latest(web[0]) == "0.18.0-0d9da45"
+    assert sources.latest(Component("web", EXCALIDRAW, "0.18.1")) == "0.18.1"
+    with pytest.raises(LookupFailed, match="no stable release found"):
+        sources.latest(web[1])
+    documents[f"{npm}/@excalidraw%2Fexcalidraw/next"] = {"version": "main"}
+    with pytest.raises(LookupFailed):
+        sources.latest(web[0])
+
+
+def test_the_build_the_tag_names_is_current_below_a_stable_release(
+    whiteboards: Path, fake_sources, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert is_newer("0.18.1", "0.18.0-6917251"), "by number the stable release is the newer"
+
+    assert said(whiteboards, fake_sources(None), capsys) == (
+        0,
+        [
+            f"web {EXCALIDRAW} 0.18.0-6917251: current",
+            "gate: every component is current or held",
+        ],
+    )
+
+
+@pytest.mark.parametrize("build", ["0.18.0-0d9da45", "0.17.9-0d9da45", "0.19.0-0d9da45"])
+def test_a_newer_build_is_listed_and_does_not_fail_the_gate(
+    whiteboards: Path, fake_sources, capsys: pytest.CaptureFixture[str], build: str
+) -> None:
+    sources = fake_sources(None, {f"{EXCALIDRAW}@next": build})
+
+    assert state_of(whiteboards, sources, EXCALIDRAW) == NEWER
+    assert said(whiteboards, sources, capsys) == (
+        0,
+        [f"web {EXCALIDRAW} 0.18.0-6917251: newer {build}, for the next `upgrade`", PASSES_BUT],
+    )
+
+
+def test_another_web_package_that_is_behind_still_fails_the_gate(
+    whiteboards: Path, fake_sources, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = whiteboards / "versions.toml"
+    path.write_text(path.read_text().replace("[web.dev]\n", '[web.dev]\nvite = "8.4.6"\n'))
+    sources = fake_sources(None, {f"{EXCALIDRAW}@next": "0.18.0-0d9da45", "vite": "8.4.7"})
+
+    code, lines = said(whiteboards, sources, capsys)
+
+    assert code == 1
+    assert lines[-1] == "gate: 1 component(s) are not current or held"
+
+
+def test_a_hold_covers_the_one_build_it_names(whiteboards: Path, fake_sources) -> None:
+    hold(whiteboards, EXCALIDRAW, "0.18.0-6917251", "0.18.0-0d9da45")
+    skipped = fake_sources(None, {f"{EXCALIDRAW}@next": "0.18.0-0d9da45"})
+    another = fake_sources(None, {f"{EXCALIDRAW}@next": "0.18.0-3a317b5"})
+
+    assert state_of(whiteboards, skipped, EXCALIDRAW) == HELD
+    assert state_of(whiteboards, another, EXCALIDRAW) == STALE
+    assert gate_passes(report(whiteboards, another))
+
+
+def test_a_failed_lookup_of_the_next_tag_is_said_and_does_not_fail_the_gate(
+    whiteboards: Path, fake_sources, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sources = fake_sources(None, {f"{EXCALIDRAW}@next": LookupFailed("timed out")})
+
+    assert state_of(whiteboards, sources, EXCALIDRAW) == UNKNOWN
+    assert said(whiteboards, sources, capsys) == (
+        0,
+        [f"web {EXCALIDRAW} 0.18.0-6917251: lookup failed (timed out)", PASSES_BUT],
+    )
+
+
+@pytest.mark.parametrize(
+    "fault",
+    # urllib wraps neither when an answer breaks off. The first is no OSError.
+    [http.client.IncompleteRead(b"{", 400), ConnectionResetError(104, "Connection reset by peer")],
+)
+def test_an_answer_that_breaks_off_is_a_failed_lookup(
+    whiteboards: Path, fake_runner, fault: Exception
+) -> None:
+    def fetch(url: str) -> None:
+        raise fault
+
+    sources = Sources(fake_runner(whiteboards), fetch=fetch)
+    (build,) = [c for c in discover(whiteboards) if c.name == EXCALIDRAW]
+    status = assess(build, sources, {})
+
+    assert (status.state, status.blocks) == (UNKNOWN, False)
+    assert status.detail == f"lookup failed ({fault})"
+    assert stable_excalidraw(sources) == (
+        f"web {EXCALIDRAW}, stable releases: lookup failed ({fault})"
+    )
+
+
+def test_an_excalidraw_pin_that_is_no_exact_version_fails_the_gate(
+    whiteboards: Path, fake_sources
+) -> None:
+    path = whiteboards / "versions.toml"
+    path.write_text(path.read_text().replace('"0.18.0-6917251"', '"next"'))
+
+    assert state_of(whiteboards, fake_sources(None), EXCALIDRAW) == UNKNOWN
+    assert not gate_passes(report(whiteboards, fake_sources(None)))
+
+
+@pytest.mark.parametrize(
+    ("latest", "line"),
+    [
+        ("0.19.0", f"web {EXCALIDRAW}: stable release 0.19.0 is out (docs/RELEASING.md, policy)"),
+        ("0.18.2", f"web {EXCALIDRAW}: stable release 0.18.2 is out (docs/RELEASING.md, policy)"),
+        (LookupFailed("down"), f"web {EXCALIDRAW}, stable releases: lookup failed (down)"),
+    ],
+)
+def test_check_says_that_a_stable_excalidraw_is_out(
+    whiteboards: Path,
+    fake_sources,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    latest,
+    line: str,
+) -> None:
+    # The test's own, since a person moves the constant (docs/RELEASING.md, policy).
+    monkeypatch.setattr(release_components, "EXCALIDRAW_STABLE", "0.18.1")
+
+    assert said(whiteboards, fake_sources(None, {EXCALIDRAW: latest}), capsys) == (
+        0,
+        [
+            f"web {EXCALIDRAW} 0.18.0-6917251: current",
+            line,
+            "gate: every component is current or held",
+        ],
+    )

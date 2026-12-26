@@ -27,13 +27,13 @@ import {
 	convertToExcalidrawElements,
 	newElementWith
 } from '@excalidraw/excalidraw';
-import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/transform';
+import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/element/transform';
 import type {
 	ExcalidrawArrowElement,
 	ExcalidrawElement,
 	ExcalidrawLinearElement,
 	ExcalidrawTextElement,
-	FontFamilyValues
+	NonDeletedExcalidrawElement
 } from '@excalidraw/excalidraw/element/types';
 import type { ExcalidrawImperativeAPI, LibraryItems } from '@excalidraw/excalidraw/types';
 import { copyIds } from '../network/copies.ts';
@@ -64,7 +64,7 @@ import { retag, tagOf } from '../network/tags.ts';
 type Points = ExcalidrawLinearElement['points'];
 
 /** The editor's Nunito, which its style menu calls Normal. */
-const FONT = 6 as FontFamilyValues;
+const FONT = 6;
 
 /** The editor's Architect: straight lines, which read better in a diagram. Not a color. */
 const ROUGHNESS = 0;
@@ -104,7 +104,7 @@ function pathSkeleton(path: Path, group: string): ExcalidrawElementSkeleton {
 }
 
 /** A device's elements: its card with its name, then its glyph. */
-function deviceElements(symbol: DeviceSymbol): ExcalidrawElement[] {
+function deviceElements(symbol: DeviceSymbol): NonDeletedExcalidrawElement[] {
 	const group = `segl-${symbol.kind}`;
 	return convertToExcalidrawElements([
 		{
@@ -130,7 +130,7 @@ function deviceElements(symbol: DeviceSymbol): ExcalidrawElement[] {
 	]);
 }
 
-function linkElements(kind: LinkKind): ExcalidrawElement[] {
+function linkElements(kind: LinkKind): NonDeletedExcalidrawElement[] {
 	return convertToExcalidrawElements([
 		{
 			type: 'arrow',
@@ -325,7 +325,7 @@ export function setObjectState(api: ExcalidrawImperativeAPI, objectId: string, s
 			);
 		} else if (label !== undefined) {
 			const size = measured(text, label);
-			const middle = middleOf(element);
+			// On its own center: a person can move a label along its line.
 			updates.set(
 				label.id,
 				newElementWith(label, {
@@ -333,8 +333,8 @@ export function setObjectState(api: ExcalidrawImperativeAPI, objectId: string, s
 					originalText: text,
 					width: size.width,
 					height: size.height,
-					x: middle.x - size.width / 2,
-					y: middle.y - size.height / 2
+					x: label.x + (label.width - size.width) / 2,
+					y: label.y + (label.height - size.height) / 2
 				})
 			);
 		} else if (text !== '') {

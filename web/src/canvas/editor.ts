@@ -22,11 +22,15 @@
 import {
 	CaptureUpdateAction,
 	isInvisiblySmallElement,
+	newElementWith,
 	reconcileElements,
 	restoreElements
 } from '@excalidraw/excalidraw';
 import type {
+	ExcalidrawArrowElement,
+	ExcalidrawElbowArrowElement,
 	ExcalidrawElement,
+	ExcalidrawLinearElement,
 	ExcalidrawTextElement,
 	FileId,
 	OrderedExcalidrawElement
@@ -38,14 +42,22 @@ import type {
 	DataURL,
 	ExcalidrawImperativeAPI,
 	NormalizedZoomValue,
-	SocketId
+	SocketId,
+	UserToFollow
 } from '@excalidraw/excalidraw/types';
 import { beats, type Stamp, type WireElement } from '../collab/elements.ts';
 import type { CanvasFile } from '../collab/files.ts';
 import type { Participant } from '../collab/protocol.ts';
 import type { CanvasPeer, SceneEditor } from '../collab/session.ts';
 import { fitArea } from './fit.ts';
-import { isHtmlBox, readable, withKnownFields } from './scene.ts';
+import {
+	fitLine,
+	isHtmlBox,
+	isTooLong,
+	readable,
+	withKnownFields,
+	withTextLabels
+} from './scene.ts';
 
 type Remote = Parameters<typeof reconcileElements>[1];
 
@@ -58,12 +70,15 @@ export const UNNAMED = 'Unnamed';
  * no newer than the canvas's own in `held` is passed over, as the merge would
  * pass it over. A box of HTML is taken as a deleted embed, so every canvas on
  * the slot shows the same: none. An element the editor cannot read is left
- * out, and `refused` names it where the canvas holds an older copy.
+ * out, and `refused` names it where the canvas holds an older copy. `taken` is
+ * what the editor read, with the ties as the server holds them. The editor
+ * works out an older tie of an arrow from the shape it names, which is one of
+ * these or in `held`, and drops one to a shape it does not find.
  */
 function restored(
 	elements: readonly WireElement[],
-	held: ReadonlyMap<string, Stamp> = new Map()
-): { read: Remote; refused: Set<string> } {
+	held: Map<string, ExcalidrawElement> = new Map()
+): { taken: WireElement[]; read: Remote; refused: Set<string> } {
 	const taken: WireElement[] = [];
 	const refused = new Set<string>();
 	for (const each of elements) {
@@ -75,9 +90,17 @@ function restored(
 		if (element !== null) taken.push(element);
 		else if (own !== undefined) refused.add(each.id);
 	}
-	const read = restoreElements(taken as unknown as ExcalidrawElement[], null);
+	const came = new Map(taken.map((each) => [each.id, each]));
+	const read = restoreElements(taken as unknown as ExcalidrawElement[], held).map((each) => {
+		// The editor mends a sticky note that somebody is still drawing, and
+		// counts that as a new version. The note is still their copy.
+		const { index, version, versionNonce } = came.get(each.id) ?? each;
+		return each.version !== version && each.index === index
+			? { ...each, version, versionNonce }
+			: each;
+	});
 	// The package marks elements from elsewhere with a type of their own.
-	return { read: read as unknown as Remote, refused };
+	return { taken, read: read as unknown as Remote, refused };
 }
 
 /**
@@ -181,6 +204,29 @@ function serverTies() {
 }
 
 /**
+ * Return the elements with the ties this canvas can use. `here` is what it
+ * holds, by id. A label that is not a text goes (`withTextLabels`). An arrow's
+ * end on a shape that is not here is free: the editor's arrow keys move no arrow
+ * with an end on a shape that is not selected, so such an arrow would stay
+ * behind the rest. What the browser sends has that tie (`keptTies`).
+ */
+function withUsableTies<T extends ExcalidrawElement>(
+	elements: readonly T[],
+	here: ReadonlyMap<string, ExcalidrawElement>
+): T[] {
+	return withTextLabels(elements, here).map((element) => {
+		const { startBinding, endBinding } = element as Partial<ExcalidrawArrowElement>;
+		const isFree = (tie: typeof startBinding) => !!tie?.mode && !here.has(tie.elementId);
+		if (!isFree(startBinding) && !isFree(endBinding)) return element;
+		return {
+			...element,
+			startBinding: isFree(startBinding) ? null : startBinding,
+			endBinding: isFree(endBinding) ? null : endBinding
+		};
+	});
+}
+
+/**
  * Take every box of HTML off the canvas, and say whether there was one. The
  * editor puts one there itself from a paste, or from a picture that holds a
  * drawing. Call this from the editor's `onChange`: the box is then gone in
@@ -197,12 +243,45 @@ export function removeHtmlBoxes(
 }
 
 /**
+ * Shorten each line and arrow that is too long (`isTooLong`), and say whether
+ * there was one. The editor sets no limit as a person draws. Call this from the
+ * editor's `onChange`. A line that the person still draws, or that follows a
+ * shape they still drag, waits until they let go.
+ */
+export function shortenLines(
+	api: ExcalidrawImperativeAPI,
+	elements: readonly OrderedExcalidrawElement[],
+	{ cursorButton, newElement, multiElement }: AppState
+): boolean {
+	const isLong = (each: ExcalidrawElement) => !each.isDeleted && isTooLong(each);
+	if (cursorButton === 'down' || newElement || multiElement || !elements.some(isLong)) return false;
+	const shorten = (line: ExcalidrawLinearElement) => {
+		const fitted = fitLine(line.points);
+		const isMoved = (i: number) => String(fitted.points[i]) !== String(line.points[i]);
+		// The editor cannot keep a part of an elbow arrow in the place a person
+		// gave it once that part had to move. It then routes the arrow itself.
+		const { fixedSegments } = line as Partial<ExcalidrawElbowArrowElement>;
+		const isLost = fixedSegments?.some(({ index }) => isMoved(index - 1) || isMoved(index));
+		const more = isLost ? { fixedSegments: null } : {};
+		return newElementWith(line, { ...fitted, ...more });
+	};
+	api.updateScene({
+		elements: elements.map((each) =>
+			isLong(each) ? (shorten(each as ExcalidrawLinearElement) as typeof each) : each
+		),
+		captureUpdate: CaptureUpdateAction.NEVER
+	});
+	return true;
+}
+
+/**
  * Worth sending: every deleted element, since the deletion is the news, and
  * every other one the editor would keep. A shape with no size, left behind by
- * a click, is dropped by the editor itself on load.
+ * a click, is dropped by the editor itself on load, and so is a line that is
+ * too long.
  */
 function worthSending(element: ExcalidrawElement): boolean {
-	return element.isDeleted || !isInvisiblySmallElement(element);
+	return element.isDeleted || (!isInvisiblySmallElement(element) && !isTooLong(element));
 }
 
 /**
@@ -295,15 +374,18 @@ function holder(elements: readonly ExcalidrawElement[]): (id: string) => boolean
 	return (id) => (ids ??= new Set(elements.map((each) => each.id))).has(id);
 }
 
-export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
+export function makeEditor(
+	api: ExcalidrawImperativeAPI,
+	follow: (person: UserToFollow | null) => void = () => undefined
+): SceneEditor {
 	const embeds = holdNewEmbeds();
 	embeds.onSlot(api.getSceneElementsIncludingDeleted());
 	const ties = serverTies();
-	// The text the person is typing in, and all it has said here since they
-	// opened it.
-	let typing: { id: string; said: Set<unknown> } | null = null;
-	// The server's copies of that text, and of the shape it labels, while the
-	// canvas cannot show them.
+	// The text the person is typing in, all it has said here since they opened
+	// it, and where it was then. A label is where its shape is.
+	let typing: { id: string; said: Set<unknown>; from: { x?: number; y?: number } } | null = null;
+	// The server's copies of that text, and of the shape it labels, that would
+	// take them off the canvas: deleted, or moved past the bound.
 	const aside = new Map<string, WireElement>();
 	const editor: SceneEditor = {
 		images: () => imageFiles(api),
@@ -327,39 +409,59 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 		elements() {
 			const scene = api.getSceneElementsIncludingDeleted();
 			const holds = holder(scene);
+			// The editor groups shapes that a person locks together, and only this
+			// page knows that an unlock ends the group. So the others get no group.
+			const locks = api.getAppState().lockedMultiSelections ?? {};
+			const isLock = (id: string) => Object.hasOwn(locks, id);
 			return scene
 				.filter((each) => worthSending(each) && embeds.ready(each))
+				.map((each) =>
+					each.groupIds?.some(isLock)
+						? { ...each, groupIds: each.groupIds.filter((id) => !isLock(id)) }
+						: each
+				)
 				.map((each) => ties.kept(each as unknown as WireElement, holds));
 		},
-		reconcile(remote) {
-			embeds.onSlot(remote);
+		reconcile(update) {
+			embeds.onSlot(update);
 			const scene = new Map(api.getSceneElementsIncludingDeleted().map((each) => [each.id, each]));
-			const { read, refused } = restored(remote, scene);
-			for (const { id } of read) aside.delete(id);
-			// The text the person is typing in stays until they leave it, and so
-			// does the shape it labels.
+			// What was set aside is judged again, or a newer copy in its place.
+			const remote = new Map([...aside, ...update.map((each) => [each.id, each] as const)]);
+			aside.clear();
+			// The text the person is typing in stays until they leave it, and so does
+			// the shape it labels. If another person changed the words too, theirs stand.
+			// A copy of the shape that is older than the canvas's own is passed over,
+			// as in a merge. One of the text is not: the text may still have to go back.
+			const isNewer = (each: WireElement) => beats(each, scene.get(each.id));
 			const text = api.getAppState().editingTextElement as ExcalidrawTextElement | null;
-			if (text != null) {
-				for (const each of remote) {
-					const kept = each.id === text.id || each.id === text.containerId;
-					if (kept && refused.delete(each.id)) aside.set(each.id, each);
-				}
-				// Another person changed the words too: the server's copies stand.
-				const theirs = remote.find((each) => each.id === text.id);
-				if (theirs !== undefined && !typing?.said.has(theirs['originalText'])) {
-					for (const [id, copy] of aside) if (beats(copy, scene.get(id)!)) refused.add(id);
-					aside.clear();
+			const theirs = remote.get(text?.id ?? '');
+			const shape = remote.get(text?.containerId ?? '');
+			const both = [theirs, shape && isNewer(shape) ? shape : null].filter((each) => each != null);
+			if (
+				both.some((each) => each['isDeleted'] || readable(each) === null) &&
+				(!theirs || !isNewer(theirs) || typing?.said.has(theirs['originalText']))
+			) {
+				for (const each of both) {
+					remote.delete(each.id);
+					aside.set(each.id, each);
 				}
 			}
+			const { taken, read, refused } = restored([...remote.values()], scene);
 			// The canvas's own copy of an element it cannot read goes, as on a
-			// page that opens later. A tie the editor dropped goes back.
-			const held = [...scene.values()]
-				.filter((each) => !refused.has(each.id))
-				.map((each) => ties.kept(each as unknown as WireElement, (id) => scene.has(id)));
-			ties.note(read as unknown as WireElement[]);
+			// page that opens later.
+			const own = [...scene.values()].filter((each) => !refused.has(each.id));
+			const here = new Map([...own, ...read].map((each) => [each.id, each]));
+			// A tie the editor dropped goes back once the element it names is here.
+			// The editor works out an older tie from the arrow and the shape.
+			const held = own.map((each) => {
+				const copy = ties.kept(each as unknown as WireElement, (id) => scene.has(id));
+				if ((copy as unknown) === each) return each;
+				return restoreElements([copy as unknown as ExcalidrawElement], read)[0]!;
+			});
+			ties.note(taken);
 			const elements = reconcileElements(
-				held as unknown as OrderedExcalidrawElement[],
-				read,
+				withUsableTies(held, here) as unknown as OrderedExcalidrawElement[],
+				withUsableTies(read, here) as Remote,
 				api.getAppState()
 			);
 			// NEVER: someone else's edit is not on this browser's undo stack.
@@ -371,11 +473,15 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 		},
 		replace(elements) {
 			embeds.onSlot(elements);
-			const { read } = restored(elements);
+			const { taken, read } = restored(elements);
 			aside.clear();
 			ties.clear();
-			ties.note(read as unknown as WireElement[]);
-			api.updateScene({ elements: read, captureUpdate: CaptureUpdateAction.NEVER });
+			ties.note(taken);
+			const here = new Map(read.map((each) => [each.id, each]));
+			api.updateScene({
+				elements: withUsableTies(read, here),
+				captureUpdate: CaptureUpdateAction.NEVER
+			});
 			// Undo must not reach back into the scene that was replaced.
 			api.history.clear();
 		},
@@ -383,7 +489,7 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 			api.updateScene({ collaborators: collaborators(peers) });
 		},
 		showFollow(person) {
-			api.updateScene({ appState: { userToFollow: followed(person) } });
+			follow(followed(person));
 		},
 		showView(view) {
 			const { width, height } = api.getAppState();
@@ -395,37 +501,57 @@ export function makeEditor(api: ExcalidrawImperativeAPI): SceneEditor {
 			});
 		}
 	};
-	// When the person leaves a text that was moved to where the canvas cannot
-	// show it, their copy goes out if they changed its words, and its shape
-	// comes back with it. If not, the server's copy stands.
+	// The person leaves a text with a copy set aside. If they changed its words,
+	// theirs goes out with its shape, one version newer. If they changed nothing,
+	// the server's copy stands.
 	api.onChange((scene, { editingTextElement }) => {
-		const wordsOf = (id: string) =>
-			(scene.find((each) => each.id === id) as ExcalidrawTextElement | undefined)?.originalText;
+		const find = (id: unknown) =>
+			scene.find((each) => each.id === id) as ExcalidrawTextElement | undefined;
+		const placeOf = (id: string) => find(find(id)?.containerId) ?? find(id);
 		const left = typing;
 		const id = editingTextElement?.id;
 		if (id === undefined) typing = null;
 		else {
-			if (id !== left?.id) typing = { id, said: new Set() };
-			typing?.said.add(wordsOf(id));
+			if (id !== left?.id) typing = { id, said: new Set(), from: { ...placeOf(id) } };
+			typing?.said.add(find(id)?.originalText);
 		}
 		if (left === null || left.id === id || aside.size === 0) return;
-		const copies = new Map(aside);
-		aside.clear();
-		// The shape alone is here when this browser's text was the newer one.
-		const theirs = copies.get(left.id);
-		const typed = theirs ? theirs['originalText'] !== wordsOf(left.id) : left.said.size > 1;
-		if (!typed) return editor.reconcile([...copies.values()]);
+		// An arrow comes without its label when another person moves it.
+		const [own, theirs] = [find(left.id), aside.get(left.id)];
+		const typed = theirs
+			? theirs['originalText'] !== own?.originalText || beats(own!, theirs)
+			: left.said.size > 1;
+		if (!typed) {
+			// The editor makes an arrow newer as the person leaves its label.
+			const elements = scene.map((each) => (aside.has(each.id) ? { ...each, version: 0 } : each));
+			api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+			return editor.reconcile([]);
+		}
+		// At the edge, their words can reach past the bound. The text then goes back
+		// with its shape to where they opened it.
+		const both = [own, find(own?.containerId)].filter((each) => each !== undefined);
+		const isPast = both.some((each) => readable(each) === null);
+		const now = placeOf(left.id);
+		const back = (side: 'x' | 'y') => (isPast ? (left.from[side] ?? 0) - (now?.[side] ?? 0) : 0);
 		const elements = scene.map((each) => {
-			const copy = copies.get(each.id);
-			return copy ? { ...each, version: Math.max(each.version, copy.version) + 1 } : each;
+			const copy = aside.get(each.id);
+			if (!copy && !(isPast && both.some(({ id }) => id === each.id))) return each;
+			const version = Math.max(each.version, copy?.version ?? 0) + 1;
+			// The person erased all the words: a shape that another deleted stays so.
+			if (own?.isDeleted && copy?.['isDeleted']) return { ...each, version, isDeleted: true };
+			return { ...each, x: each.x + back('x'), y: each.y + back('y'), version };
 		});
-		api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+		aside.clear();
+		api.updateScene({
+			elements,
+			captureUpdate: own?.isDeleted ? CaptureUpdateAction.EVENTUALLY : CaptureUpdateAction.NEVER
+		});
 	});
 	return editor;
 }
 
 /** The editor's record of whom this browser follows. Its badge shows the name. */
-function followed(person: Participant | null): { socketId: SocketId; username: string } | null {
+function followed(person: Participant | null): UserToFollow | null {
 	if (person === null) return null;
 	return { socketId: person.connectionId as SocketId, username: person.displayName ?? UNNAMED };
 }

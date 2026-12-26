@@ -84,6 +84,7 @@ import {
 	holder,
 	lookAt,
 	objectIdOf,
+	onPage,
 	panel,
 	place,
 	scene,
@@ -682,10 +683,12 @@ test('a browser without a pass sees the tags of network objects and changes noth
 	// T-022, the viewer.
 	const slot = SLOTS.network;
 	const editor = await person('Edna', { editor: true });
+	const tap = await tapSockets(page);
 	await joinSlot(page, slot);
 	await joinSlot(editor, slot);
 	await expectLocked(page);
 	await expectUnlocked(editor);
+	const me = welcomeId(tap)!;
 	const at = { x: 4000 + row() * 6000, y: 30000 };
 	await lookAt(editor, at.x + 200, at.y + 150);
 	const router = await place(editor, 0, { x: at.x, y: at.y + 100 });
@@ -705,7 +708,8 @@ test('a browser without a pass sees the tags of network objects and changes noth
 	// The viewer sees the records and the tags.
 	await expect.poll(() => seen(page, ids)).toEqual(shown);
 
-	// It selects nothing, so segl's panel never shows, and it has no library.
+	// It has no library, and segl's panel never shows: a click selects nothing,
+	// and a right-click selects, for the editor's menu, what is under it.
 	const versions = async (browser: Page) =>
 		(await scene(browser)).map((element) => [element.id, element.version]);
 	const before = await versions(page);
@@ -715,6 +719,17 @@ test('a browser without a pass sees the tags of network objects and changes noth
 		await expect(panel(page)).toHaveCount(0);
 		await page.keyboard.press('Delete');
 	}
+	const card = (await holder(page, ids[0]!))!;
+	const name = await onPage(page, card.x + card.width / 2, card.y + card.height - 15);
+	await page.mouse.click(name.x, name.y, { button: 'right' });
+	await expect(page.locator('.excalidraw .context-menu')).toBeVisible();
+	await expect.poll(async () => (await selectedBy(editor, me))?.length).toBeGreaterThan(1);
+	await expect(panel(page)).toHaveCount(0);
+	// The menu closes and the selection stays. The keys change nothing.
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.excalidraw .context-menu')).toHaveCount(0);
+	for (const key of ['ArrowRight', 'Control+d', 'Delete']) await page.keyboard.press(key);
+	expect((await selectedBy(editor, me))?.length).toBeGreaterThan(1);
 	await expect(page.locator('.default-sidebar-trigger')).toHaveCount(0);
 	expect(await versions(page)).toEqual(before);
 	expect(await seen(editor, ids)).toEqual(shown);
@@ -863,11 +878,11 @@ test('a browser without a pass selects on a whiteboard only by the context menu,
 }) => {
 	// T-031, the viewer. The editor's view mode selects nothing by a click or
 	// the keys, and a drag pans. Its context menu selects what is under the
-	// pointer (`handleCanvasContextMenu` has no view-mode check), and in view
-	// mode a pointer's release clears the selection. Chromium on Linux opens
-	// the menu as the right button goes down, so a right-click here selects
-	// for a moment only. On Windows the menu comes after the release, and the
-	// selection stays until the next click: the menu's event alone does that.
+	// pointer (`AppContextMenu.open` has no view-mode check). The menu opens as
+	// the right button comes up, since a drag with that button pans. The
+	// release of the next click clears the selection. Chromium on Linux sends
+	// the menu's event as the button goes down, and the editor waits. On
+	// Windows the event comes after the release: the event alone does that.
 	// A selection is presence, not drawing, so a viewer's reaches the others.
 	const slot = SLOTS.drawing;
 	const tap = await tapSockets(page);
@@ -902,16 +917,17 @@ test('a browser without a pass selects on a whiteboard only by the context menu,
 	expect(sentSelections(tap)).toEqual([]);
 	expect(await selectedBy(editor, me)).toEqual([]);
 
-	// A right-click on the edge: the rectangle, then nothing.
+	// A right-click on the edge: the rectangle. A click closes the menu, and
+	// the selection ends for everyone.
 	await page.mouse.click(edge.x, edge.y, { button: 'right' });
-	await expect.poll(() => sentSelections(tap)).toEqual([[drawn], null]);
-	await expect.poll(() => selectedBy(editor, me)).toEqual([]);
-	// A click closes the menu.
+	await expect(page.locator('.excalidraw .context-menu')).toBeVisible();
+	await expect.poll(() => selectedBy(editor, me)).toEqual([drawn]);
 	await page.mouse.click(empty.x, empty.y);
 	await expect(page.locator('.excalidraw .context-menu')).toHaveCount(0);
+	await expect.poll(() => sentSelections(tap)).toEqual([[drawn], null]);
+	await expect.poll(() => selectedBy(editor, me)).toEqual([]);
 
-	// The menu's event after the release, as on Windows: the selection stays,
-	// and the editor holds it. A click ends it.
+	// The menu's event after the release, as on Windows: the same.
 	await canvas.evaluate((element, { x, y }) => {
 		const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 };
 		element.dispatchEvent(new MouseEvent('contextmenu', init));
@@ -1379,6 +1395,37 @@ test("the editor's menu has its own items and no link to another site, with a pa
 	for (const browser of [editor, page]) {
 		await expect(browser.locator('.excalidraw .dropdown-menu a')).toHaveCount(0);
 	}
+
+	// On a narrow page the viewer has the menu's button and no other: none to edit with.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await joinSlot(page, SLOTS.empty);
+	await expect(page.locator('.excalidraw--mobile')).toBeVisible();
+	const buttons = page.locator('.excalidraw button').filter({ visible: true });
+	await expect(buttons).toHaveCount(1);
+	await expect(buttons).toHaveAttribute('data-testid', 'main-menu-trigger');
+});
+
+test('while a scene file is dragged over the canvas, the editor says nothing of what a drop does', async ({
+	person
+}) => {
+	const editor = await person('Edna', { editor: true });
+	await joinSlot(editor, SLOTS.empty);
+	const dataTransfer = await editor.evaluateHandle(() => {
+		const transfer = new DataTransfer();
+		transfer.items.add(new File(['{}'], 'drawing.excalidraw'));
+		return transfer;
+	});
+	const canvas = editor.locator('.excalidraw canvas.interactive');
+
+	// Its words are that Shift keeps the drawing. An import replaces it, with Shift too.
+	for (const [shiftKey, words] of [
+		[false, 'Drop to replace content'],
+		[true, 'Drop to add to canvas']
+	] as const) {
+		await canvas.dispatchEvent('dragover', { dataTransfer, shiftKey });
+		await expect(editor.getByText(words)).toBeAttached();
+		await expect(editor.getByText(words)).toBeHidden();
+	}
 });
 
 test("the editor's Help dialog has its shortcuts and no link to another site, with a pass and without", async ({
@@ -1387,11 +1434,10 @@ test("the editor's Help dialog has its shortcuts and no link to another site, wi
 }) => {
 	const editor = await person('Edna', { editor: true });
 	for (const browser of [editor, page]) {
-		// On a narrow page the dialog has a button that closes it. With no pass,
-		// the editor looks at the width of the page only as it loads.
+		// On a narrow page the dialog has a button that closes it.
 		for (const [width, focused] of [
 			[1280, '.Modal__content'],
-			[600, '.Dialog__close']
+			[590, '.Dialog__close']
 		] as const) {
 			await browser.setViewportSize({ width, height: 800 });
 			await joinSlot(browser, SLOTS.empty);

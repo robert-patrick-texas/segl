@@ -37,7 +37,7 @@ from typing import Any
 import harness
 import pytest
 from harness import NginxTools
-from release_components import Component, LookupFailed, Sources
+from release_components import EXCALIDRAW, Component, LookupFailed, Sources
 from release_proc import Result, Runner
 from release_progress import Progress
 
@@ -191,6 +191,10 @@ LATEST = {
     "ghcr.io/astral-sh/uv": "0.13.7",
     "docker.io/library/golang": "1.27.4",
     "goreleaser/nfpm": "v2.49.0",
+    # npm's two tags of Excalidraw: the build of the `whiteboards` fixture, and
+    # the stable release, whose number is the higher.
+    f"{EXCALIDRAW}@next": "0.18.0-6917251",
+    EXCALIDRAW: "0.18.1",
 }
 
 Reply = str | Exception | Result | Callable[[Sequence[str]], Result]
@@ -277,7 +281,10 @@ class FakeRunner(Runner):
 
 
 class FakeSources(Sources):
-    """Sources that answer from a dictionary of name → newest release."""
+    """Sources that answer from a dictionary of name → newest release.
+
+    A web package that follows an npm tag of its own is ``name@tag``, as npm writes it.
+    """
 
     def __init__(self, runner: Runner, latest: dict[str, Any] | None = None) -> None:
         super().__init__(runner)
@@ -288,7 +295,9 @@ class FakeSources(Sources):
         self.digests_asked: list[str] = []
 
     def latest(self, component: Component) -> str:
-        found = self.newest.get(component.name)
+        tagged = component.kind == "web" and component.ref
+        name = f"{component.name}@{component.ref}" if tagged else component.name
+        found = self.newest.get(name)
         if found is None or isinstance(found, Exception):
             raise LookupFailed(str(found or "no answer"))
         return found
@@ -357,6 +366,15 @@ def tree(tmp_path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
     return root
+
+
+@pytest.fixture
+def whiteboards(tree: Path) -> Path:
+    """Pin a build of Excalidraw in ``tree``, as segl does, and return the tree."""
+    path = tree / "versions.toml"
+    pin = f'[web.dependencies]\n"{EXCALIDRAW}" = "0.18.0-6917251"\n'
+    path.write_text(path.read_text().replace("[web.dependencies]\n", pin))
+    return tree
 
 
 @pytest.fixture

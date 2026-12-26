@@ -83,6 +83,20 @@ describe('what the box of a web embed shows', () => {
 	);
 
 	test.each([
+		['https://forms.microsoft.com/r/01ab', 'https://forms.microsoft.com/r/01ab?embed=true'],
+		[
+			'https://forms.microsoft.com/Pages/ResponsePage.aspx?id=01ab#top',
+			'https://forms.microsoft.com/Pages/ResponsePage.aspx?id=01ab&embed=true#top'
+		],
+		[
+			'https://forms.microsoft.com/r/01ab?embed=true',
+			'https://forms.microsoft.com/r/01ab?embed=true'
+		]
+	])('%s shows the form as Microsoft makes it for a frame', (link, page) => {
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'page', url: page });
+	});
+
+	test.each([
 		['https://x.com/someone'],
 		['https://www.reddit.com/r/networking/'],
 		['https://gist.github.com/someone']
@@ -113,12 +127,14 @@ describe('what the box of a web embed shows', () => {
 	});
 });
 
-/** The text of each script of the pinned editor's build. */
+/** The text of each script of the pinned editor's build that its embeds are in. */
 function editorScripts(): string[] {
-	const build = new URL('../../node_modules/@excalidraw/excalidraw/dist/dev/', import.meta.url);
-	return readdirSync(build)
-		.filter((name) => name.endsWith('.js'))
-		.map((name) => readFileSync(new URL(name, build), 'utf8'));
+	return ['element', 'common'].flatMap((name) => {
+		const build = new URL(`../../node_modules/@excalidraw/${name}/dist/dev/`, import.meta.url);
+		return readdirSync(build)
+			.filter((file) => file.endsWith('.js'))
+			.map((file) => readFileSync(new URL(file, build), 'utf8'));
+	});
 }
 
 test('the list of sites is the one in the pinned editor', () => {
@@ -127,7 +143,7 @@ test('the list of sites is the one in the pinned editor', () => {
 		.map((found) => JSON.parse(found[1]!) as string[]);
 
 	expect(lists).toHaveLength(1);
-	expect(lists[0]).toHaveLength(14);
+	expect(lists[0]).toHaveLength(17);
 	for (const site of lists[0]!) expect(site, site).toSatisfy(takenByEditor);
 });
 
@@ -141,22 +157,32 @@ function takenByEditor(site: string): boolean {
  * the site's script.
  */
 function editorMakes(): (link: string) => { type: string; link?: string } {
-	const text = editorScripts().find((each) => each.includes('var getEmbedLink = '))!;
+	const scripts = editorScripts();
 	const part = (file: string) => {
+		const text = scripts.find((each) => each.includes(`\n// ${file}\n`)) ?? '';
 		const from = text.indexOf(`\n// ${file}\n`);
 		expect(from, file).toBeGreaterThan(-1);
-		return text.slice(from, text.indexOf('\n// ', from + 5)).replace(/^import .*$/gm, '');
+		return text.slice(from, text.indexOf('\n// ', from + 5)).replace(/^import [^;]*;$/gm, '');
 	};
 	const { sanitizeUrl } = createRequire(import.meta.url)('@braintree/sanitize-url');
-	const quotes = /var escapeDoubleQuotes = .*?\n\};/s.exec(text)![0];
+	const quotes = /var escapeDoubleQuotes = .*?\n\};/s.exec(scripts.join('\n'))![0];
 	const make = new Function(
-		'sanitizeUrl',
-		'register',
+		'require_dist',
+		'__toESM',
+		'init_define_import_meta_env',
 		'location',
-		`${quotes}${part('data/url.ts')}${part('element/embeddable.ts')}
+		`${quotes}${part('src/url.ts')}${part('src/embeddable.ts')}
 		return (link) => getEmbedLink(toValidURL(link));`
 	);
-	return make(sanitizeUrl, () => undefined, { origin: SEGL }) as ReturnType<typeof editorMakes>;
+	const same = (each: unknown) => each;
+	return make(
+		() => ({ sanitizeUrl }),
+		same,
+		() => undefined,
+		{
+			origin: SEGL
+		}
+	) as ReturnType<typeof editorMakes>;
 }
 
 describe('the editor draws no page of its own with a site’s script', () => {
@@ -173,13 +199,16 @@ describe('the editor draws no page of its own with a site’s script', () => {
 		['https://giphy.com/netflix.com/a/status/20'],
 		['https://www.youtube.com/@someone?x.com/a/status/20'],
 		['https://any.simplepdf.eu/x.com/a/status/20'],
+		['https://drive.google.com/drive/folders/01ab?x.com/a/status/20'],
+		['https://forms.microsoft.com/r/01ab?x.com/a/status/20'],
+		['https://www.instagram.com/someone/?x.com/a/status/20'],
 		// And written so that only the editor reads it as one.
 		['https://stackblitz.com/?q=x&#46;com/a/status/20'],
 		['https://stackblitz.com/?q=x.com&#47;a/status/20'],
 		['https://stackblitz.com/?q=x&tab;.com/a/status/20'],
 		['https://stackblitz.com/?q=x\u200b.com/a/status/20'],
 		['https://stackblitz.com/?q=x\n.com/a/status/20'],
-		['https://www.youtube.com/watch?v=abc&#32;x.com/a/status/20'],
+		['https://vimeo.com/1&#32;2?x.com/a/status/20'],
 		['https://vimeo.com/1 2?x.com/a/status/20']
 	])('%j', (link) => {
 		expect(makes(link).type).toBe('document');
@@ -195,7 +224,12 @@ describe('the editor draws no page of its own with a site’s script', () => {
 		['https://www.figma.com/design/abc/Network map', 'generic'],
 		['https://www.figma.com/design/abc/A-name?node-id=0-1&t=abc-1', 'generic'],
 		['https://stackblitz.com/edit/vite?file=main.ts', 'generic'],
-		['https://giphy.com/embed/abc', 'generic']
+		['https://giphy.com/embed/abc', 'generic'],
+		['https://drive.google.com/file/d/01ab/view?usp=sharing', 'video'],
+		['https://drive.google.com/open?id=01ab', 'video'],
+		['https://drive.google.com/uc?id=01ab', 'video'],
+		['https://www.instagram.com/p/01ab/?igsh=abc', 'generic'],
+		['https://www.instagram.com/some.one/reel/01ab/', 'generic']
 	])('%s stays the editor’s own', (link, type) => {
 		expect(makes(link).type).toBe(type);
 		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'editor' });
@@ -256,10 +290,14 @@ describe('the site’s list', () => {
 		['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'www.youtube.com'],
 		['https://youtu.be/dQw4w9WgXcQ', 'www.youtube.com'],
 		['https://vimeo.com/76979871', 'player.vimeo.com'],
+		['https://player.vimeo.com/video/76979871', 'player.vimeo.com'],
 		['https://figma.com/design/abc/A-name', 'www.figma.com'],
 		['https://stackblitz.com/edit/vite', 'stackblitz.com'],
 		['https://giphy.com/embed/abc', 'giphy.com'],
-		['https://any.simplepdf.eu/form', 'any.simplepdf.eu']
+		['https://any.simplepdf.eu/form', 'any.simplepdf.eu'],
+		['https://link.excalidraw.com/readonly/abc', 'link.excalidraw.com'],
+		['https://drive.google.com/file/d/01ab/view', 'drive.google.com'],
+		['https://instagram.com/p/01ab/', 'www.instagram.com']
 	])('%s needs %s', (link, host) => {
 		expect(new URL(makes(link).link!).hostname).toBe(host);
 		expect(embedShows(link, SEGL, 'light', [host])).toEqual({ kind: 'editor' });
@@ -269,11 +307,29 @@ describe('the site’s list', () => {
 		});
 	});
 
+	// The editor frames each of these as it is, and turns off its scrolling.
+	test.each([
+		['https://youtube.com/@someone'],
+		['https://youtu.be/'],
+		['https://vimeo.com/'],
+		['https://instagram.com/someone'],
+		['https://www.instagram.com/stories/someone/01ab'],
+		['https://drive.google.com/drive/folders/01ab']
+	])('%s is no video, file, or post: segl draws it, and it needs its own name', (link) => {
+		expect(makes(link).link).toBe(link);
+		expect(embedShows(link, SEGL, 'light', [])).toEqual({ kind: 'page', url: link });
+		expect(embedShows(link, SEGL, 'light', ['*.gov'])).toEqual({
+			kind: 'notice',
+			text: `No page shown; ${new URL(link).host} is not a permitted site.`
+		});
+	});
+
 	test.each([
 		['https://x.com/a/status/20', 'platform.twitter.com'],
 		['https://www.reddit.com/r/networking/comments/1abc/a_title/', 'embed.reddit.com'],
 		['https://gist.github.com/someone/01ab', 'gist.github.com'],
-		['https://val.town/v/someone.thing', 'www.val.town']
+		['https://val.town/v/someone.thing', 'www.val.town'],
+		['https://forms.microsoft.com/r/01ab', 'forms.microsoft.com']
 	])('%s needs %s, whose page of the post it shows', (link, host) => {
 		expect(embedShows(link, SEGL, 'light', [host]).kind).toBe('page');
 		expect(embedShows(link, SEGL, 'light', ['x.com', 'www.reddit.com'])).toEqual({

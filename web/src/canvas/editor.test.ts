@@ -20,22 +20,34 @@ import {
 	imageFiles,
 	makeEditor,
 	removeHtmlBoxes,
+	shortenLines,
 	UNNAMED,
 	watchSelection
 } from './editor.ts';
 
 // The editor's package cannot load here (docs/DEVELOPMENT.md). What is tested
 // calls none of it, but for the scene handed over: these pass it on as it is,
-// and refuse an element whose `points` are wrong, as the editor's code does.
-// A merge takes the server's copy of an element in place of the canvas's.
+// refuse an element whose `points` are wrong, and measure one, as the editor's
+// code does. A merge takes the server's copy of an element in place of the
+// canvas's.
 vi.mock('@excalidraw/excalidraw', () => ({
-	CaptureUpdateAction: { NEVER: 'NEVER' },
+	CaptureUpdateAction: { NEVER: 'NEVER', EVENTUALLY: 'EVENTUALLY' },
 	isInvisiblySmallElement: () => false,
+	newElementWith: (element: { version: number }, update: object) => ({
+		...element,
+		...update,
+		version: element.version + 1
+	}),
 	restoreElements(elements: Record<string, unknown>[]) {
 		if (elements.some((each) => each['points'] === 'wrong')) throw new TypeError('points');
 		return elements;
 	},
-	getCommonBounds: () => [0, 0, 0, 0],
+	getCommonBounds: ([{ x = 0, y = 0, width = 0 }]: [Record<string, number>]) => [
+		x,
+		y,
+		x + width,
+		y
+	],
 	reconcileElements: (local: { id: string }[], remote: { id: string }[]) => [
 		...new Map([...local, ...remote].map((each) => [each.id, each])).values()
 	]
@@ -207,6 +219,109 @@ describe('a box of HTML', () => {
 	});
 });
 
+test('shapes that this person locked together go out with no group of the lock', () => {
+	const shape = {
+		id: 'a',
+		type: 'rectangle',
+		version: 1,
+		versionNonce: 1,
+		groupIds: ['own', 'lock']
+	};
+	const other = { ...shape, id: 'b', groupIds: ['own'] };
+	const { api } = canvas([shape, other]);
+	const editor = makeEditor({
+		...api,
+		getAppState: () => ({ lockedMultiSelections: { lock: true } })
+	} as unknown as typeof api);
+
+	expect(editor.elements()).toEqual([{ ...shape, groupIds: ['own'] }, other]);
+});
+
+describe('a line that is too long', () => {
+	const line = {
+		...{ id: 'a', type: 'line', version: 3, versionNonce: 1, x: 5, width: 150_000, height: 30_000 },
+		points: [
+			[0, 0],
+			[-60_000, 0],
+			[90_000, 30_000]
+		]
+	};
+	const good = { ...line, id: 'b', type: 'arrow', width: 75_000, height: 75_000 };
+	const box = { ...line, id: 'c', type: 'rectangle' };
+	const gone = { ...line, id: 'd', isDeleted: true };
+	const idle = { cursorButton: 'up', newElement: null, multiElement: null };
+	const shorten = (api: Parameters<typeof makeEditor>[0], elements: object[], state: object) =>
+		shortenLines(
+			api,
+			elements as Parameters<typeof shortenLines>[1],
+			{ ...idle, ...state } as Parameters<typeof shortenLines>[2]
+		);
+
+	test('is made to fit, with its start in place, and nothing else is touched', () => {
+		const { api, updateScene } = canvas([]);
+
+		expect(shorten(api, [good, box, gone], {})).toBe(false);
+		expect(updateScene).not.toHaveBeenCalled();
+		for (const type of ['line', 'arrow']) {
+			expect(shorten(api, [good, { ...line, type }, box, gone], {})).toBe(true);
+			const { elements } = updateScene.mock.lastCall![0] as { elements: (typeof line)[] };
+			const [first, short, ...rest] = elements;
+			expect([first, ...rest]).toEqual([good, box, gone]);
+			expect(short).toMatchObject({ x: 5, version: 4, width: 74_999, height: 30_000 });
+			// The start and the points near it stay.
+			expect(short!.points).toEqual([
+				[0, 0],
+				[-60_000, 0],
+				[14_999, 30_000]
+			]);
+		}
+		// One that is too high only.
+		expect(shorten(api, [{ ...line, width: 0, height: 75_001 }], {})).toBe(true);
+	});
+
+	test('of an elbow arrow keeps the part a person fixed, unless that part had to move', () => {
+		const elbow = (at: number) => ({
+			...{ ...line, type: 'arrow', width: 90_000, height: 140 },
+			points: [
+				[0, 0],
+				[at, 0],
+				[at, 140],
+				[90_000, 140]
+			],
+			fixedSegments: [{ index: 2, start: [at, 0], end: [at, 140] }]
+		});
+		const { api, updateScene } = canvas([]);
+		const fixedAfter = (at: number) => {
+			expect(shorten(api, [elbow(at)], {})).toBe(true);
+			return (updateScene.mock.lastCall![0] as { elements: { fixedSegments: unknown }[] })
+				.elements[0]!.fixedSegments;
+		};
+
+		expect(fixedAfter(100)).toEqual(elbow(100).fixedSegments);
+		expect(fixedAfter(89_900)).toBeNull();
+	});
+
+	test.each([{ cursorButton: 'down' }, { newElement: line }, { multiElement: line }])(
+		'waits while the person still draws or drags',
+		(state) => {
+			const { api, updateScene } = canvas([]);
+
+			expect(shorten(api, [line], state)).toBe(false);
+			expect(updateScene).not.toHaveBeenCalled();
+		}
+	);
+
+	test('is not sent, and its deletion is', () => {
+		const { api } = canvas([line, good, box, gone]);
+
+		expect(
+			makeEditor(api)
+				.elements()
+				.map(({ id }) => id)
+		).toEqual(['b', 'c', 'd']);
+	});
+});
+
 describe('a link that is not text', () => {
 	const text = {
 		id: 'a',
@@ -278,8 +393,8 @@ describe('an element the editor cannot read', () => {
 	});
 });
 
-describe('a text the person is typing in, moved to where the canvas cannot show it', () => {
-	const stamp = { version: 1, versionNonce: 1 };
+describe('a text the person is typing in, deleted or moved to where the canvas cannot show it', () => {
+	const stamp = { version: 1, versionNonce: 1, x: 0, y: 0 };
 	const shape = { id: 's', type: 'rectangle', ...stamp };
 	const words = { originalText: 'a', fontSize: 20, containerId: 's' };
 	const text = { id: 't', type: 'text', ...stamp, ...words };
@@ -306,6 +421,16 @@ describe('a text the person is typing in, moved to where the canvas cannot show 
 		for (const [update] of updateScene.mock.calls) {
 			expect(update).toMatchObject({ captureUpdate: 'NEVER' });
 		}
+
+		// From then on it is any other text.
+		const again = [
+			{ ...shape, version: 10 },
+			{ ...typed, version: 11, originalText: 'abc' }
+		];
+		open(typed);
+		edit(again);
+		open(null);
+		expect(editor.elements()).toEqual(again);
 	});
 
 	test.each([
@@ -346,15 +471,14 @@ describe('a text the person is typing in, moved to where the canvas cannot show 
 		expect(editor.elements()[1]).toEqual({ ...typed, version: 10, originalText: 'abc' });
 	});
 
-	test('goes when another person changed the words too, however much this one then types', () => {
-		const { api, edit, open } = canvas([shape, text]);
+	test('goes at once when another person changed the words too', () => {
+		const { api, open } = canvas([shape, text]);
 		const editor = makeEditor(api);
 
 		open(text);
 		editor.reconcile([far[0]!, { ...far[1]!, originalText: 'a by another' }]);
-		// The editor's text box may stay open over a text that is gone.
-		edit(editor.elements().map((each) => ({ ...each, version: 30, originalText: 'a long text' })));
-		open(text);
+		// The editor closes its text box over a text that is gone.
+		expect(editor.elements()).toEqual([]);
 		open(null);
 		expect(editor.elements()).toEqual([]);
 	});
@@ -370,10 +494,13 @@ describe('a text the person is typing in, moved to where the canvas cannot show 
 		editor.reconcile(far);
 		expect(editor.elements()).toEqual([shape, newer]);
 		open(null);
-		expect(editor.elements()).toEqual([{ ...shape, version: 10 }, newer]);
+		expect(editor.elements()).toEqual([
+			{ ...shape, version: 10 },
+			{ ...newer, version: 13 }
+		]);
 	});
 
-	test('is let go with its own newer copy, and nothing steps past the server later', () => {
+	test('stays with its shape when the other person’s words came in an older copy', () => {
 		const { api, edit, open } = canvas([shape, text]);
 		const editor = makeEditor(api);
 		const newer = { ...typed, version: 30 };
@@ -383,9 +510,33 @@ describe('a text the person is typing in, moved to where the canvas cannot show 
 		edit([shape, newer]);
 		open(newer);
 		editor.reconcile([{ ...far[1]!, version: 20, originalText: 'a by another' }]);
+		expect(editor.elements()).toEqual([shape, newer]);
 		open(null);
-		expect(editor.elements()).toEqual([newer]);
+		expect(editor.elements()).toEqual([
+			{ ...shape, version: 10 },
+			{ ...newer, version: 31 }
+		]);
 	});
+
+	test.each([
+		['left it as it was', text, { ...text, version: 2, isDeleted: true }],
+		['typed in it', typed, { ...typed, version: 3 }]
+	])(
+		'leaves its shape as it is when the server’s copy of that is older, and the person %s',
+		(_, own, end) => {
+			// The person colored the shape while the network was gone, and another
+			// deleted it.
+			const colored = { ...shape, version: 4 };
+			const { api, edit, open } = canvas([colored, text]);
+			const editor = makeEditor(api);
+
+			open(text);
+			editor.reconcile([shape, text].map((each) => ({ ...each, version: 2, isDeleted: true })));
+			edit([colored, own]);
+			open(null);
+			expect(editor.elements()).toEqual([colored, end]);
+		}
+	);
 
 	test('steps past its own copy when that is the newer one', () => {
 		const { api, edit, open } = canvas([shape, text]);
@@ -416,10 +567,156 @@ describe('a text the person is typing in, moved to where the canvas cannot show 
 		open(text);
 		editor.reconcile(far);
 		editor.reconcile(back);
-		// The editor keeps its own copy while the person types.
-		edit([back[0]!, text]);
 		open(null);
-		expect(editor.elements()).toEqual([back[0], text]);
+		expect(editor.elements()).toEqual(back);
+	});
+
+	test('waits with its shape when only the shape is past the bound', () => {
+		const { api, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		const moved = { ...text, version: 9, x: 40 };
+
+		open(text);
+		editor.reconcile([far[0]!, moved]);
+		expect(editor.elements()).toEqual([shape, text]);
+		open(null);
+		expect(editor.elements()).toEqual([moved]);
+	});
+
+	/** Open a label. Its shape is then dragged past the bound in steps, and the canvas shows the first. */
+	function atTheEdge() {
+		const start = [
+			{ ...shape, x: 999_700, y: 200 },
+			{ ...text, x: 999_710, y: 210 }
+		];
+		const edge = [
+			{ ...shape, version: 5, x: 999_900, y: 280 },
+			{ ...text, version: 5, x: 999_910, y: 290 }
+		];
+		const { api, edit, open } = canvas(start);
+		const editor = makeEditor(api);
+		open(text);
+		editor.reconcile(edge);
+		editor.reconcile(far);
+		return { editor, edit, open, edge };
+	}
+
+	test.each([
+		['their words reach past the bound', 95, {}, 10],
+		['their words do, and its shape grew with them', 95, { version: 12 }, 13],
+		['its shape grew past the bound', 60, { version: 12, width: 101 }, 13]
+	])(
+		'goes back with its shape to where the person opened it when %s',
+		(_, width, grown, version) => {
+			const { editor, edit, open, edge } = atTheEdge();
+			const longer = { ...edge[1]!, version: 12, originalText: 'a long text', width };
+
+			edit([{ ...edge[0]!, ...grown }, longer]);
+			open(longer);
+			// Somebody draws elsewhere.
+			editor.reconcile([]);
+			open(null);
+			expect(editor.elements()).toEqual([
+				{ ...edge[0], ...grown, version, x: 999_700, y: 200 },
+				{ ...longer, version: 13, x: 999_710, y: 210 }
+			]);
+		}
+	);
+
+	test('stays at the edge with its shape when their words fit there', () => {
+		const { editor, edit, open, edge } = atTheEdge();
+		const longer = { ...edge[1]!, version: 6, originalText: 'ab', width: 60 };
+
+		edit([edge[0]!, longer]);
+		open(null);
+		expect(editor.elements()).toEqual([
+			{ ...edge[0], version: 10 },
+			{ ...longer, version: 10 }
+		]);
+	});
+
+	test('stays when another person deleted it, and comes back with its shape once it was typed in', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		// The other person moved the two first. They stay where they were moved to.
+		const moved = [shape, text].map((each) => ({ ...each, version: 2, x: 60, y: 80 }));
+		const gone = moved.map((each) => ({ ...each, version: 3, isDeleted: true }));
+
+		open(text);
+		editor.reconcile(moved);
+		editor.reconcile(gone);
+		expect(editor.elements()).toEqual(moved);
+		edit([moved[0]!, { ...moved[1]!, version: 3, originalText: 'ab' }]);
+		open(null);
+		expect(editor.elements()).toEqual([
+			{ ...moved[0], version: 4 },
+			{ ...moved[1], version: 4, originalText: 'ab' }
+		]);
+	});
+
+	test('stays deleted with its shape when the person erased all its words', () => {
+		const { api, edit, open, updateScene } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		const gone = [shape, text].map((each) => ({ ...each, version: 2, isDeleted: true }));
+
+		open(text);
+		editor.reconcile(gone);
+		// The editor deletes a text with no words.
+		edit([shape, { ...text, version: 5, originalText: '', isDeleted: true }]);
+		open(null);
+		expect(editor.elements()).toEqual([
+			{ ...gone[0], version: 3 },
+			{ ...gone[1], version: 6, originalText: '' }
+		]);
+		// With the step before it, so that an undo brings the words back.
+		expect(updateScene.mock.lastCall![0]).toMatchObject({ captureUpdate: 'EVENTUALLY' });
+	});
+
+	test('is deleted when the person leaves it as it was, and their undo list stays', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		const gone = [shape, text].map((each) => ({ ...each, version: 2, isDeleted: true }));
+
+		open(text);
+		editor.reconcile(gone);
+		// The editor makes an arrow newer as the person leaves its label.
+		edit([{ ...shape, version: 3 }, text]);
+		open(null);
+		expect(editor.elements()).toEqual(gone);
+		expect(api.history.clear).not.toHaveBeenCalled();
+	});
+
+	test('stays when it was typed in and says the same again, since the server has that newer copy', () => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+		const gone = [shape, text].map((each) => ({ ...each, version: 2, isDeleted: true }));
+
+		open(text);
+		editor.reconcile(gone);
+		edit([shape, typed]);
+		open(typed);
+		edit([shape, { ...text, version: 3 }]);
+		open(null);
+		expect(editor.elements()).toEqual([
+			{ ...shape, version: 3 },
+			{ ...text, version: 4 }
+		]);
+	});
+
+	test.each([
+		['typed in it', typed, { version: 10 }],
+		['left it as it was', text, null]
+	])('is the label of an arrow that moved without it, and the person %s', (_, own, back) => {
+		const { api, edit, open } = canvas([shape, text]);
+		const editor = makeEditor(api);
+
+		open(text);
+		editor.reconcile([far[0]!]);
+		edit([shape, own]);
+		open(own);
+		open(null);
+		const arrow = editor.elements().filter(({ id }) => id === 's');
+		expect(arrow).toEqual(back ? [{ ...shape, ...back }] : []);
 	});
 
 	test('does not come back after a restore', () => {

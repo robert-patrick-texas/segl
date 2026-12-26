@@ -163,7 +163,7 @@ The package depends on `systemd`, `libc6`, and `openssh-client`, whose `ssh-keyg
 The package carries the license text of every part it bundles (`deploy/debian/copyright` says where):
 
 - CPython's is in `/opt/segl/python`, and each Python package's is in its own `dist-info/licenses` folder. The build fails when one is missing.
-- The web build is minified and keeps no license comments. The build lists the npm packages whose code is in it (`web/scripts/bundled-packages.ts`), and `web/scripts/collect-licenses.ts` copies each one's license text to `/usr/share/doc/segl/web-licenses/`.
+- The web build is minified and keeps no license comments. The build lists the npm packages whose code is in it (`web/scripts/bundled-packages.ts`), and `web/scripts/collect-licenses.ts` copies each one's license text to `/usr/share/doc/segl/web-licenses/`. It also lists the packages whose code is inside Excalidraw's own files.
 - The editor ships nine font families and no license text for any. `web/licenses/` keeps those texts, and the texts of the few npm packages that ship none, with the source of each (`web/licenses/README.md`). They go to `/usr/share/doc/segl/font-licenses/`.
 - drawio's code is under the Apache License 2.0, and its web files carry no copy of it. segl ships the one in drawio's repository as `/usr/share/doc/segl/drawio-licenses/LICENSE`, and the license files the release carries beside it, at their paths: drawio's terms for its icon sets and stencils (no use in Atlassian products), the Creative Commons Attribution 4.0 license of its templates, and the GNU Lesser General Public License 2.1 of libavoid, which drawio compiles into its files. The owner chose on 2026-11-27 to ship libavoid with this notice (`web/licenses/README.md`, drawio).
 
@@ -236,6 +236,9 @@ The list is the whole rule, so YouTube and the editor's other sites need an entr
 | YouTube | `www.youtube.com` |
 | Vimeo | `player.vimeo.com` |
 | Figma | `www.figma.com` |
+| A file on Google Drive | `drive.google.com` |
+| A form on Microsoft Forms | `forms.microsoft.com` |
+| A post on Instagram | `www.instagram.com` |
 | A post on X | `platform.twitter.com` |
 | A post on Reddit | `embed.reddit.com` |
 | GitHub Gist | `gist.github.com` |

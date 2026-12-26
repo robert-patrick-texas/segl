@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
-from release_components import LookupFailed
+from release_components import EXCALIDRAW, LookupFailed
 from release_proc import Result, Runner
 from release_upgrade import NARROW_PYTHON, NARROW_WEB, suite_commands, upgrade
 from suite import TEST_PLAN, recorded_pass, step_of, work_tree
@@ -424,6 +424,76 @@ def test_web_moves_edit_package_json_and_node_version(
     assert runner.called(*refresh) == [refresh]
     assert runner.calls.index(refresh) < runner.calls.index(["uv", "sync"])
     assert runner.called("uv", "lock", "--upgrade") == [["uv", "lock", "--upgrade"]]
+
+
+@pytest.fixture
+def web(whiteboards: Path) -> Path:
+    """Add a web package that pins the build of Excalidraw, and return the tree."""
+    path = whiteboards / "web" / "package.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"dependencies": {EXCALIDRAW: "0.18.0-6917251"}}))
+    return whiteboards
+
+
+def excalidraw_pins(root: Path) -> set[str]:
+    """Return the pins of Excalidraw in versions.toml and in web/package.json."""
+    package = json.loads((root / "web" / "package.json").read_text())
+    return {versions(root)["web"]["dependencies"][EXCALIDRAW], package["dependencies"][EXCALIDRAW]}
+
+
+def test_a_newer_excalidraw_build_moves_with_the_whole_suite(
+    web: Path, fake_runner, fake_sources
+) -> None:
+    runner = fake_runner(web, {("npm",): "", (sys.executable,): ""})
+    sources = fake_sources(runner, {f"{EXCALIDRAW}@next": "0.18.0-0d9da45"})
+
+    assert upgrade(web, runner, sources, TODAY) == 0
+
+    assert excalidraw_pins(web) == {"0.18.0-0d9da45"}
+    assert versions(web)["held"] == {}
+    assert len(runner.called("uv", "run", "pytest")) == 1
+    assert len(runner.called(sys.executable, "scripts/e2e.py")) == 1
+
+
+def test_an_excalidraw_build_that_fails_the_suite_is_held_until_the_tag_names_another(
+    web: Path, fake_runner, fake_sources
+) -> None:
+    fails = suite_that_fails_on(web, 'excalidraw" = "0.18.0-0d9da45"')
+    runner = fake_runner(web, {("npm",): "", (sys.executable,): "", ("uv",): fails})
+    sources = fake_sources(runner, {f"{EXCALIDRAW}@next": "0.18.0-0d9da45"})
+
+    assert upgrade(web, runner, sources, TODAY) == 0
+
+    assert excalidraw_pins(web) == {"0.18.0-6917251"}
+    assert versions(web)["held"] == {
+        EXCALIDRAW: {
+            "version": "0.18.0-6917251",
+            "skipped": "0.18.0-0d9da45",
+            "reason": "tests/test_scene.py::test_reconcile",
+            "since": "2026-11-12",
+        }
+    }
+
+    # The same build is not tried again, and the next one is.
+    runner.calls.clear()
+    assert upgrade(web, runner, sources, TODAY) == 0
+    assert not runner.called("uv", "run", "pytest")
+    sources.newest[f"{EXCALIDRAW}@next"] = "0.18.0-3a317b5"
+    assert upgrade(web, runner, sources, TODAY) == 0
+    assert excalidraw_pins(web) == {"0.18.0-3a317b5"}
+    assert versions(web)["held"] == {}
+
+
+def test_an_excalidraw_build_that_cannot_be_looked_up_is_reported(
+    web: Path, fake_runner, fake_sources, capsys
+) -> None:
+    runner = fake_runner(web, {("npm",): "", (sys.executable,): ""})
+    sources = fake_sources(runner, {f"{EXCALIDRAW}@next": None})
+
+    assert upgrade(web, runner, sources, TODAY) == 1
+
+    assert excalidraw_pins(web) == {"0.18.0-6917251"}
+    assert "0.18.0-6917251: lookup failed (no answer)" in capsys.readouterr().out
 
 
 def test_a_failed_lookup_is_reported_and_the_others_still_move(

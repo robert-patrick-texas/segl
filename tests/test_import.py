@@ -151,6 +151,20 @@ def test_a_document_gives_its_elements_and_the_files_they_name() -> None:
     assert taken.files == [ImportedFile(FILE_ID, "image/png", PNG)]
 
 
+def test_the_group_of_shapes_locked_together_is_left() -> None:
+    """The editor names it in ``appState``. A group that a person made stays."""
+    locked = [{**each, "locked": True, "groupIds": ["own", "lock"]} for each in (A, B)]
+    odd = {**C, "groupIds": "lock"}
+    state = {"lockedMultiSelections": {"lock": True}}
+
+    taken = read(document(*locked, odd, appState=state))
+
+    assert taken.elements == [*({**each, "groupIds": ["own"]} for each in locked), odd]
+    # With no such group named, each element is as it came.
+    assert read(document(*locked, odd)).elements == [*locked, odd]
+    assert read(document(*locked, appState={"lockedMultiSelections": 5})).elements == locked
+
+
 def test_an_empty_document_is_an_empty_scene() -> None:
     taken = read(document())
 

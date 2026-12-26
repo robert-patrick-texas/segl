@@ -41,6 +41,23 @@
 }
 
 /*
+ * On a narrow page the editor gives a viewer a pencil that leaves its view
+ * mode. segl holds that mode, so the pencil would do nothing.
+ */
+.excalidraw .disable-view-mode {
+	display: none;
+}
+
+/*
+ * What the editor writes over the canvas while a person drags a file on it:
+ * that Shift keeps the drawing. A scene file goes to segl's Import, which
+ * replaces the drawing for everyone, with Shift too (D2-031).
+ */
+.excalidraw .file-drop-overlay {
+	display: none;
+}
+
+/*
  * A page in the box of a web embed (D2-042). A browser paints a page with no
  * background of its own on white, and here it would show the canvas, which is
  * dark in the editor's dark theme, under the page's black text.
