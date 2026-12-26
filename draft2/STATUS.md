@@ -2535,3 +2535,16 @@ This file is the source of truth for what is done and what to do next. Update it
   - Not tried: Firefox, Safari, touch, real sites in a frame (Google Drive, Microsoft Forms, and Instagram among them), and three people on one text.
   - `CHANGELOG.md`'s `Unreleased` holds 1 New, 6 Changed, 5 Fixed, and 1 Additional Note, so a cut would be 0.19.0. `README.md` is unchanged: it names no whiteboard tool.
   - Next task: NONE.
+- 2026-12-25: `segl update` names a broken answer, and the package carries the license texts it lacked. The user said: "yes, fix both, then cut 0.19.0 and do a memory pass". Both were found in T22, and both are older than it. Evidence, on commit `d262e28`:
+  - `segl update` did not catch an answer that is not HTTP. The new tests show Python's own exceptions on the old code: `BadStatusLine` and `IncompleteRead`. The same fault was in the check that waits for the new segl to answer. There it would have ended an update before it went back. Both places now give a message, and the update goes back.
+  - A body shorter than its `Content-Length` raises nothing in Python. So a package that came in part was said not to match its line in `SHA256SUMS`. It now says how many bytes are missing.
+  - The package lacked the texts of three projects in Excalidraw's font code: subset-font, harfbuzzjs, and fonteditor-core. It carries them now, with those of HarfBuzz, WOFF2, Brotli, woff2-wasm, Emscripten, musl, libc++, and libc++abi, which are compiled into them. `web/licenses/README.md` names the source of each. The license list has 89 packages, where it had 86.
+  - A Reviewer who had built none of it read the change twice. It found six points, and then four small ones, one of them in its own proposal. All are fixed. The last four went in with its wording and were not read again.
+  - `python3 scripts/suite.py --changed` passed before the review's fixes: 629 browser tests, and the install test. After them, `uv run pytest` gave 2,816 passed, and the 111 Vitest tests of `web/scripts` passed. The whole suite then ran in `upgrade` (below).
+  - Found, and not changed: `segl update` still ends in a traceback for a redirect to an address that Python cannot read, before it stops segl. A host's own words for an HTTP error reach the terminal as they came.
+- 2026-12-25: Version 0.19.0 is cut, at the user's word above. It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at a terminal. Evidence:
+  - `python3 scripts/release.py upgrade` exited 0. fastapi moved to 0.168.5 (`e31561e`), and nothing else was behind. The whole suite passed with it: `6 group(s) in 6.7 minutes: 629 passed, 0 failed, 0 flaky, 0 skipped`, and `test plan: All 34 rows passed.`
+  - `check --gate` printed `gate: every component is current or held`.
+  - `python3 scripts/release.py cut` printed ``cut 0.19.0. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 44 seconds, from 22:51:30 to 22:54:14. pytest gave `2816 passed in 28.25s`, and the browser test that reads the version gave `36 passed, 0 failed`.
+  - The section holds 1 New, 7 Changed, 7 Fixed, and 1 Additional Note. The New bullet makes it 0.19.0 and not 0.18.1.
+  - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.

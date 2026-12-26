@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.19.0 — 2026-12-25
+
 The whiteboards move to Excalidraw's newer builds, with sticky notes, a minimap, and more tools. The words a person types in a text now stay when another person moves it, in most cases.
 
 ### New

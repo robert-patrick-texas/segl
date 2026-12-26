@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "segl"
-version = "0.18.0"
+version = "0.19.0"
 description = "Shared network drawing boards: nine collaborative slots, for whiteboards and diagrams, behind one Python service."
 readme = "README.md"
 license = "Apache-2.0"
