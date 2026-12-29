@@ -49,7 +49,7 @@ SPECS = ROOT / "web" / "e2e"
 
 def plan_rows() -> list[str]:
     text = (ROOT / "docs" / "TEST-PLAN.md").read_text(encoding="utf-8")
-    return re.findall(r"^\| (T-\d{3}) \|", text, flags=re.MULTILINE)
+    return re.findall(r"^\| \*\*(T-\d{3})\*\* ", text, flags=re.MULTILINE)
 
 
 def test_the_table_has_every_row_of_the_test_plan_but_the_three_it_cannot_run() -> None:
