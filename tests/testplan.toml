@@ -479,3 +479,4 @@ browser = ["theme.spec.ts"]
 "tools/md2html/test_md2html.py" = "Tooling: md2html, which builds the documentation site."
 "tools/md2html/test_md2html_git.py" = "Tooling: md2html leaves out the files git ignores."
 "tools/md2html/test_md2html_nav.py" = "Tooling: md2html's page index and repository link."
+"tools/md2html/test_md2html_tables.py" = "Tooling: md2html shows a table too crowded for the page as one column."

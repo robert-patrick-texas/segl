@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+The documentation site shows its long tables, such as the decisions and the test plan, as one column with a row for each item.
+
+### Changed
+
+- The documentation site no longer has a table that scrolls sideways on a computer's screen, or squeezes long text beside narrow columns. Such a table is one column, with a row for each item. An ID such as S-001 stays on one line.
+
 ## 0.19.0 — 2026-12-25
 
 The whiteboards move to Excalidraw's newer builds, with sticky notes, a minimap, and more tools. The words a person types in a text now stay when another person moves it, in most cases.
