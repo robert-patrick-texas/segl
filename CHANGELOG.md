@@ -17,7 +17,7 @@ segl remembers each person's choice of light or dark, on every slot, and drawio'
 
 - The documentation site no longer has a table that scrolls sideways on a computer's screen, or squeezes long text beside narrow columns. Such a table is one column, with a row for each item. An ID such as S-001 stays on one line.
 - The documentation site copies the pictures that its pages show, not all of `images/`. The check of HTML pictures is in `tools/md2html` now, and covers `srcset` too.
-- fastapi 0.170.5 and httpx2 2.18.4, moved after the whole suite passed with them. With this fastapi, every path that takes `GET` answers `HEAD` too. Nothing is held.
+- fastapi 0.170.6 and httpx2 2.18.4, moved after the whole suite passed with them. With this fastapi, every path that takes `GET` answers `HEAD` too. Nothing is held.
 
 ### Fixed
 

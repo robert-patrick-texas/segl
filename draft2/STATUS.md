@@ -2587,3 +2587,9 @@ This file is the source of truth for what is done and what to do next. Update it
   - The whole suite passed in it: `6 group(s) in 7.3 minutes: 638 passed, 0 failed, 0 flaky, 0 skipped`, `2828 passed` in pytest, 1,502 Vitest tests, and `test plan: All 35 rows passed.` `check --gate` then printed `gate: every component is current or held`.
   - The unpublished 0.20.0 section names 0.170.5 in place of 0.170.4. Its counts are the same.
   - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
+- 2026-12-30: fastapi 0.170.6 is in 0.20.0, before its publish. It came out while CI ran on the commit with 0.170.5. The user's word above covers it. Evidence:
+  - CI run 52752331863 and Pages run 52752331820 succeeded on `c6267af`. `check --gate` then named `python fastapi 0.170.5: newer 0.170.6`.
+  - `python3 scripts/release.py upgrade` exited 0 in 10 minutes 17 seconds: `python fastapi 0.170.5: moved to 0.170.6`. Nothing else moved.
+  - The whole suite passed in it: `6 group(s) in 7.2 minutes: 638 passed, 0 failed, 0 flaky, 0 skipped`, `2828 passed` in pytest, 1,502 Vitest tests, and `test plan: All 35 rows passed.` `check --gate` then printed `gate: every component is current or held`.
+  - The unpublished 0.20.0 section names 0.170.6 in place of 0.170.5.
+  - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
