@@ -2600,3 +2600,16 @@ This file is the source of truth for what is done and what to do next. Update it
   - The last line: `done: v0.20.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.20.0^{}'` names `3d2a21c`, and `releases/latest` is `v0.20.0`.
   - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
   - `dist/` holds the packages of 0.19.0 and 0.20.0. The older one goes only at the user's word.
+- 2026-12-30: in dark, the screen no longer turns white while a slot loads. The user reported it from production, on 0.20.0: "Screen goes white when moving to a different tab, then goes dark as set." Then: "yes, build it with a test, push it, and cut 0.20.1". Evidence, on commit `8d65fbc`:
+  - The entry of 2026-12-29 says that a stored dark painted no light frame while a whiteboard opened. That run watched the editor alone, and not the page behind it.
+  - The measure is of screen frames, on this host. In 0.20.0, a move to slot 8 or 9 was light for 417 to 883 ms, and a reload for 334 ms. With 150 ms of delay on the network, a move between whiteboards was light for 150 ms too.
+  - There were two causes. segl's page had no color of its own, and drawio's page is light until drawio runs.
+  - `SlotPage` now names the choice on the `html` element, and `app.css` paints it. drawio's frame is hidden until drawio says it is ready. Until then `Loading the editor…` shows.
+  - With the fix, no move had a light frame, on either network. A reload has one, of 16 ms, before any script runs. The changelog says so.
+  - T-038 has two more tests. Each holds an answer back, and counts the light pixels of a screenshot. On 0.20.0, over 99% were light. With half of the fix taken out, one or both failed.
+  - Not done: no second person read the change, and Firefox and Safari were not tried.
+- 2026-12-30: Version 0.20.1 is cut, at the user's word above. It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at a terminal. Evidence:
+  - `check --gate` printed `gate: every component is current or held`, with nothing to move.
+  - `python3 scripts/release.py cut` exited 0 in 12 minutes 38 seconds. It ran the suite for the nine files that changed: `6 group(s) in 7.3 minutes: 644 passed, 0 failed, 0 flaky, 0 skipped`, `2793 passed` in pytest, and 1,502 Vitest tests. After the version moved, all of pytest gave `2828 passed`, and the browser test that reads the version gave `36 passed, 0 failed`.
+  - The section holds 1 Fixed, so it is 0.20.1 and not 0.21.0.
+  - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.

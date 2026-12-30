@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.20.1 — 2026-12-30
+
 In dark, the screen no longer turns white while a slot loads.
 
 ### Fixed
