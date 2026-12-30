@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.20.0 — 2026-12-30
+
 segl remembers each person's choice of light or dark, on every slot, and drawio's menu has it too. A new page shows segl in screenshots. The documentation site shows its long tables as one column, with a row for each item.
 
 ### New

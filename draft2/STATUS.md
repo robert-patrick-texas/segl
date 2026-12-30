@@ -2,7 +2,7 @@
 
 This file is the source of truth for what is done and what to do next. Update it at the end of every task. Do not mark a task complete unless its acceptance commands were run and passed.
 
-- Updated: 2026-12-29
+- Updated: 2026-12-30
 - Phase: P1, network objects and Diagram mode (`docs/ROADMAP.md`). P0's gate passed (T13)
 - Next task: NONE
 - Completed: T00, T00b, T01, T01b, T02, T03, T04, T05, T06, T07, T08, T09, T10, T10b, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22
@@ -2567,3 +2567,16 @@ This file is the source of truth for what is done and what to do next. Update it
   - Not done: no second person read the change, and Firefox and Safari were not tried.
   - `CHANGELOG.md`'s `Unreleased` holds 1 New, 2 Changed, and 1 Fixed, so a cut would be 0.20.0. None is asked.
   - Next task: NONE.
+- 2026-12-29: drawio's Settings menu has an item for dark, and fastapi moved with a fix. The user said: "yes, add the dark menu item, then cut 0.20.0". Evidence, on commits `248f76b` and `3f3df7c`:
+  - `PostConfig.js` puts the item after Theme. It names the look to change to: `Dark` in light, and `Light` in dark. T-038 holds it in Classic and in Sketch. Both tests failed on the build before it. By hand, it was in the menu of each of drawio's five themes.
+  - `python3 scripts/release.py upgrade` exited 0 in 12 minutes 9 seconds. It moved httpx2 to 2.18.4, and held fastapi 0.170.4 for three tests of the `Allow` header.
+  - From 0.170.0 on, fastapi answers `HEAD` on every path that takes `GET`. The fix is a straightforward correction here, so the hold is gone (`docs/RELEASING.md`, policy).
+  - A walk of every `GET` path then found a fault that the new fastapi brings. `/api/v1/slots/{n}` takes `GET` and `PATCH` in one function, and that function took a `HEAD` for a `PATCH`. A `HEAD` with a title in its body changed the title, and the Origin check lets `HEAD` through as a read. With access codes set, it got `403`. No release had that fastapi.
+  - The function now writes for `PATCH` alone. Two tests in `tests/test_sweep.py` hold `HEAD` to the status of `GET` on every path, and to writing nothing. Both failed without the fix.
+  - `python3 scripts/suite.py` passed in 8 minutes 40 seconds on the tree of `3f3df7c`: `6 group(s) in 7.2 minutes: 638 passed, 0 failed, 0 flaky, 0 skipped`, `2828 passed` in pytest, 1,502 Vitest tests, and `test plan: All 35 rows passed.`
+  - Not done: no second person read these changes.
+- 2026-12-30: Version 0.20.0 is cut, at the user's word above. It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at a terminal. Evidence:
+  - `check --gate` printed `gate: every component is current or held`, and nothing is held.
+  - `python3 scripts/release.py cut` printed ``cut 0.20.0. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 46 seconds. pytest gave `2828 passed in 35.25s`, and the browser test that reads the version gave `36 passed, 0 failed`.
+  - The section holds 2 New, 3 Changed, and 1 Fixed. The New bullets make it 0.20.0 and not 0.19.1.
+  - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
