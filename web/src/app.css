@@ -30,6 +30,15 @@ body {
 		sans-serif;
 }
 
+/* Both editors' own color in dark (S-026). It shows while a slot or an editor loads. */
+html[data-theme='dark'] {
+	background: #121212;
+}
+
+html[data-theme='dark'] .segl__status {
+	color: #c3ccd6;
+}
+
 .segl {
 	display: flex;
 	flex-direction: column;

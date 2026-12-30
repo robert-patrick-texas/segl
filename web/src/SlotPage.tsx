@@ -17,7 +17,7 @@
  * shared live with everyone else on the slot. A slot in Diagram mode has
  * drawio's editor in place of the canvas (D2-039).
  */
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
 	fetchRevisions,
 	fetchScene,
@@ -128,6 +128,17 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 		},
 		[config]
 	);
+
+	// app.css paints the page behind the editors, which shows while a slot or an
+	// editor loads. In a layout effect, so that this page never paints it light
+	// first. On a reload, the browser can paint one empty frame before any script.
+	useLayoutEffect(() => {
+		const { dataset } = document.documentElement;
+		dataset['theme'] = theme;
+		return () => {
+			delete dataset['theme'];
+		};
+	}, [theme]);
 
 	const setTitle = useCallback((number: number, title: string) => {
 		setTitles((before) =>

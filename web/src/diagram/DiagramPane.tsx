@@ -88,6 +88,9 @@ export default function DiagramPane({
 		});
 		const listen = (event: MessageEvent) => frame.handle(event);
 		window.addEventListener('message', listen);
+		// On the element and not in a state: the frame shows before the page
+		// posts the first load, and drawio takes the focus after that load.
+		void frame.ready.then(() => (iframe.dataset['ready'] = ''));
 		onFrame(frame);
 		return () => {
 			window.removeEventListener('message', listen);
@@ -95,5 +98,10 @@ export default function DiagramPane({
 		};
 	}, [onFrame]);
 
-	return <iframe ref={element} className="segl-diagram" title="Diagram mode" src={address} />;
+	return (
+		<>
+			<iframe ref={element} className="segl-diagram" title="Diagram mode" src={address} />
+			<p className="segl__status">Loading the editor…</p>
+		</>
+	);
 }

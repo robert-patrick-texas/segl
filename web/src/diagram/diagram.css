@@ -22,3 +22,16 @@
 	height: 100%;
 	border: 0;
 }
+
+/*
+ * drawio's page is light until drawio runs, and a person in dark would see it
+ * flash. So the frame is hidden until drawio says it is ready, and the line
+ * under it says what the wait is for.
+ */
+.segl-diagram:not([data-ready]) {
+	visibility: hidden;
+}
+
+.segl-diagram[data-ready] + .segl__status {
+	display: none;
+}

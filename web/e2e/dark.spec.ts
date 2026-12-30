@@ -18,7 +18,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { diagramReady, drawio, openDiagram } from './diagram.ts';
-import { expectLive, SLOTS, test } from './pages.ts';
+import { expectLive, mountOf, SLOTS, test } from './pages.ts';
 
 /** Whether drawio's frame is dark, by drawio's own word for it. */
 function frameIsDark(page: Page): Promise<boolean> {
@@ -149,4 +149,87 @@ test('in the Sketch theme too, the Settings menu has the look to change to', asy
 	expect(await frameIsDark(page)).toBe(true);
 	await (await sketchSettings()).filter({ hasText: /^\s*Light/ }).click();
 	await expect.poll(() => frameIsDark(page)).toBe(false);
+});
+
+/** Put dark in the browser before its first page loads, as an earlier pick left it. */
+async function storeDark(page: Page, baseURL: string | undefined): Promise<void> {
+	const key = `segl:${mountOf(baseURL).basePath}:theme`;
+	await page.addInitScript((name) => localStorage.setItem(name, 'dark'), key);
+}
+
+/** How much of what shows under the bar is light, from 0 to 1, as the screen has it. */
+async function lightPart(page: Page): Promise<number> {
+	const main = (await page.locator('.segl__canvas').boundingBox())!;
+	const shot = (await page.screenshot({ clip: main })).toString('base64');
+	return page.evaluate(async (data) => {
+		const image = new Image();
+		image.src = `data:image/png;base64,${data}`;
+		await image.decode();
+		const canvas = document.createElement('canvas');
+		[canvas.width, canvas.height] = [image.width, image.height];
+		const context = canvas.getContext('2d')!;
+		context.drawImage(image, 0, 0);
+		const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+		let light = 0;
+		for (let at = 0; at < pixels.length; at += 4) {
+			if (pixels[at]! + pixels[at + 1]! + pixels[at + 2]! > 3 * 128) light += 1;
+		}
+		return light / (pixels.length / 4);
+	}, shot);
+}
+
+/** Hold back every answer from an address, until the function this returns is called. */
+async function hold(page: Page, address: RegExp): Promise<() => void> {
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	await page.route(address, async (route) => {
+		await released;
+		await route.continue();
+	});
+	return release;
+}
+
+test('in dark, nothing light shows while a slot loads', async ({ page, baseURL }) => {
+	await storeDark(page, baseURL);
+	const release = await hold(page, /\/api\/v1\/slots\/\d\/scene$/);
+	await page.goto(`s/${SLOTS.empty}`);
+	await expect(page.getByText(`Loading slot ${SLOTS.empty}…`)).toBeVisible();
+	expect(await lightPart(page)).toBeLessThan(0.02);
+
+	release();
+	await expectBoard(page, 'dark');
+	expect(await lightPart(page)).toBeLessThan(0.1);
+});
+
+test('in dark, nothing light shows while drawio starts, and it is dark once it shows', async ({
+	page,
+	baseURL
+}) => {
+	await storeDark(page, baseURL);
+	const release = await hold(page, /\/drawio\/js\/app\.min\.js/);
+	await page.goto(`s/${SLOTS.diagram}`);
+	await expect(page.getByText('Loading the editor…')).toBeVisible();
+	await expect(page.locator('iframe.segl-diagram')).toBeAttached();
+	expect(await lightPart(page)).toBeLessThan(0.02);
+
+	// What drawio is at the moment its frame shows, and not some time after.
+	const shown = page.evaluate(
+		() =>
+			new Promise<boolean>((resolve) => {
+				const frame = document.querySelector<HTMLIFrameElement>('iframe.segl-diagram')!;
+				const look = () => {
+					if (getComputedStyle(frame).visibility !== 'visible') return requestAnimationFrame(look);
+					const { Editor } = frame.contentWindow as unknown as {
+						Editor?: { isDarkMode(): boolean };
+					};
+					resolve(Editor?.isDarkMode() === true);
+				};
+				look();
+			})
+	);
+	release();
+	expect(await shown).toBe(true);
+	await diagramReady(page);
+	await expect(page.getByText('Loading the editor…')).toBeHidden();
+	expect(await lightPart(page)).toBeLessThan(0.1);
 });

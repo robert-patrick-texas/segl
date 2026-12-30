@@ -4,6 +4,12 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+In dark, the screen no longer turns white while a slot loads.
+
+### Fixed
+
+- In dark, the page stays dark on a move to another slot. On a reload it does too, but for one frame. Before, the page was white until the editor was there: for up to a second on slots 8 and 9, and longer on a slow network. drawio now shows once it is ready, and `Loading the editor…` shows until then, in light too. T-038 in the test plan holds it.
+
 ## 0.20.0 — 2026-12-30
 
 segl remembers each person's choice of light or dark, on every slot, and drawio's menu has it too. A new page shows segl in screenshots. The documentation site shows its long tables as one column, with a row for each item.
