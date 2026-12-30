@@ -2,7 +2,7 @@
 
 This file is the source of truth for what is done and what to do next. Update it at the end of every task. Do not mark a task complete unless its acceptance commands were run and passed.
 
-- Updated: 2026-12-25
+- Updated: 2026-12-29
 - Phase: P1, network objects and Diagram mode (`docs/ROADMAP.md`). P0's gate passed (T13)
 - Next task: NONE
 - Completed: T00, T00b, T01, T01b, T02, T03, T04, T05, T06, T07, T08, T09, T10, T10b, T11, T12, T13, T14, T15, T16, T17, T18, T19, T20, T21, T22
@@ -2555,3 +2555,15 @@ This file is the source of truth for what is done and what to do next. Update it
   - The last line: `done: v0.19.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.19.0^{}'` names `d8de05a`, and `releases/latest` is `v0.19.0`.
   - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
   - `dist/` holds the packages of 0.18.0 and 0.19.0. The older one goes only at the user's word.
+- 2026-12-29: segl remembers dark mode (S-026), and a page shows segl in screenshots. The user asked for the screenshots, and then said: "fix dark mode so it remembers each person's choice". Evidence, on commits `f989bd7` and `a14b855`:
+  - `docs/SCREENSHOTS.md` shows a sample network on a whiteboard, in drawio's Sketch theme, and in Diagram mode, each in light and dark. The six pictures are in `images/`, 13 MB in all. They are of segl 0.19.0, with four browsers on each slot. The live page's six pictures are the same as in the commit, by `cmp`.
+  - The screenshots showed the fault. In 0.19.0, a reload and a move to another slot each went back to light. A run of the old build showed both.
+  - The choice is now one for the nine slots, in `segl:{basePath}:theme`. The whiteboards' editor takes it as its theme, and drawio takes it in the address of its page. `PostConfig.js` tells the page what the person picks in drawio.
+  - T-038 holds it, in `web/e2e/dark.spec.ts`. Its two tests failed on the old build. The second also failed on each of two broken copies of the fix: one where drawio does not tell the page, and one where a pick loads the frame again.
+  - By hand: a stored dark painted no light frame while a whiteboard opened. Dark picked in the Sketch theme was there after a reload. With nothing picked, drawio stayed light when the computer's setting turned dark.
+  - `python3 scripts/suite.py --changed` passed in 8 minutes 31 seconds: `6 group(s) in 7.1 minutes: 635 passed, 0 failed, 0 flaky, 0 skipped`, `2791 passed` in pytest, and 1,502 Vitest tests.
+  - CI runs 52675003857 and 52677678682 and Pages runs 52675003904 and 52677678710 succeeded.
+  - Found, and not changed: on slots 8 and 9, dark is in no menu. A person types `dark` in the search above the shapes, or picks it on a whiteboard. The word `automatic` there finds another command, which changes the diagram's colors for everyone. A second open tab keeps its look until it is loaded again.
+  - Not done: no second person read the change, and Firefox and Safari were not tried.
+  - `CHANGELOG.md`'s `Unreleased` holds 1 New, 2 Changed, and 1 Fixed, so a cut would be 0.20.0. None is asked.
+  - Next task: NONE.
