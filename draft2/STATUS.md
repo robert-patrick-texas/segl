@@ -2593,3 +2593,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - The whole suite passed in it: `6 group(s) in 7.2 minutes: 638 passed, 0 failed, 0 flaky, 0 skipped`, `2828 passed` in pytest, 1,502 Vitest tests, and `test plan: All 35 rows passed.` `check --gate` then printed `gate: every component is current or held`.
   - The unpublished 0.20.0 section names 0.170.6 in place of 0.170.5.
   - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
+- 2026-12-30: 0.20.0 is published. The user ran `publish-segl.sh`, and said: "published, check it". Evidence:
+  - CI run 52756482899 and Pages run 52756482900 succeeded on `3d2a21c`, and then `check --gate` passed at 08:19.
+  - `dist/publish-0.20.0.log` holds two runs. The first, at 07:30:32, stopped at the gate (above). The second, from 08:58:24, has 17 `ok` and no `FAIL`. `dist/segl_0.20.0_amd64.deb` is the package CI installed and tested. It has 82,974,966 bytes.
+  - `v0.19.0 updates to 0.20.0, from the signed files: all 39 checks passed`, at 0:26. Then came `a server on v0.19.0 takes 0.20.0 from GitHub: all 45 checks passed`, at 0:36.
+  - The last line: `done: v0.20.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.20.0^{}'` names `3d2a21c`, and `releases/latest` is `v0.20.0`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.19.0 and 0.20.0. The older one goes only at the user's word.
