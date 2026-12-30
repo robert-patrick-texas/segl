@@ -4,7 +4,11 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-The documentation site shows its long tables, such as the decisions and the test plan, as one column with a row for each item.
+The documentation site shows its long tables, such as the decisions and the test plan, as one column with a row for each item. A new page shows segl in screenshots.
+
+### New
+
+- `docs/SCREENSHOTS.md` shows a sample network on a whiteboard, in drawio's Sketch theme, and in Diagram mode, each in light and dark.
 
 ### Changed
 

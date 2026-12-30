@@ -14,6 +14,7 @@ Slots 1–9 need no account. Optional access codes can limit who changes a board
 |---|---|
 | Repository | <https://github.com/robert-patrick-texas/segl> |
 | Start here | [`docs/README.md`](docs/README.md) |
+| Screenshots | [`docs/SCREENSHOTS.md`](docs/SCREENSHOTS.md) |
 | Documentation site | <https://robert-patrick-texas.github.io/segl/> |
 | Development | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) |
 | Install | [`deploy/OPERATOR.md`](deploy/OPERATOR.md) and [`docs/DEPLOY.md`](docs/DEPLOY.md#the-package) |

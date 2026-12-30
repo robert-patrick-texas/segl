@@ -4,6 +4,7 @@ Contributor and operator manual, also published at <https://robert-patrick-texas
 
 | Document | What it answers |
 |---|---|
+| [SCREENSHOTS.md](SCREENSHOTS.md) | What segl looks like in each mode, in light and dark |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How nginx, Python, the browser, and SQLite operate together |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | What the MVP must do, and what is later |
 | [DECISIONS.md](DECISIONS.md) | Locked choices, including Python 3.15.3, the relative mount, and the web toolchain |
