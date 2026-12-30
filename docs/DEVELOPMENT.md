@@ -405,15 +405,13 @@ The script runs `tools/md2html`, copied from vakr, with segl's settings:
 - `.github/` left out
 - `--check`
 
-It also copies `images/` into the site whole, and fails on a raw HTML `<img>` whose file is missing, which md2html does not check itself.
-
 `.github/workflows/pages.yml` runs the same script on every push to `main` and deploys `_site/`. A broken link stops the deploy.
 
 `tools/md2html` stays portable. It imports nothing from segl and hard-codes nothing about it, so it can go back to vakr unchanged. `uv run pytest` runs its tests with the rest of the suite. Its two packages are the `docs` dependency group, at the `[python.docs]` pins in `versions.toml`, and its inline script metadata mirrors them.
 
 ## Images
 
-Pictures for any page go in `images/` at the repository root. The site build copies the folder whole, so one relative path works on GitHub and on the published site, from Markdown and from HTML.
+Pictures for any page go in `images/` at the repository root. The site build copies each picture that a page shows, so one relative path works on GitHub and on the published site, from Markdown and from HTML. A missing picture fails the build.
 
 From a file at the root, such as `README.md`:
 

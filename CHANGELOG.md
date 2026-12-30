@@ -9,6 +9,7 @@ The documentation site shows its long tables, such as the decisions and the test
 ### Changed
 
 - The documentation site no longer has a table that scrolls sideways on a computer's screen, or squeezes long text beside narrow columns. Such a table is one column, with a row for each item. An ID such as S-001 stays on one line.
+- The documentation site copies the pictures that its pages show, not all of `images/`. The check of HTML pictures is in `tools/md2html` now, and covers `srcset` too.
 
 ## 0.19.0 — 2026-12-25
 
