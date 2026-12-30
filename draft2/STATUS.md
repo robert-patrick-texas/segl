@@ -2636,3 +2636,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py cut` exited 0 in 2 minutes 26 seconds. pytest gave `2836 passed in 30.73s`, and the browser test that reads the version gave `36 passed, 0 failed`.
   - The section holds 3 Changed and 1 Fixed. The Changed bullets make it 0.21.0 and not 0.20.2.
   - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
+- 2026-12-30: 0.21.0 is published. The user ran `publish-segl.sh`, and said: "published, check it". Evidence:
+  - CI run 52830221742 and Pages run 52830221730 succeeded on `3082e0e`, and then `check --gate` passed at 15:21.
+  - `dist/publish-0.21.0.log` holds one run, from 15:21:21, with 17 `ok` and no `FAIL`. `dist/segl_0.21.0_amd64.deb` is the package CI installed and tested. It has 82,989,410 bytes.
+  - `v0.20.1 updates to 0.21.0, from the signed files: all 39 checks passed`, at 0:24. Then came `a server on v0.20.1 takes 0.21.0 from GitHub: all 45 checks passed`, at 0:34.
+  - The last line: `done: v0.21.0 is published, and every check passed`. `git ls-remote --tags origin 'v0.21.0^{}'` names `3082e0e`, and `releases/latest` is `v0.21.0`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.20.1 and 0.21.0. The older one goes only at the user's word.
