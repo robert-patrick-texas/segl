@@ -285,9 +285,9 @@ def test_the_history_of_no_slot_is_refused(stored: TestClient, slot: str) -> Non
 
 def test_the_history_routes_take_only_their_own_methods(stored: TestClient) -> None:
     for method, path, allowed in (
-        ("POST", REVISIONS, "GET"),
-        ("DELETE", f"{REVISIONS}/1", "GET"),
-        ("PUT", f"{REVISIONS}/1", "GET"),
+        ("POST", REVISIONS, "GET, HEAD"),
+        ("DELETE", f"{REVISIONS}/1", "GET, HEAD"),
+        ("PUT", f"{REVISIONS}/1", "GET, HEAD"),
         ("GET", RESTORE, "POST"),
         ("DELETE", RESTORE, "POST"),
     ):

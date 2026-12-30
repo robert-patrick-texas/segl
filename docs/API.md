@@ -42,7 +42,7 @@ Errors that no route names:
 | 404 | `no_access_codes` | `POST /api/v1/access` on a segl without access codes. Everyone can edit there, and there is no pass to issue. |
 | 404 | `not_found` | No route has this path. |
 | 404 | `revision_not_found` | The slot has no revision with that number. It was never made, or the rules in `DATA-MODEL.md` have dropped it. |
-| 405 | `method_not_allowed` | The path exists and does not take this method. The `Allow` header lists the ones it takes. Slots have no create or delete route. |
+| 405 | `method_not_allowed` | The path exists and does not take this method. The `Allow` header lists the ones it takes. Every path that takes `GET` takes `HEAD` too, and answers it with no body. Slots have no create or delete route. |
 | 409 | `pen_held` | A restore of a diagram slot, or an import on one, while its pen is held by a connection other than the one the request names. Nothing is written. |
 | 413 | `payload_too_large` | The body is larger than the route takes. For an import, also elements or a diagram that come to more than `max_scene_bytes` as segl stores them, or a file inside the document over `max_asset_bytes`. |
 | 415 | `unsupported_media_type` | An upload whose `Content-Type` is not one of the image types. |

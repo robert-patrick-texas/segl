@@ -467,7 +467,7 @@ def create_app(
     @app.api_route("/api/v1/slots/{n}", methods=["GET", "PATCH"])
     async def slot(n: str, request: Request) -> JSONResponse:
         number = _slot_number(n)
-        if request.method == "GET":
+        if request.method != "PATCH":
             return JSONResponse(_slot_json(await run_in_threadpool(repository.get_slot, number)))
         if not may_edit(request):
             return _error(403, "view_only", NEEDS_CODE)

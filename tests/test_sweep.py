@@ -255,6 +255,22 @@ def test_the_sweep_names_every_route_the_application_has(client: TestClient) -> 
     }
 
 
+def test_head_is_answered_as_get_is_on_every_path_with_no_body(client: TestClient) -> None:
+    for call in SWEEP:
+        if call.method == "GET":
+            whole, head = client.get(call.path), client.head(call.path)
+            assert (head.status_code, head.content) == (whole.status_code, b""), call.path
+            assert head.headers["content-type"] == whole.headers["content-type"], call.path
+
+
+def test_head_writes_nothing_whatever_it_carries(client: TestClient) -> None:
+    """The Origin check lets HEAD through as a read, so no route may write for it."""
+    before = state(client)
+    for call in MUTATIONS:
+        client.request("HEAD", call.path, headers=call.headers, content=call.body)
+    assert state(client) == before
+
+
 def test_every_call_that_is_not_a_read_is_marked_a_mutation() -> None:
     assert [call for call in SWEEP if (call.method != "GET") != call.mutation] == []
     # Every mutation needs a pass but the name and the route that issues one,

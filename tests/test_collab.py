@@ -560,7 +560,7 @@ def test_slots_still_have_no_create_or_delete_route(client: TestClient) -> None:
         assert response.status_code == 405, (method, path)
         assert response.json()["error"] == "method_not_allowed"
     allowed = client.request("DELETE", "/api/v1/slots/4").headers["allow"]
-    assert sorted(allowed.split(", ")) == ["GET", "PATCH"]
+    assert sorted(allowed.split(", ")) == ["GET", "HEAD", "PATCH"]
     assert len(client.get("/api/v1/slots").json()["slots"]) == 9
 
 

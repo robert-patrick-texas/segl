@@ -93,7 +93,7 @@ def test_a_method_the_path_does_not_take_is_an_error_in_the_api_shape(
 
     assert response.status_code == 405
     assert response.json() == {"error": "method_not_allowed", "message": "Method Not Allowed."}
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
 
 
 def test_a_failure_inside_segl_is_an_error_that_says_nothing_of_the_cause(
