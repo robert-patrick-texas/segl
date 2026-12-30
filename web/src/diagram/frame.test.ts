@@ -322,11 +322,11 @@ describe('the read-only view', () => {
 });
 
 test('drawio’s page is under segl’s root, in embed mode, with nothing outside', () => {
-	expect(drawioAddress(new URL('https://dev.example.com/board/'), 'light')).toBe(
+	expect(drawioAddress(new URL('https://dev.example.com/board/drawio/'), 'light')).toBe(
 		`https://dev.example.com/board/drawio/index.html?${EMBED_PARAMETERS}&dark=0`
 	);
-	expect(drawioAddress(new URL('https://board.example.com/'), 'dark')).toBe(
-		`https://board.example.com/drawio/index.html?${EMBED_PARAMETERS}&dark=1`
+	expect(drawioAddress(new URL('https://board.example.com/drawio/0123456789abcdef/'), 'dark')).toBe(
+		`https://board.example.com/drawio/0123456789abcdef/index.html?${EMBED_PARAMETERS}&dark=1`
 	);
 	const parameters = new URLSearchParams(EMBED_PARAMETERS);
 	expect(Object.fromEntries(parameters)).toMatchObject({

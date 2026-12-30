@@ -4,6 +4,17 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+Slots open faster, most of all slots 8 and 9.
+
+### Changed
+
+- A slot opens sooner. The page asks for the editor together with the slot's data, and no longer waits 0.3 seconds for nothing when it opens or reloads. T-039 in the test plan holds it.
+- A browser keeps drawio's files until they change. Before, it asked segl about 14 of them each time slot 8 or 9 opened. Now it asks for one, drawio's own page. After an update that changes drawio, it fetches the files once. A site that puts a settings file of its own in drawio's place must restart segl for browsers to take it.
+
+### Fixed
+
+- An editor that does not load says so, and says to reload the page. Before, the page went blank.
+
 ## 0.20.1 — 2026-12-30
 
 In dark, the screen no longer turns white while a slot loads.

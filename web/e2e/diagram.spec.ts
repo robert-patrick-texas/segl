@@ -53,6 +53,7 @@ import {
 	dragCell,
 	drawCell,
 	drawio,
+	drawioFolder,
 	drawShape,
 	expectLoads,
 	expectReadOnly,
@@ -247,7 +248,7 @@ test('Diagram mode asks for nothing off its origin, sets no cookie, and stays in
 	expect(cookies).toEqual([]);
 	expect(sockets).toEqual([collabUrl(baseURL, SLOTS.diagram)]);
 	expect(local.every((path) => path.startsWith(basePath))).toBe(true);
-	expect(local).toContain(`${basePath}drawio/js/app.min.js`);
+	expect(local).toContain(`${basePath}${await drawioFolder(page)}js/app.min.js`);
 	// drawio keeps its settings beside segl's, under keys of its own.
 	const keys = await drawio(page)
 		.locator('body')

@@ -437,6 +437,18 @@ browser = ["theme.spec.ts"]
 [rows.T-038]
 browser = ["dark.spec.ts"]
 
+[rows.T-039]
+pytest = [
+    "tests/test_web.py::test_a_browser_keeps_drawio_under_the_name_of_its_files",
+    "tests/test_web.py::test_the_name_changes_with_what_any_file_of_drawios_holds",
+    "tests/test_web.py::test_a_page_from_before_an_update_gets_the_drawio_that_is_there_and_no_mix",
+    "tests/test_web.py::test_a_file_replaced_under_a_running_segl_is_not_kept",
+    "tests/test_web.py::test_a_drawio_file_segl_cannot_read_stops_nothing_else",
+    "tests/test_web.py::test_a_build_without_drawio_names_the_plain_folder",
+    "tests/test_web.py::test_a_browser_keeps_the_files_vite_names_by_their_hash",
+]
+browser = ["loading.spec.ts"]
+
 # Browser tests that prove no row of the test plan, each with its reason.
 [outside.browser]
 "collab.spec.ts > a browser that opens a slot sends none of the drawing it loaded back" = "A page sends back none of the drawing it loaded, which saves traffic. No requirement states it."

@@ -157,10 +157,9 @@ export const EMBED_PARAMETERS =
 	// service worker off. themes=1 puts the Theme menu in drawio's Settings.
 	'embed=1&proto=json&noSaveBtn=1&noExitBtn=1&saveAndExit=0&stealth=1&lockdown=1&pwa=0&themes=1';
 
-/** Return the address of drawio's page under segl's root URL, in the person's theme. */
-export function drawioAddress(root: URL, theme: Theme): string {
-	return new URL(`drawio/index.html?${EMBED_PARAMETERS}&dark=${theme === 'dark' ? 1 : 0}`, root)
-		.href;
+/** Return the address of drawio's page in its folder, in the person's theme. */
+export function drawioAddress(drawio: URL, theme: Theme): string {
+	return new URL(`index.html?${EMBED_PARAMETERS}&dark=${theme === 'dark' ? 1 : 0}`, drawio).href;
 }
 
 /** The most cells a selection names: drawio's own sessions send none above it. */

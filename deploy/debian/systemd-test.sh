@@ -227,6 +227,10 @@ check "so does a font of the canvas" https -o /dev/null "$SITE/board/fonts/Virgi
 check "drawio's page comes through nginx" https -o /dev/null "$SITE/board/drawio/index.html"
 check "drawio's settings file is segl's" \
     contains "$(https "$SITE/board/drawio/js/PostConfig.js")" "segl contributors"
+drawio=$(https "$SITE/board/s/9" | grep -o 'drawio/[0-9a-f]\{16\}/' | head -n 1)
+check "the page names drawio's files" test -n "$drawio"
+check "a browser keeps them under that name" \
+    contains "$(https -D - -o /dev/null "$SITE/board/${drawio}js/app.min.js")" "immutable"
 check "slot 8 is an empty diagram" contains "$(scene 8)" '"diagram":"<mxfile>'
 check "slot 9 is an empty diagram" contains "$(scene 9)" '"diagram":"<mxfile>'
 check "/board goes to /board/" \

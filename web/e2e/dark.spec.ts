@@ -206,7 +206,7 @@ test('in dark, nothing light shows while drawio starts, and it is dark once it s
 	baseURL
 }) => {
 	await storeDark(page, baseURL);
-	const release = await hold(page, /\/drawio\/js\/app\.min\.js/);
+	const release = await hold(page, /\/drawio\/[0-9a-f]{16}\/js\/app\.min\.js/);
 	await page.goto(`s/${SLOTS.diagram}`);
 	await expect(page.getByText('Loading the editor…')).toBeVisible();
 	await expect(page.locator('iframe.segl-diagram')).toBeAttached();

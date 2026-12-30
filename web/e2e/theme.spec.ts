@@ -30,6 +30,7 @@ import {
 	diagramXml,
 	drawCell,
 	drawio,
+	drawioFolder,
 	expectLoads,
 	headXml,
 	openDiagram,
@@ -254,7 +255,7 @@ test('text in the Sketch theme’s font asks no other site for it, in that frame
 	// F2 closes the label editor, and leaves the text selected.
 	await page.keyboard.press('F2');
 	await expect.poll(async () => (await cellOf(other, cell))?.label).toContain('Core switch');
-	const own = `${basePath}drawio/styles/fonts/ArchitectsDaughter-Regular.ttf`;
+	const own = `${basePath}${await drawioFolder(page)}styles/fonts/ArchitectsDaughter-Regular.ttf`;
 	for (const browser of [page, other]) {
 		await expect.poll(() => [...fonts.get(browser)!]).toEqual([own]);
 	}

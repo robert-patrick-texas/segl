@@ -30,8 +30,8 @@ import { FRAME_PRESS } from './press.ts';
 import './diagram.css';
 
 export interface DiagramPaneProps {
-	/** segl's root URL. */
-	rootUrl: URL;
+	/** Where drawio is. */
+	drawioUrl: URL;
 	/** Takes the frame's adapter once mounted, and null when it goes. */
 	onFrame: (frame: DiagramFrameLike | null) => void;
 	/** Takes the person's edits. */
@@ -45,7 +45,7 @@ export interface DiagramPaneProps {
 }
 
 export default function DiagramPane({
-	rootUrl,
+	drawioUrl,
 	onFrame,
 	onEdit,
 	watcher,
@@ -54,7 +54,7 @@ export default function DiagramPane({
 }: DiagramPaneProps) {
 	// Read once: another address would load drawio again, and lose a label
 	// being typed. drawio has already changed when it says what was picked.
-	const [address] = useState(() => drawioAddress(rootUrl, theme));
+	const [address] = useState(() => drawioAddress(drawioUrl, theme));
 	const element = useRef<HTMLIFrameElement>(null);
 	const edits = useRef(onEdit);
 	const watching = useRef(watcher);

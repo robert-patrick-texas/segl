@@ -23,6 +23,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
@@ -56,7 +57,10 @@ from segl.web import (
     DRAWIO_FOLDER,
     ROOT_PAGE,
     SLOT_PAGE,
+    VITE_FOLDER,
+    Fingerprint,
     WebBuild,
+    fingerprint,
     load_web_build,
     page_headers,
     render_page,
@@ -98,16 +102,64 @@ _ASSET_HEADERS = {
 }
 
 
-class _AskAgain(StaticFiles):
-    """Static files whose names carry no hash: drawio's.
+# For a file whose address changes when the file does. A browser that has it
+# asks no more.
+_KEEP = "max-age=31536000, immutable"
 
-    A browser asks again each time, and gets 304 while a file is unchanged,
-    so after an update it never runs an old drawio file beside new ones.
-    """
+# The name of a drawio folder's files (``Fingerprint``). drawio has no such folder.
+_FINGERPRINT = re.compile(r"[0-9a-f]{16}")
+
+# What drawio has beside its own code: pictures, fonts, and the math script. A
+# diagram that is open names them, and so does a drawing that was exported.
+_BESIDE_CODE = ("img/", "images/", "styles/fonts/", "math4/")
+
+
+class _Named(StaticFiles):
+    """Static files that Vite names by their hash: ``assets/``."""
 
     async def get_response(self, path: str, scope: Any) -> Response:
         response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
+        response.headers["Cache-Control"] = _KEEP
+        return response
+
+
+class _Drawio(StaticFiles):
+    """drawio's files, whose own names carry no hash.
+
+    A page asks for them under the name of them all, ``drawio/<name>/``. The
+    name changes with any file, so a browser keeps them, and a frame never
+    starts with an old one beside a new one. drawio's own page is asked for
+    each time: a browser that kept it would start files that an update took away.
+
+    A page from before an update has the old name. Its frame is sent to the
+    drawio that is there. A picture, a font, and the math script are there
+    under the old name too. Any other file is a 404: the new one in its place
+    would be the mix. A page of 0.20.1 or before gives no name, and its browser
+    asks for each file again each time.
+    """
+
+    def __init__(self, folder: Path, files: Fingerprint) -> None:
+        super().__init__(directory=folder)
+        self.folder = folder
+        self.files = files
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        name, _, rest = path.partition("/")
+        kept = False
+        if name == self.files.name:
+            path = rest
+            # A package installed by hand replaces files before segl restarts.
+            kept = path != "index.html" and self.files.holds(self.folder, path)
+        elif _FINGERPRINT.fullmatch(name):
+            if rest == "index.html":
+                query = scope["query_string"].decode("latin-1")
+                address = f"../{self.files.name}/index.html" + (f"?{query}" if query else "")
+                return Response(None, 307, {"Location": address, "Cache-Control": "no-cache"})
+            if not rest.startswith(_BESIDE_CODE):
+                raise HTTPException(404, "Not Found")
+            path = rest
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = _KEEP if kept else "no-cache"
         return response
 
 
@@ -254,10 +306,16 @@ def _add_web_routes(
     app: FastAPI, build: WebBuild, edit_required: bool, embed_sites: tuple[str, ...]
 ) -> None:
     """Serve the web application: the pages, then the files the build emitted."""
-    # Made once. A new build, or a changed setting, takes a restart.
+    # Made once. A new build, a changed setting, or a site's own settings file
+    # for drawio takes a restart.
+    drawio = fingerprint(build.folder / DRAWIO_FOLDER) if DRAWIO_FOLDER in build.folders else None
     pages = {
         root: render_page(
-            build.index, root=root, edit_required=edit_required, embed_sites=embed_sites
+            build.index,
+            root=root,
+            edit_required=edit_required,
+            embed_sites=embed_sites,
+            drawio=f"{DRAWIO_FOLDER}/{drawio.name}/" if drawio else f"{DRAWIO_FOLDER}/",
         )
         for root in (ROOT_PAGE, SLOT_PAGE)
     }
@@ -294,7 +352,13 @@ def _add_web_routes(
             include_in_schema=False,
         )
     for name in build.folders:
-        files = (_AskAgain if name == DRAWIO_FOLDER else StaticFiles)(directory=build.folder / name)
+        folder = build.folder / name
+        if name == DRAWIO_FOLDER and drawio is not None:
+            files: StaticFiles = _Drawio(folder, drawio)
+        elif name == VITE_FOLDER:
+            files = _Named(directory=folder)
+        else:
+            files = StaticFiles(directory=folder)
         app.mount(f"/{name}", files, name=f"web-{name}")
 
 

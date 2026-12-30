@@ -17,7 +17,7 @@
  * shared live with everyone else on the slot. A slot in Diagram mode has
  * drawio's editor in place of the canvas (D2-039).
  */
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
 	fetchRevisions,
 	fetchScene,
@@ -39,14 +39,11 @@ import { diagramOf } from './diagram/protocol.ts';
 import { useDiagram } from './diagram/useDiagram.ts';
 import { exportName } from './importing.ts';
 import { loadedScene, type Load } from './load.ts';
+import { editors, loadEditor } from './editors.ts';
 import { browserStorage, isDiagramSlot, writeLastSlot } from './slots.ts';
 import { readTheme, writeTheme, type Theme } from './theme.ts';
 import type { DisplayName } from './useDisplayName.ts';
 import type { Pass } from './usePass.ts';
-
-// Its own chunk: the bar paints before the editor has arrived.
-const Canvas = lazy(() => import('./canvas/Canvas.tsx'));
-const DiagramPane = lazy(() => import('./diagram/DiagramPane.tsx'));
 
 const NO_TITLES: ReadonlyMap<number, string> = new Map();
 const NO_FILES: readonly FileRef[] = [];
@@ -92,6 +89,8 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 		pass,
 		frame: isDiagram ? frame : null
 	});
+	// Here with the slot's data, which waits for them.
+	const { Canvas, DiagramPane } = editors;
 	// What the bar shows of the slot's room, a whiteboard's or the diagram's.
 	const room = isDiagram ? diagram.state : collab.state;
 	// Until the server has said, a browser may edit unless a code is needed.
@@ -104,9 +103,18 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 	useEffect(() => {
 		const abort = new AbortController();
 		setLoad({ state: 'loading' });
-		Promise.all([fetchSlots(config, abort.signal), fetchScene(config, slot, abort.signal)])
-			.then(([slots, loaded]) => {
-				setTitles(new Map(slots.map((entry) => [entry.number, entry.title])));
+		Promise.all([
+			// The names do not wait for the editor.
+			fetchSlots(config, abort.signal).then((slots) =>
+				setTitles(new Map(slots.map((entry) => [entry.number, entry.title])))
+			),
+			fetchScene(config, slot, abort.signal),
+			loadEditor(slot)
+		])
+			.then(([, loaded]) => {
+				// The person moved on. An abort ends a fetch, and not an import, so
+				// the editor of the slot they left can still arrive.
+				if (abort.signal.aborted) return;
 				setLoad({ state: 'ready', slot, scene: loaded });
 			})
 			.catch((error: unknown) => {
@@ -241,38 +249,34 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 				}
 			/>
 			<main className="segl__canvas">
-				{diagramHead !== null && (
-					<Suspense fallback={<p className="segl__status">Loading the editor…</p>}>
-						<DiagramPane
-							key={slot}
-							rootUrl={config.rootUrl}
-							onFrame={setFrame}
-							onEdit={diagram.onEdit}
-							watcher={diagram.watcher}
-							theme={theme}
-							onTheme={pickTheme}
-						/>
-					</Suspense>
+				{diagramHead !== null && DiagramPane !== undefined && (
+					<DiagramPane
+						key={slot}
+						drawioUrl={config.drawioUrl}
+						onFrame={setFrame}
+						onEdit={diagram.onEdit}
+						watcher={diagram.watcher}
+						theme={theme}
+						onTheme={pickTheme}
+					/>
 				)}
-				{board !== null && (
-					<Suspense fallback={<p className="segl__status">Loading the editor…</p>}>
-						<Canvas
-							key={slot}
-							document={board.scene}
-							exportName={exportName(title, slot)}
-							viewOnly={viewOnly}
-							embedSites={config.embedSites}
-							theme={theme}
-							onTheme={pickTheme}
-							onSceneFile={chooseImport}
-							onEditor={collab.onEditor}
-							onChange={collab.onChange}
-							onCursor={collab.onCursor}
-							onSelection={collab.onSelection}
-							onView={collab.onView}
-							onUnfollow={collab.onUnfollow}
-						/>
-					</Suspense>
+				{board !== null && Canvas !== undefined && (
+					<Canvas
+						key={slot}
+						document={board.scene}
+						exportName={exportName(title, slot)}
+						viewOnly={viewOnly}
+						embedSites={config.embedSites}
+						theme={theme}
+						onTheme={pickTheme}
+						onSceneFile={chooseImport}
+						onEditor={collab.onEditor}
+						onChange={collab.onChange}
+						onCursor={collab.onCursor}
+						onSelection={collab.onSelection}
+						onView={collab.onView}
+						onUnfollow={collab.onUnfollow}
+					/>
 				)}
 				{scene === null && load.state !== 'failed' && (
 					<p className="segl__status">Loading slot {slot}…</p>

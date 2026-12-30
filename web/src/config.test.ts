@@ -25,11 +25,11 @@ import {
 
 // The same build, on the pages docs/ARCHITECTURE.md names.
 const board = resolveConfig(
-	{ root: '../', editRequired: false, embedSites: [] },
+	{ root: '../', editRequired: false, embedSites: [], drawio: 'drawio/' },
 	'https://dev.example.com/board/s/1'
 );
 const hostRoot = resolveConfig(
-	{ root: '../', editRequired: true, embedSites: ['*.gov'] },
+	{ root: '../', editRequired: true, embedSites: ['*.gov'], drawio: 'drawio/' },
 	'https://board.example.com/s/1'
 );
 
@@ -42,7 +42,7 @@ describe('resolveConfig', () => {
 
 	test('the root page finds the root beside itself', () => {
 		const config = resolveConfig(
-			{ root: './', editRequired: false, embedSites: [] },
+			{ root: './', editRequired: false, embedSites: [], drawio: 'drawio/' },
 			'https://dev.example.com/board/'
 		);
 
@@ -57,7 +57,7 @@ describe('resolveConfig', () => {
 
 	test('a deeper mount and a port are kept', () => {
 		const config = resolveConfig(
-			{ root: '../', editRequired: false, embedSites: [] },
+			{ root: '../', editRequired: false, embedSites: [], drawio: 'drawio/' },
 			'https://dev.example.com:8443/tools/board/s/7'
 		);
 
@@ -67,7 +67,7 @@ describe('resolveConfig', () => {
 
 	test('a query and a fragment on the page are not part of the root', () => {
 		const config = resolveConfig(
-			{ root: '../', editRequired: false, embedSites: [] },
+			{ root: '../', editRequired: false, embedSites: [], drawio: 'drawio/' },
 			'https://dev.example.com/board/s/1?x=1#e=token'
 		);
 
@@ -86,7 +86,7 @@ describe('what comes from the root', () => {
 	test('the WebSocket follows the page: wss under https, ws under http', () => {
 		expect(collabUrl(board, 3).href).toBe('wss://dev.example.com/board/collab?slot=3');
 		const plain = resolveConfig(
-			{ root: '../', editRequired: false, embedSites: [] },
+			{ root: '../', editRequired: false, embedSites: [], drawio: 'drawio/' },
 			'http://127.0.0.1:8888/s/3'
 		);
 		expect(collabUrl(plain, 3).href).toBe('ws://127.0.0.1:8888/collab?slot=3');
@@ -105,9 +105,10 @@ describe('what comes from the root', () => {
 
 describe('isInjectedConfig', () => {
 	test.each([
-		{ root: './', editRequired: false, embedSites: [] },
-		{ root: '../', editRequired: true, embedSites: ['*.gov'] },
-		{ root: '../../', editRequired: false, embedSites: [] }
+		{ root: './', editRequired: false, embedSites: [], drawio: 'drawio/' },
+		{ root: '../', editRequired: true, embedSites: ['*.gov'], drawio: 'drawio/' },
+		{ root: '../../', editRequired: false, embedSites: [], drawio: 'drawio/' },
+		{ root: '../', editRequired: false, embedSites: [], drawio: 'drawio/0123456789abcdef/' }
 	])('accepts %j', (value) => {
 		expect(isInjectedConfig(value)).toBe(true);
 	});
@@ -118,15 +119,20 @@ describe('isInjectedConfig', () => {
 		'../',
 		{},
 		{ root: '../' },
-		{ root: '../', editRequired: 'no', embedSites: [] },
+		{ root: '../', editRequired: 'no', embedSites: [], drawio: 'drawio/' },
 		{ root: '../', editRequired: false },
 		{ root: '../', editRequired: false, embedSites: '*.gov' },
-		{ root: '../', editRequired: false, embedSites: [7] },
-		{ root: '/board/', editRequired: false, embedSites: [] },
-		{ root: 'https://elsewhere.example/', editRequired: false, embedSites: [] },
-		{ root: '//elsewhere.example/', editRequired: false, embedSites: [] },
-		{ root: '..', editRequired: false, embedSites: [] },
-		{ root: '', editRequired: false, embedSites: [] }
+		{ root: '../', editRequired: false, embedSites: [7], drawio: 'drawio/' },
+		{ root: '/board/', editRequired: false, embedSites: [], drawio: 'drawio/' },
+		{ root: 'https://elsewhere.example/', editRequired: false, embedSites: [], drawio: 'drawio/' },
+		{ root: '//elsewhere.example/', editRequired: false, embedSites: [], drawio: 'drawio/' },
+		{ root: '..', editRequired: false, embedSites: [], drawio: 'drawio/' },
+		{ root: '', editRequired: false, embedSites: [], drawio: 'drawio/' },
+		{ root: '../', editRequired: false, embedSites: [] },
+		{ root: '../', editRequired: false, embedSites: [], drawio: '' },
+		{ root: '../', editRequired: false, embedSites: [], drawio: '../drawio/' },
+		{ root: '../', editRequired: false, embedSites: [], drawio: 'https://elsewhere.example/' },
+		{ root: '../', editRequired: false, embedSites: [], drawio: 'drawio/0123/' }
 	])('refuses %j', (value) => {
 		expect(isInjectedConfig(value)).toBe(false);
 	});
@@ -139,10 +145,17 @@ describe('loadConfig', () => {
 
 	test('uses what Python injected, without a request', async () => {
 		const config = await loadConfig(
-			{ root: '../', editRequired: true, embedSites: ['*.gov'] },
+			{
+				root: '../',
+				editRequired: true,
+				embedSites: ['*.gov'],
+				drawio: 'drawio/0123456789abcdef/'
+			},
 			'https://dev.example.com/board/s/2',
 			never
 		);
+
+		expect(config.drawioUrl.href).toBe('https://dev.example.com/board/drawio/0123456789abcdef/');
 
 		expect(config.rootUrl.href).toBe('https://dev.example.com/board/');
 		expect(config.editRequired).toBe(true);
@@ -153,7 +166,9 @@ describe('loadConfig', () => {
 		const asked: string[] = [];
 		const fetcher: typeof fetch = async (input) => {
 			asked.push(String(input));
-			return new Response(JSON.stringify({ editRequired: true, embedSites: ['*.gov'] }));
+			return new Response(
+				JSON.stringify({ editRequired: true, embedSites: ['*.gov'], drawio: 'drawio/' })
+			);
 		};
 
 		const config = await loadConfig(undefined, 'http://127.0.0.1:5173/s/1', fetcher);

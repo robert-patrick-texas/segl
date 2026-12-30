@@ -21,8 +21,10 @@ The browser tests in ``web/e2e`` run against the real build.
 """
 
 import json
+import os
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -95,7 +97,12 @@ def test_the_root_page_keeps_its_urls_and_gets_its_config() -> None:
     page = render_page(INDEX, root="./", edit_required=False)
 
     assert URLS.findall(page) == URLS.findall(INDEX)
-    assert injected(page) == {"root": "./", "editRequired": False, "embedSites": []}
+    assert injected(page) == {
+        "root": "./",
+        "editRequired": False,
+        "embedSites": [],
+        "drawio": "drawio/",
+    }
     assert page.replace(page_config("./", False) + "\n", "") == INDEX
 
 
@@ -108,7 +115,12 @@ def test_a_slot_page_names_its_files_one_level_up() -> None:
         "../assets/react-dom-DhMY2cgr.js",
         "../assets/index-DJbIRlYD.css",
     ]
-    assert injected(page) == {"root": "../", "editRequired": True, "embedSites": []}
+    assert injected(page) == {
+        "root": "../",
+        "editRequired": True,
+        "embedSites": [],
+        "drawio": "drawio/",
+    }
 
 
 def test_the_config_is_set_inside_head_before_the_page_body() -> None:
@@ -141,7 +153,12 @@ def test_a_page_knows_the_way_to_segls_root(client: TestClient, path: str, root:
 
     assert reply.status_code == 200
     assert reply.headers["content-type"] == "text/html; charset=utf-8"
-    assert injected(reply.text) == {"root": root, "editRequired": False, "embedSites": []}
+    assert injected(reply.text) == {
+        "root": root,
+        "editRequired": False,
+        "embedSites": [],
+        "drawio": "drawio/",
+    }
     assert all(url.startswith(root) for url in URLS.findall(reply.text))
 
 
@@ -328,7 +345,7 @@ def test_the_process_serves_the_page_and_its_files(tmp_path: Path) -> None:
 
         assert (page.status, injected(page.body.decode())) == (
             200,
-            {"root": "../", "editRequired": False, "embedSites": []},
+            {"root": "../", "editRequired": False, "embedSites": [], "drawio": "drawio/"},
         )
         assert (script.status, script.body.decode()) == (200, SCRIPT)
         assert page.headers["Set-Cookie"] is None
@@ -357,19 +374,167 @@ def test_the_stand_in_matches_what_vite_writes() -> None:
     assert "</head>" in built.read_text(encoding="utf-8")
 
 
-def test_drawios_files_are_asked_for_again_each_time(repository: Repository, web_dir: Path) -> None:
-    # drawio's file names carry no hash (D2-039): after an update, a browser
-    # must never run an old drawio file beside new ones.
-    (web_dir / "drawio" / "js").mkdir(parents=True)
-    (web_dir / "drawio" / "js" / "app.min.js").write_text("var app;\n", encoding="utf-8")
-    client = TestClient(create_app(make_settings(web_dir=web_dir), repository))
+KEPT = "max-age=31536000, immutable"
 
-    drawio = client.get("/drawio/js/app.min.js")
-    again = client.get("/drawio/js/app.min.js", headers={"If-None-Match": drawio.headers["ETag"]})
-    vite = client.get("/assets/index-Dw_CZwxO.js")
 
-    assert (drawio.status_code, drawio.text) == (200, "var app;\n")
-    assert drawio.headers["Cache-Control"] == "no-cache"
+def drawio_build(web_dir: Path, app_js: str = "var app;\n") -> Path:
+    """Put a small drawio in a build, and return its folder."""
+    folder = web_dir / "drawio"
+    (folder / "js").mkdir(parents=True, exist_ok=True)
+    (folder / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    (folder / "js" / "app.min.js").write_text(app_js, encoding="utf-8")
+    return folder
+
+
+def web_client(repository: Repository, web_dir: Path) -> TestClient:
+    return TestClient(create_app(make_settings(web_dir=web_dir), repository))
+
+
+def drawio_of(client: TestClient) -> str:
+    """Return where a page says drawio is."""
+    return str(injected(client.get("/s/9").text)["drawio"])
+
+
+def test_a_browser_keeps_drawio_under_the_name_of_its_files(
+    repository: Repository, web_dir: Path
+) -> None:
+    drawio_build(web_dir)
+    client = web_client(repository, web_dir)
+    where = drawio_of(client)
+
+    assert re.fullmatch(r"drawio/[0-9a-f]{16}/", where)
+    kept = client.get(f"/{where}js/app.min.js")
+    again = client.get(f"/{where}js/app.min.js", headers={"If-None-Match": kept.headers["ETag"]})
+    assert (kept.status_code, kept.text) == (200, "var app;\n")
+    assert kept.headers["Cache-Control"] == KEPT
+    assert (again.status_code, again.headers["Cache-Control"]) == (304, KEPT)
+    # Every page says the same, whatever its depth.
+    assert injected(client.get("/").text)["drawio"] == where
+    # drawio's own page is asked for each time. Kept, it would start files that
+    # an update took away, and the browser would never ask where to go instead.
+    page = client.get(f"/{where}index.html")
+    assert (page.status_code, page.headers["Cache-Control"]) == (200, "no-cache")
+    # A file that is not there is not kept as missing.
+    for path in ("js/absent.js", "js/app.min.js%00"):
+        missing = client.get(f"/{where}{path}")
+        assert missing.status_code == 404
+        assert "immutable" not in missing.headers.get("Cache-Control", "")
+
+
+@pytest.mark.parametrize("path", ["index.html", "js/PostConfig.js", "img/lib/azure2/x.svg"])
+def test_the_name_changes_with_what_any_file_of_drawios_holds(
+    repository: Repository, web_dir: Path, path: str
+) -> None:
+    file = drawio_build(web_dir) / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    names = []
+    for text in ("one", "two"):
+        file.write_text(text, encoding="utf-8")
+        names.append(drawio_of(web_client(repository, web_dir)))
+    assert names[0] != names[1]
+    # A restart changes nothing, and neither does the same file written again.
+    os.utime(file, (1, 1))
+    assert drawio_of(web_client(repository, web_dir)) == names[1]
+    # The same bytes under another name are another drawio.
+    file.rename(file.with_name("moved"))
+    assert drawio_of(web_client(repository, web_dir)) not in names
+
+
+def test_a_page_from_before_an_update_gets_the_drawio_that_is_there_and_no_mix(
+    repository: Repository, web_dir: Path
+) -> None:
+    folder = drawio_build(web_dir)
+    old = drawio_of(web_client(repository, web_dir))
+    drawio_build(web_dir, "var newer;\n")
+    apart = ("img/lib/x.svg", "images/x.gif", "styles/fonts/x.ttf", "math4/es5/x.js")
+    for path in (*apart, "styles/x.css", "extra.js"):
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(path, encoding="utf-8")
+    client = web_client(repository, web_dir)
+    new = drawio_of(client)
+    assert old != new
+
+    # Its frame goes to the new page, by a relative address, with all it asked for.
+    sent = client.get(f"/{old}index.html?embed=1&dark=1", follow_redirects=False)
+    assert sent.status_code == 307
+    assert sent.headers["Location"] == f"../{new.split('/')[1]}/index.html?embed=1&dark=1"
+    assert sent.headers["Cache-Control"] == "no-cache"
+    # drawio's own code under the old name is gone, and not the new code in its place.
+    for path in ("js/app.min.js", "styles/x.css", "extra.js", "img/../js/app.min.js"):
+        gone = client.get(f"/{old}{path.replace('..', '%2e%2e')}")
+        assert (gone.status_code, gone.json()["error"]) == (404, "not_found"), path
+    # A picture, a font, and the math script are no part of that code. An open
+    # diagram and an exported drawing name them, so they are there, and not kept.
+    for path in apart:
+        there = client.get(f"/{old}{path}")
+        assert (there.status_code, there.text) == (200, path)
+        assert there.headers["Cache-Control"] == "no-cache"
+    # A page of 0.20.1 and before names no build. Its files are asked for each time.
+    plain = client.get("/drawio/js/app.min.js")
+    again = client.get("/drawio/js/app.min.js", headers={"If-None-Match": plain.headers["ETag"]})
+    assert (plain.text, plain.headers["Cache-Control"]) == ("var newer;\n", "no-cache")
     assert (again.status_code, again.headers["Cache-Control"]) == (304, "no-cache")
-    # Vite's files are named by their hash, and keep the plain answer.
-    assert "cache-control" not in vite.headers
+
+
+def test_a_file_replaced_under_a_running_segl_is_not_kept(
+    repository: Repository, web_dir: Path
+) -> None:
+    # A package installed by hand puts its files there before segl restarts.
+    folder = drawio_build(web_dir)
+    file = folder / "js" / "app.min.js"
+    os.utime(file, (1, 1))
+    client = web_client(repository, web_dir)
+    address = f"/{drawio_of(client)}js/"
+    assert client.get(f"{address}app.min.js").headers["Cache-Control"] == KEPT
+
+    # Another file of the same length, then one of another length with the old time.
+    for text, time in (("var apq;\n", 2), ("var newer;\n", 1)):
+        file.write_text(text, encoding="utf-8")
+        os.utime(file, (time, time))
+        assert client.get(f"{address}app.min.js").headers["Cache-Control"] == "no-cache"
+    (folder / "js" / "added.js").write_text("var added;\n", encoding="utf-8")
+    assert client.get(f"{address}added.js").headers["Cache-Control"] == "no-cache"
+
+
+def test_a_drawio_file_segl_cannot_read_stops_nothing_else(
+    repository: Repository,
+    web_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # As a settings file that root put there for itself alone. The tests may
+    # run as root, which reads any file, so the refusal is made here.
+    folder = drawio_build(web_dir)
+    (folder / "js" / "PostConfig.js").write_text("// the site's own\n", encoding="utf-8")
+    opened = Path.open
+
+    def refuse(path: Path, *args: Any, **more: Any) -> Any:
+        if path.name == "PostConfig.js":
+            raise PermissionError(13, "Permission denied", str(path))
+        return opened(path, *args, **more)
+
+    monkeypatch.setattr(Path, "open", refuse)
+    client = web_client(repository, web_dir)
+
+    where = drawio_of(client)
+    assert client.get("/s/1").status_code == 200
+    assert client.get(f"/{where}js/app.min.js").headers["Cache-Control"] == KEPT
+    assert client.get(f"/{where}js/PostConfig.js").headers["Cache-Control"] == "no-cache"
+    assert "js/PostConfig.js" in caplog.text
+
+
+def test_a_build_without_drawio_names_the_plain_folder(
+    repository: Repository, web_dir: Path
+) -> None:
+    assert drawio_of(web_client(repository, web_dir)) == "drawio/"
+
+
+def test_a_browser_keeps_the_files_vite_names_by_their_hash(
+    repository: Repository, web_dir: Path
+) -> None:
+    client = web_client(repository, web_dir)
+
+    assert client.get("/assets/index-Dw_CZwxO.js").headers["Cache-Control"] == KEPT
+    # The page names them, so it is asked for each time. A font's name has no hash.
+    assert client.get("/s/1").headers["Cache-Control"] == "no-cache"
+    assert "Cache-Control" not in client.get("/fonts/Virgil/Virgil-Regular.woff2").headers

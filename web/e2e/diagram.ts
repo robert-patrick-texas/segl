@@ -31,6 +31,11 @@ export function drawio(page: Page): FrameLocator {
 	return page.frameLocator('iframe.segl-diagram');
 }
 
+/** Where the page says drawio is, from segl's root: `drawio/<name of its files>/`. */
+export async function drawioFolder(page: Page): Promise<string> {
+	return page.evaluate(() => (window.SEGL_CONFIG as { drawio: string }).drawio);
+}
+
 /** The shapes of drawio's panel. The first is a rectangle. */
 export function shapes(page: Page): Locator {
 	return drawio(page).locator('.geSidebarContainer .geSidebar a');

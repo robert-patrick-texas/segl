@@ -29,6 +29,7 @@ export interface InjectedConfig {
 	root: string;
 	editRequired: boolean;
 	embedSites: string[];
+	drawio: string;
 }
 
 export interface AppConfig {
@@ -40,6 +41,8 @@ export interface AppConfig {
 	editRequired: boolean;
 	/** The sites a whiteboard may show a page of, or none for every site (D2-043). */
 	embedSites: readonly string[];
+	/** Where drawio is, under a name that changes with its files: `<root>drawio/<name>/`. */
+	drawioUrl: URL;
 }
 
 declare global {
@@ -51,18 +54,23 @@ declare global {
 /** `./`, or one or more `../`: the only shapes Python injects. */
 const RELATIVE_ROOT = /^(?:\.\/|(?:\.\.\/)+)$/;
 
+/** `drawio/`, or that and the name of its files, 16 hex digits. */
+const DRAWIO = /^drawio\/(?:[0-9a-f]{16}\/)?$/;
+
 function isSiteList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((site) => typeof site === 'string');
 }
 
 export function isInjectedConfig(value: unknown): value is InjectedConfig {
 	if (typeof value !== 'object' || value === null) return false;
-	const { root, editRequired, embedSites } = value as Record<string, unknown>;
+	const { root, editRequired, embedSites, drawio } = value as Record<string, unknown>;
 	return (
 		typeof root === 'string' &&
 		RELATIVE_ROOT.test(root) &&
 		typeof editRequired === 'boolean' &&
-		isSiteList(embedSites)
+		isSiteList(embedSites) &&
+		typeof drawio === 'string' &&
+		DRAWIO.test(drawio)
 	);
 }
 
@@ -71,16 +79,17 @@ export function resolveConfig(injected: InjectedConfig, pageUrl: string): AppCon
 	const rootUrl = new URL(injected.root, pageUrl);
 	rootUrl.search = '';
 	rootUrl.hash = '';
-	const { editRequired, embedSites } = injected;
-	return { rootUrl, basePath: rootUrl.pathname, editRequired, embedSites };
+	const { editRequired, embedSites, drawio } = injected;
+	const drawioUrl = new URL(drawio, rootUrl);
+	return { rootUrl, basePath: rootUrl.pathname, editRequired, embedSites, drawioUrl };
 }
 
 /**
  * Return this page's config.
  *
  * The Vite dev server serves the page itself, at the host root and without
- * `SEGL_CONFIG`. There the root is the host root, and the rest comes from
- * `GET api/v1/config`, which holds the same facts.
+ * `SEGL_CONFIG`. There the root is the host root, drawio is at `drawio/`, and
+ * the rest comes from `GET api/v1/config`, which holds the same facts.
  */
 export async function loadConfig(
 	injected: unknown,
@@ -89,7 +98,7 @@ export async function loadConfig(
 ): Promise<AppConfig> {
 	if (isInjectedConfig(injected)) return resolveConfig(injected, pageUrl);
 	const development = resolveConfig(
-		{ root: './', editRequired: false, embedSites: [] },
+		{ root: './', editRequired: false, embedSites: [], drawio: 'drawio/' },
 		new URL('/', pageUrl).href
 	);
 	const response = await fetcher(apiUrl(development, 'config'));
