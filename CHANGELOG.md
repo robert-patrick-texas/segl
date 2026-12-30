@@ -4,7 +4,7 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-The documentation site shows its long tables, such as the decisions and the test plan, as one column with a row for each item. A new page shows segl in screenshots.
+The documentation site shows its long tables, such as the decisions and the test plan, as one column with a row for each item. A new page shows segl in screenshots, and segl now remembers dark mode.
 
 ### New
 
@@ -14,6 +14,10 @@ The documentation site shows its long tables, such as the decisions and the test
 
 - The documentation site no longer has a table that scrolls sideways on a computer's screen, or squeezes long text beside narrow columns. Such a table is one column, with a row for each item. An ID such as S-001 stays on one line.
 - The documentation site copies the pictures that its pages show, not all of `images/`. The check of HTML pictures is in `tools/md2html` now, and covers `srcset` too.
+
+### Fixed
+
+- segl remembers dark mode. A person's choice of light or dark is there after a reload, and holds for all nine slots, in their browser alone. Before, each reload and each move to another slot was light again. In Diagram mode, type `dark` in the search above the shapes. T-038 in the test plan holds it.
 
 ## 0.19.0 — 2026-12-25
 

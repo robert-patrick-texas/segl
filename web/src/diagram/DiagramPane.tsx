@@ -17,7 +17,8 @@
  * (D2-039). segl serves drawio from its own origin, under its own root, so
  * the frame works at a host root and under any path a proxy strips.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { Theme } from '../theme.ts';
 import {
 	DiagramFrame,
 	drawioAddress,
@@ -37,12 +38,27 @@ export interface DiagramPaneProps {
 	onEdit: (edit: DiagramEdit) => void;
 	/** Takes where the person looks and points (T18), and what they select (T19). */
 	watcher: FrameWatcher;
+	/** The theme drawio opens in. */
+	theme: Theme;
+	/** Takes the theme the person picks in drawio. */
+	onTheme: (theme: Theme) => void;
 }
 
-export default function DiagramPane({ rootUrl, onFrame, onEdit, watcher }: DiagramPaneProps) {
+export default function DiagramPane({
+	rootUrl,
+	onFrame,
+	onEdit,
+	watcher,
+	theme,
+	onTheme
+}: DiagramPaneProps) {
+	// Read once: another address would load drawio again, and lose a label
+	// being typed. drawio has already changed when it says what was picked.
+	const [address] = useState(() => drawioAddress(rootUrl, theme));
 	const element = useRef<HTMLIFrameElement>(null);
 	const edits = useRef(onEdit);
 	const watching = useRef(watcher);
+	const themes = useRef(onTheme);
 
 	useEffect(() => {
 		edits.current = onEdit;
@@ -51,6 +67,10 @@ export default function DiagramPane({ rootUrl, onFrame, onEdit, watcher }: Diagr
 	useEffect(() => {
 		watching.current = watcher;
 	}, [watcher]);
+
+	useEffect(() => {
+		themes.current = onTheme;
+	}, [onTheme]);
 
 	useEffect(() => {
 		const iframe = element.current;
@@ -63,7 +83,8 @@ export default function DiagramPane({ rootUrl, onFrame, onEdit, watcher }: Diagr
 			onPointer: (cursor) => watching.current.onPointer(cursor),
 			onLooked: () => watching.current.onLooked(),
 			onSelection: (selection) => watching.current.onSelection(selection),
-			onPress: () => iframe.dispatchEvent(new Event(FRAME_PRESS, { bubbles: true }))
+			onPress: () => iframe.dispatchEvent(new Event(FRAME_PRESS, { bubbles: true })),
+			onTheme: (picked) => themes.current(picked)
 		});
 		const listen = (event: MessageEvent) => frame.handle(event);
 		window.addEventListener('message', listen);
@@ -74,12 +95,5 @@ export default function DiagramPane({ rootUrl, onFrame, onEdit, watcher }: Diagr
 		};
 	}, [onFrame]);
 
-	return (
-		<iframe
-			ref={element}
-			className="segl-diagram"
-			title="Diagram mode"
-			src={drawioAddress(rootUrl)}
-		/>
-	);
+	return <iframe ref={element} className="segl-diagram" title="Diagram mode" src={address} />;
 }

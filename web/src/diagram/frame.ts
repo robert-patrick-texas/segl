@@ -32,6 +32,7 @@
  * the page, the view, and the selection after a load.
  */
 import { parseView, type Cursor, type View } from '../collab/protocol.ts';
+import { isTheme, type Theme } from '../theme.ts';
 import type { FrameCursor } from './cursors.ts';
 import type { DrawioPatch } from './protocol.ts';
 
@@ -144,6 +145,8 @@ export interface FrameOptions extends Partial<FrameWatcher> {
 	onEdit(edit: DiagramEdit): void;
 	/** A press started in the frame, where the page's own listeners never hear it. */
 	onPress?(): void;
+	/** The person picked light or dark in drawio (S-026). */
+	onTheme?(theme: Theme): void;
 }
 
 /** The URL parameters of drawio's page in Diagram mode. */
@@ -154,9 +157,10 @@ export const EMBED_PARAMETERS =
 	// service worker off. themes=1 puts the Theme menu in drawio's Settings.
 	'embed=1&proto=json&noSaveBtn=1&noExitBtn=1&saveAndExit=0&stealth=1&lockdown=1&pwa=0&themes=1';
 
-/** Return the address of drawio's page under segl's root URL. */
-export function drawioAddress(root: URL): string {
-	return new URL(`drawio/index.html?${EMBED_PARAMETERS}`, root).href;
+/** Return the address of drawio's page under segl's root URL, in the person's theme. */
+export function drawioAddress(root: URL, theme: Theme): string {
+	return new URL(`drawio/index.html?${EMBED_PARAMETERS}&dark=${theme === 'dark' ? 1 : 0}`, root)
+		.href;
 }
 
 /** The most cells a selection names: drawio's own sessions send none above it. */
@@ -267,6 +271,9 @@ export class DiagramFrame implements DiagramFrameLike {
 			}
 			case 'looked':
 				this.options.onLooked?.();
+				return;
+			case 'theme':
+				if (isTheme(reply['theme'])) this.options.onTheme?.(reply['theme']);
 				return;
 		}
 		const waiting = this.waiting;

@@ -434,6 +434,9 @@ browser = ["import-diagram.spec.ts"]
 [rows.T-037]
 browser = ["theme.spec.ts"]
 
+[rows.T-038]
+browser = ["dark.spec.ts"]
+
 # Browser tests that prove no row of the test plan, each with its reason.
 [outside.browser]
 "collab.spec.ts > a browser that opens a slot sends none of the drawing it loaded back" = "A page sends back none of the drawing it loaded, which saves traffic. No requirement states it."

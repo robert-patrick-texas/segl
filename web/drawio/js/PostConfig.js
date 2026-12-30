@@ -254,6 +254,24 @@ window.ICON_SERVICE_PATH = null;
 	};
 })();
 
+// segl: light or dark is one choice for the nine slots, and the page keeps it
+// (S-026). It names the choice in this page's address, as `dark`, and this
+// tells it what the person picks. In a frame, drawio reads no choice of its
+// own, but its list of commands goes by that one, and would tick neither.
+(function () {
+	var setAndPersistDarkMode = EditorUi.prototype.setAndPersistDarkMode;
+	EditorUi.prototype.setAndPersistDarkMode = function () {
+		setAndPersistDarkMode.apply(this, arguments);
+		window.parent.postMessage(
+			JSON.stringify({ event: 'theme', theme: Editor.isDarkMode() ? 'dark' : 'light' }),
+			window.location.origin
+		);
+	};
+	EditorUi.prototype.isAutoDarkMode = function () {
+		return false;
+	};
+})();
+
 // segl: the Sketch theme names its font by drawio's own copy, which segl
 // serves. drawio names it by an address at Google. Its frame takes the copy
 // in place of that address, but its print window asks Google.

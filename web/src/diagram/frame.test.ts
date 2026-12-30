@@ -61,6 +61,7 @@ function setUp() {
 	const views: View[] = [];
 	const pointers: Cursor[] = [];
 	const selections: (Selection | null)[] = [];
+	const themes: string[] = [];
 	let looks = 0;
 	let presses = 0;
 	const frame = new DiagramFrame({
@@ -71,7 +72,8 @@ function setUp() {
 		onPointer: (cursor) => pointers.push(cursor),
 		onLooked: () => (looks += 1),
 		onSelection: (selection) => selections.push(selection),
-		onPress: () => (presses += 1)
+		onPress: () => (presses += 1),
+		onTheme: (theme) => themes.push(theme)
 	});
 	/** drawio said something. */
 	const say = (message: unknown, source: unknown = window, origin = ORIGIN) =>
@@ -84,6 +86,7 @@ function setUp() {
 		views,
 		pointers,
 		selections,
+		themes,
 		looks: () => looks,
 		presses: () => presses
 	};
@@ -319,11 +322,11 @@ describe('the read-only view', () => {
 });
 
 test('drawio’s page is under segl’s root, in embed mode, with nothing outside', () => {
-	expect(drawioAddress(new URL('https://dev.example.com/board/'))).toBe(
-		`https://dev.example.com/board/drawio/index.html?${EMBED_PARAMETERS}`
+	expect(drawioAddress(new URL('https://dev.example.com/board/'), 'light')).toBe(
+		`https://dev.example.com/board/drawio/index.html?${EMBED_PARAMETERS}&dark=0`
 	);
-	expect(drawioAddress(new URL('https://board.example.com/'))).toBe(
-		`https://board.example.com/drawio/index.html?${EMBED_PARAMETERS}`
+	expect(drawioAddress(new URL('https://board.example.com/'), 'dark')).toBe(
+		`https://board.example.com/drawio/index.html?${EMBED_PARAMETERS}&dark=1`
 	);
 	const parameters = new URLSearchParams(EMBED_PARAMETERS);
 	expect(Object.fromEntries(parameters)).toMatchObject({
@@ -337,6 +340,13 @@ test('drawio’s page is under segl’s root, in embed mode, with nothing outsid
 	// offline=1 would turn on drawio's service worker, and ui would hide the Theme menu.
 	expect(parameters.has('offline')).toBe(false);
 	expect(parameters.has('ui')).toBe(false);
+});
+
+test('the theme picked in drawio reaches the page, and nothing else does', () => {
+	const { say, themes } = setUp();
+	for (const theme of ['dark', 'light']) say({ event: 'theme', theme });
+	for (const theme of ['auto', true, null, undefined]) say({ event: 'theme', theme });
+	expect(themes).toEqual(['dark', 'light']);
 });
 
 describe('a person’s view and typing', () => {

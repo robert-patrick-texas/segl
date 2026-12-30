@@ -40,6 +40,7 @@ import { useDiagram } from './diagram/useDiagram.ts';
 import { exportName } from './importing.ts';
 import { loadedScene, type Load } from './load.ts';
 import { browserStorage, isDiagramSlot, writeLastSlot } from './slots.ts';
+import { readTheme, writeTheme, type Theme } from './theme.ts';
 import type { DisplayName } from './useDisplayName.ts';
 import type { Pass } from './usePass.ts';
 
@@ -115,6 +116,18 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 			});
 		return () => abort.abort();
 	}, [config, slot, attempt]);
+
+	// One theme for the nine slots, the person's own (S-026).
+	const [theme, setTheme] = useState(() =>
+		readTheme(browserStorage(), storageKey(config, 'theme'))
+	);
+	const pickTheme = useCallback(
+		(picked: Theme) => {
+			setTheme(picked);
+			writeTheme(browserStorage(), storageKey(config, 'theme'), picked);
+		},
+		[config]
+	);
 
 	const setTitle = useCallback((number: number, title: string) => {
 		setTitles((before) =>
@@ -225,6 +238,8 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 							onFrame={setFrame}
 							onEdit={diagram.onEdit}
 							watcher={diagram.watcher}
+							theme={theme}
+							onTheme={pickTheme}
 						/>
 					</Suspense>
 				)}
@@ -236,6 +251,8 @@ export function SlotPage({ config, slot, displayName, editPass }: SlotPageProps)
 							exportName={exportName(title, slot)}
 							viewOnly={viewOnly}
 							embedSites={config.embedSites}
+							theme={theme}
+							onTheme={pickTheme}
 							onSceneFile={chooseImport}
 							onEditor={collab.onEditor}
 							onChange={collab.onChange}

@@ -36,10 +36,10 @@ The same editor in its Classic theme is for the formal drawing. This one shows a
 
 ## Turn on dark
 
-Dark is your own choice, in your browser. The others on the slot keep theirs.
+Dark is your own choice, in your browser, for all nine slots. The others on the slot keep theirs. segl remembers it from the release after 0.19.0 on. In 0.19.0, a reload goes back to light. Pick it in either editor:
 
 - **Whiteboard:** open the menu at the top left, and press `Dark mode`.
 - **Classic:** type `dark` in the search field above the shapes, and press `Dark` in the list.
 - **Sketch:** open the menu at the top left, and press `Shapes`. Then type `dark` in its search field, and press `Dark`.
 
-On every slot, dark lasts until you reload the page.
+Pick `Light mode` or `Light` in the same place to go back.

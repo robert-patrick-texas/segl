@@ -41,6 +41,7 @@ import { dropGoesTo } from '../importing.ts';
 import type { LinkKind, State } from '../network/kinds.ts';
 import { NetworkPanel } from '../network/NetworkPanel.tsx';
 import { selectedObject, type NetworkObject } from '../network/selection.ts';
+import type { Theme } from '../theme.ts';
 import './canvas.css';
 import { makeEditor, removeHtmlBoxes, shortenLines, watchSelection } from './editor.ts';
 import { becomesEmbed, embedRules } from './embed.ts';
@@ -64,6 +65,10 @@ export interface CanvasProps {
 	viewOnly?: boolean;
 	/** The sites the Web Embed tool may show a page of, or none for every site (D2-043). */
 	embedSites: readonly string[];
+	/** The person's theme (S-026). */
+	theme: Theme;
+	/** Called with the theme the person picks, in the menu or with its keys. */
+	onTheme: (theme: Theme) => void;
 	/** Called with the editor once it is mounted, and with null when it goes. */
 	onEditor?: (editor: SceneEditor | null) => void;
 	/** Called when anything in the editor changed. The elements may be the same. */
@@ -145,6 +150,8 @@ export default function Canvas({
 	onSceneFile,
 	viewOnly = false,
 	embedSites,
+	theme,
+	onTheme,
 	onEditor,
 	onChange,
 	onCursor,
@@ -275,6 +282,14 @@ export default function Canvas({
 		[onCursor]
 	);
 
+	// The menu has no choice of the computer's setting, so `system` never comes.
+	const themePicked = useCallback(
+		(picked: Theme | 'system') => {
+			if (picked !== 'system') onTheme(picked);
+		},
+		[onTheme]
+	);
+
 	// On the way down to the editor, which would open a dropped scene file
 	// itself, and would place an image on a viewer's canvas. For an editor, an
 	// image or a library of shapes goes on to it.
@@ -303,6 +318,8 @@ export default function Canvas({
 		>
 			<Excalidraw
 				initialData={initialData}
+				theme={theme}
+				onThemeChange={themePicked}
 				onExcalidrawAPI={keepApi}
 				userToFollow={following}
 				onUserFollow={followAsked}
