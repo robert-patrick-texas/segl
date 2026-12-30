@@ -2613,3 +2613,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py cut` exited 0 in 12 minutes 38 seconds. It ran the suite for the nine files that changed: `6 group(s) in 7.3 minutes: 644 passed, 0 failed, 0 flaky, 0 skipped`, `2793 passed` in pytest, and 1,502 Vitest tests. After the version moved, all of pytest gave `2828 passed`, and the browser test that reads the version gave `36 passed, 0 failed`.
   - The section holds 1 Fixed, so it is 0.20.1 and not 0.21.0.
   - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
+- 2026-12-30: 0.20.1 is published. The user ran `publish-segl.sh`, and said: "published, check it, production is now on 0.20.1 and the theme sticks as it should, dark screen stays dark when moving to other slots, same with light screen staying light." Evidence:
+  - CI run 52771262351 and Pages run 52771262367 succeeded on `8a7a9fd`, and then `check --gate` passed at 09:47.
+  - `dist/publish-0.20.1.log` holds one run, from 10:06:04, with 17 `ok` and no `FAIL`. `dist/segl_0.20.1_amd64.deb` is the package CI installed and tested. It has 82,975,630 bytes.
+  - `v0.20.0 updates to 0.20.1, from the signed files: all 39 checks passed`, at 0:25. Then came `a server on v0.20.0 takes 0.20.1 from GitHub: all 45 checks passed`, at 0:39.
+  - The last line: `done: v0.20.1 is published, and every check passed`. `git ls-remote --tags origin 'v0.20.1^{}'` names `8a7a9fd`, and `releases/latest` is `v0.20.1`.
+  - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
+  - `dist/` holds the packages of 0.20.0 and 0.20.1. The older one goes only at the user's word.
