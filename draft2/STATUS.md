@@ -2620,3 +2620,19 @@ This file is the source of truth for what is done and what to do next. Update it
   - The last line: `done: v0.20.1 is published, and every check passed`. `git ls-remote --tags origin 'v0.20.1^{}'` names `8a7a9fd`, and `releases/latest` is `v0.20.1`.
   - The three files were downloaded from GitHub. `sha256sum -c` gave `OK`, the signature is good, and `cmp` found each the same as in `dist/`.
   - `dist/` holds the packages of 0.20.0 and 0.20.1. The older one goes only at the user's word.
+- 2026-12-30: slots open faster (S-027). The user asked for ways to load faster, with nothing changed. Four were measured or named. Then: "yes, build both with tests and delete the 0.20.0 package. if a workflow will benefit the effort, do so". Evidence, on commit `3625f86`:
+  - The times are the middle of seven runs on this host, with the files in the browser and 20 ms of delay, on 0.20.1 and then on this build. Open a whiteboard: 398 and 101 ms. Open slot 9: 885 and 218 ms. From a whiteboard to slot 9 the first time: 733 and 181 ms. From 9 to 8: 315 and 182 ms. Between whiteboards: 45 and 46 ms. Back to slot 9: 316 and 322 ms.
+  - The page now asks for the editor's code together with the slot's data (`web/src/editors.ts`). React's `Suspense` keeps a fallback up for at least 300 ms, and is gone.
+  - drawio's files are served under `drawio/<name>/`, a name made from what they hold. A browser keeps them, but for drawio's own page. The folder on disk is as before.
+  - A Workflow of three Reviewers and three checkers, who had built none of it, read the first version. It gave 19 findings, and none was refuted. Seven were must-fix. An open slot disappeared when the editor of the slot before it came late. A page left open across an update could hang. An exported SVG would lose its pictures after an update. The rest were false sentences.
+  - All but one are fixed. The one left is a note: a package installed by hand can replace a file in the instant between segl's look and its answer.
+  - Two more Reviewers read the fixes. Every fix held, and the page passed. The server's code had no fault. One sentence of S-027 and a docstring claimed too much, and were changed to the Reviewer's words. That change of words was not read again.
+  - T-039 has 10 browser tests and nine pytest cases. The first version of the browser's tests failed on 0.20.1. The tests for the open slot, the names, drawio's own page, the old name, and the unreadable file failed on the first version of the code.
+  - `deploy/debian/package-test.sh` passed on a copy of `3625f86`: 237 checks, two of them new.
+  - `python3 scripts/release.py upgrade` exited 0 in 8 minutes 8 seconds, and moved fastapi to 0.170.8 (`6c1d648`). The whole suite passed in it: `6 group(s) in 6.1 minutes: 674 passed, 0 failed, 0 flaky, 0 skipped`, `2836 passed` in pytest, 1,508 Vitest tests, and `test plan: All 36 rows passed.`
+  - Not tried: Firefox, Safari, and a slow or cold disk on the server, which reads drawio's 134 MB as it starts.
+- 2026-12-30: Version 0.21.0 is cut. The user said: "when the reviewers pass it, cut 0.21.0 and do a memory pass". It is not published: `publish` tags and signs, and the signing asks for the key's passphrase at a terminal. Evidence:
+  - `check --gate` printed `gate: every component is current or held`, and nothing is held.
+  - `python3 scripts/release.py cut` exited 0 in 2 minutes 26 seconds. pytest gave `2836 passed in 30.73s`, and the browser test that reads the version gave `36 passed, 0 failed`.
+  - The section holds 3 Changed and 1 Fixed. The Changed bullets make it 0.21.0 and not 0.20.2.
+  - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.

@@ -4,6 +4,8 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
+## 0.21.0 — 2026-12-30
+
 Slots open faster, most of all slots 8 and 9.
 
 ### Changed
