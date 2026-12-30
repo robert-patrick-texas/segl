@@ -10,6 +10,7 @@ Slots open faster, most of all slots 8 and 9.
 
 - A slot opens sooner. The page asks for the editor together with the slot's data, and no longer waits 0.3 seconds for nothing when it opens or reloads. T-039 in the test plan holds it.
 - A browser keeps drawio's files until they change. Before, it asked segl about 14 of them each time slot 8 or 9 opened. Now it asks for one, drawio's own page. After an update that changes drawio, it fetches the files once. A site that puts a settings file of its own in drawio's place must restart segl for browsers to take it.
+- fastapi 0.170.8, moved by `scripts/release.py upgrade` after the whole suite passed with it. Nothing is held.
 
 ### Fixed
 
