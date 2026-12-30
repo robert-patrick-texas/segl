@@ -2580,3 +2580,10 @@ This file is the source of truth for what is done and what to do next. Update it
   - `python3 scripts/release.py cut` printed ``cut 0.20.0. Commit and push, wait for CI, then run `release.py publish`.`` It exited 0 in 2 minutes 46 seconds. pytest gave `2828 passed in 35.25s`, and the browser test that reads the version gave `36 passed, 0 failed`.
   - The section holds 2 New, 3 Changed, and 1 Fixed. The New bullets make it 0.20.0 and not 0.19.1.
   - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
+- 2026-12-30: fastapi 0.170.5 is in 0.20.0, before its publish. It came out after the cut, and the user's `publish` stopped at the gate. The user said: "commit and push when the suite passes". Evidence:
+  - CI run 52684687117 and Pages run 52684687227 succeeded on `8952ba2`, and `check --gate` passed at 00:22.
+  - `dist/publish-0.20.0.log` holds one run, from 07:30:32. Its one `FAIL` is the gate's: `python fastapi 0.170.4: newer 0.170.5`. Nothing was tagged or released.
+  - `python3 scripts/release.py upgrade` exited 0 in 10 minutes: `python fastapi 0.170.4: moved to 0.170.5`. The refresh moved magic-string to 1.5.4, a package below the pins.
+  - The whole suite passed in it: `6 group(s) in 7.3 minutes: 638 passed, 0 failed, 0 flaky, 0 skipped`, `2828 passed` in pytest, 1,502 Vitest tests, and `test plan: All 35 rows passed.` `check --gate` then printed `gate: every component is current or held`.
+  - The unpublished 0.20.0 section names 0.170.5 in place of 0.170.4. Its counts are the same.
+  - Next: CI on this commit, `check --gate` again, and then the user runs `publish`.
