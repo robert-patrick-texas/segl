@@ -4,10 +4,11 @@ Summarized history of changes to source and documents. Newest release first. The
 
 ## Unreleased
 
-The documentation site shows its long tables, such as the decisions and the test plan, as one column with a row for each item. A new page shows segl in screenshots, and segl now remembers dark mode.
+segl remembers each person's choice of light or dark, on every slot, and drawio's menu has it too. A new page shows segl in screenshots. The documentation site shows its long tables as one column, with a row for each item.
 
 ### New
 
+- drawio's Settings menu has `Dark`, beside Theme, on slots 8 and 9. In dark, it says `Light`. T-038 in the test plan holds it.
 - `docs/SCREENSHOTS.md` shows a sample network on a whiteboard, in drawio's Sketch theme, and in Diagram mode, each in light and dark.
 
 ### Changed
@@ -17,7 +18,7 @@ The documentation site shows its long tables, such as the decisions and the test
 
 ### Fixed
 
-- segl remembers dark mode. A person's choice of light or dark is there after a reload, and holds for all nine slots, in their browser alone. Before, each reload and each move to another slot was light again. In Diagram mode, type `dark` in the search above the shapes. T-038 in the test plan holds it.
+- segl remembers dark mode. A person's choice of light or dark is there after a reload, and holds for all nine slots, in their browser alone. Before, each reload and each move to another slot was light again. T-038 in the test plan holds it.
 
 ## 0.19.0 — 2026-12-25
 

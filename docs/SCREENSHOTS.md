@@ -36,10 +36,10 @@ The same editor in its Classic theme is for the formal drawing. This one shows a
 
 ## Turn on dark
 
-Dark is your own choice, in your browser, for all nine slots. The others on the slot keep theirs. segl remembers it from the release after 0.19.0 on. In 0.19.0, a reload goes back to light. Pick it in either editor:
+Dark is your own choice, in your browser, for all nine slots. The others on the slot keep theirs. Pick it in either editor:
 
 - **Whiteboard:** open the menu at the top left, and press `Dark mode`.
-- **Classic:** type `dark` in the search field above the shapes, and press `Dark` in the list.
-- **Sketch:** open the menu at the top left, and press `Shapes`. Then type `dark` in its search field, and press `Dark`.
+- **drawio, in Classic:** open the `Settings` menu, and press `Dark`.
+- **drawio, in Sketch:** open the menu at the top left, then `Settings`, and press `Dark`.
 
-Pick `Light mode` or `Light` in the same place to go back.
+To go back, press `Light mode` or `Light` in the same place. This is how it works from 0.20.0 on. In 0.19.0, drawio had no menu item for it, and a reload went back to light.

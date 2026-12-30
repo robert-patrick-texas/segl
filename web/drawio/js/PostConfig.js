@@ -270,6 +270,16 @@ window.ICON_SERVICE_PATH = null;
 	EditorUi.prototype.isAutoDarkMode = function () {
 		return false;
 	};
+	// In a frame, drawio leaves its own menu for this out. After Theme, segl
+	// puts the look to change to, as the whiteboards' menu does.
+	var addSubmenu = Menus.prototype.addSubmenu;
+	Menus.prototype.addSubmenu = function (name, menu, parent) {
+		var item = addSubmenu.apply(this, arguments);
+		if (name === 'theme') {
+			this.addMenuItem(menu, Editor.isDarkMode() ? 'lightMode' : 'darkMode', parent);
+		}
+		return item;
+	};
 })();
 
 // segl: the Sketch theme names its font by drawio's own copy, which segl

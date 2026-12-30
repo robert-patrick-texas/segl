@@ -47,6 +47,19 @@ async function command(page: Page, name: 'Light' | 'Dark'): Promise<Locator> {
 		.filter({ hasText: new RegExp(`^\\s*${name}`) });
 }
 
+/** drawio's Settings menu, opened by `open`: the names of its items, and a way to press one. */
+async function settings(page: Page, open: () => Promise<void>): Promise<Locator> {
+	await open();
+	const items = drawio(page).locator('table.mxPopupMenu').last().locator('tr.mxPopupMenuItem');
+	await expect(items.filter({ hasText: /^\s*Theme/ })).toBeVisible();
+	return items;
+}
+
+const classicSettings = (page: Page) =>
+	settings(page, () =>
+		drawio(page).locator('.geMenubar').getByText('Settings', { exact: true }).click()
+	);
+
 test('dark picked on a whiteboard is there after a reload and on the other slots, for that person alone', async ({
 	page,
 	person
@@ -91,7 +104,9 @@ test('dark or light picked in drawio is there after a reload, and on the whitebo
 	// The pick does not load the frame again, which would lose a label being typed.
 	const body = drawio(page).locator('body');
 	await body.evaluate((element) => element.setAttribute('data-same-frame', ''));
-	await (await command(page, 'Dark')).click();
+	const menu = await classicSettings(page);
+	await expect(menu.filter({ hasText: /^\s*Light/ })).toHaveCount(0);
+	await menu.filter({ hasText: /^\s*Dark/ }).click();
 	await expect.poll(() => frameIsDark(page)).toBe(true);
 	await expect(body).toHaveAttribute('data-same-frame', '');
 	await page.reload();
@@ -109,4 +124,29 @@ test('dark or light picked in drawio is there after a reload, and on the whitebo
 	expect(await frameIsDark(page)).toBe(false);
 	await page.goto(`s/${SLOTS.empty}`);
 	await expectBoard(page, 'light');
+});
+
+test('in the Sketch theme too, the Settings menu has the look to change to', async ({ page }) => {
+	await page.addInitScript(() =>
+		localStorage.setItem('.drawio-config', JSON.stringify({ ui: 'sketch', isNew: false }))
+	);
+	const sketchSettings = () =>
+		settings(page, async () => {
+			await drawio(page).locator('[title="Diagram"].geButton').click();
+			await drawio(page)
+				.locator('table.mxPopupMenu')
+				.getByText('Settings', { exact: true })
+				.hover();
+		});
+	const ready = () =>
+		diagramReady(page, drawio(page).locator('.geVerticalToolbar [title^="Rectangle"]'));
+	await page.goto(`s/${SLOTS.diagram}`);
+	await ready();
+	await (await sketchSettings()).filter({ hasText: /^\s*Dark/ }).click();
+	await expect.poll(() => frameIsDark(page)).toBe(true);
+	await page.reload();
+	await ready();
+	expect(await frameIsDark(page)).toBe(true);
+	await (await sketchSettings()).filter({ hasText: /^\s*Light/ }).click();
+	await expect.poll(() => frameIsDark(page)).toBe(false);
 });
